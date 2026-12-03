@@ -43,26 +43,6 @@
         "Viewport": true
     },
     "sceneCameras": {
-        "C:\\RvelaEngine\\Resources\\Editor\\TestProject\\Assets\\Scenes\\PhysicsTest.rscene": {
-            "orbitDistance": 5.0,
-            "orbitTarget": [
-                -1.3194538354873657,
-                0.25403448939323425,
-                -0.41967108845710754
-            ],
-            "pitch": -23.62493896484375,
-            "position": [
-                -1.3194538354873657,
-                2.254035711288452,
-                4.580339431762695
-            ],
-            "targetPosition": [
-                -1.3194538354873657,
-                2.254035711288452,
-                4.580339431762695
-            ],
-            "yaw": -25.423608779907227
-        },
         "C:\\Users\\adnan\\Desktop\\Manifest\\Assets\\Scenes\\Main.rscene": {
             "orbitDistance": 3.1650633811950684,
             "orbitTarget": [
@@ -102,6 +82,26 @@
                 -5.76859188079834
             ],
             "yaw": 699.816162109375
+        },
+        "D:\\RvelaEngine\\Resources\\Editor\\TestProject\\Assets\\Scenes\\PhysicsTest.rscene": {
+            "orbitDistance": 5.0,
+            "orbitTarget": [
+                -1.3194538354873657,
+                0.25403448939323425,
+                -0.41967108845710754
+            ],
+            "pitch": -23.62493896484375,
+            "position": [
+                -1.3194538354873657,
+                2.254035711288452,
+                4.580339431762695
+            ],
+            "targetPosition": [
+                -1.3194538354873657,
+                2.254035711288452,
+                4.580339431762695
+            ],
+            "yaw": -25.423608779907227
         }
     },
     "theme": 1,

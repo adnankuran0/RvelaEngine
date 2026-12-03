@@ -313,9 +313,11 @@ void Engine::InitResourcePaths()
 	std::vector<std::filesystem::path> engineCandidates = {
 		exeDir / "Resources" / "Engine",
 		curDir / "Resources" / "Engine",
+		curDir.parent_path() / "Resources" / "Engine",
 		exeDir.parent_path() / "Resources" / "Engine",
 		exeDir.parent_path().parent_path() / "Resources" / "Engine",
-		exeDir.parent_path().parent_path().parent_path() / "Resources" / "Engine"
+		exeDir.parent_path().parent_path().parent_path() / "Resources" / "Engine",
+		exeDir.parent_path().parent_path().parent_path().parent_path() / "Resources" / "Engine"
 	};
 
 #if defined(RVELA_ROOT_DIR)
@@ -326,7 +328,7 @@ void Engine::InitResourcePaths()
 	for (const auto& path : engineCandidates)
 	{
 		std::error_code ec;
-		if (std::filesystem::exists(path, ec) && std::filesystem::is_directory(path, ec))
+		if (std::filesystem::is_directory(path, ec) && std::filesystem::is_directory(path / "Shaders", ec))
 		{
 			engineRes = std::filesystem::canonical(path, ec);
 			if (ec) engineRes = path;
@@ -351,9 +353,11 @@ void Engine::InitResourcePaths()
 	std::vector<std::filesystem::path> editorCandidates = {
 		exeDir / "Resources" / "Editor",
 		curDir / "Resources" / "Editor",
+		curDir.parent_path() / "Resources" / "Editor",
 		exeDir.parent_path() / "Resources" / "Editor",
 		exeDir.parent_path().parent_path() / "Resources" / "Editor",
-		exeDir.parent_path().parent_path().parent_path() / "Resources" / "Editor"
+		exeDir.parent_path().parent_path().parent_path() / "Resources" / "Editor",
+		exeDir.parent_path().parent_path().parent_path().parent_path() / "Resources" / "Editor"
 	};
 
 #if defined(RVELA_ROOT_DIR)
@@ -364,7 +368,7 @@ void Engine::InitResourcePaths()
 	for (const auto& path : editorCandidates)
 	{
 		std::error_code ec;
-		if (std::filesystem::exists(path, ec) && std::filesystem::is_directory(path, ec))
+		if (std::filesystem::is_directory(path, ec) && std::filesystem::is_directory(path / "Icons", ec))
 		{
 			editorRes = std::filesystem::canonical(path, ec);
 			if (ec) editorRes = path;
