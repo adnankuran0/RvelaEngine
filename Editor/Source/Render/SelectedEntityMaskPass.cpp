@@ -7,6 +7,7 @@
 #include "Scene/Scene.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TextureCache.h"
+#include "Renderer/TerrainCache.h"
 #include <unordered_set>
 
 using namespace rv;
@@ -129,7 +130,7 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
     int totalMeshes = 0;
     auto& reg = ctx.scene->GetRegistry();
     for (auto e : allSelected) {
-        if (reg.all_of<MeshRendererComponent>(e) || reg.all_of<SkeletalMeshRendererComponent>(e)) {
+        if (reg.all_of<MeshRendererComponent>(e) || reg.all_of<SkeletalMeshRendererComponent>(e) || reg.all_of<TerrainComponent>(e)) {
             totalMeshes++;
         }
     }
@@ -172,6 +173,53 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
 
             RenderMaskList(opaqueCommands);
             RenderMaskList(transparentCommands);
+        }
+
+        if (!frame.terrainCommands.empty() && ctx.camera)
+        {
+            Shader& terrainMaskShader = ShaderManager::Get("TerrainMask");
+            terrainMaskShader.use();
+            terrainMaskShader.setVec4("u_Color", glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+
+            std::vector<TerrainCDLODInstance> instances;
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (allSelected.find(command.entityID) == allSelected.end())
+                    continue;
+                if (!command.asset || !command.terrain || !command.transform)
+                    continue;
+
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+
+                TerrainCache::Get().SelectCDLODNodes(
+                    *gpu,
+                    *command.asset,
+                    command.transform->GetWorldMatrix(),
+                    ctx.camera->Position,
+                    &ctx.camera->frustum,
+                    command.terrain->lodDistanceMultiplier,
+                    command.terrain->maxLODLevels,
+                    instances
+                );
+                if (instances.empty())
+                    continue;
+
+                TerrainCache::Get().BindTerrainUniformsAndTextures(
+                    terrainMaskShader,
+                    *gpu,
+                    *command.asset,
+                    *command.transform,
+                    *command.terrain,
+                    ctx.camera->Position,
+                    false
+                );
+                TerrainCache::Get().DrawInstancedPatches(instances);
+                TerrainCache::UnbindTerrainTextures(false);
+            }
         }
 
         if (!skeletalOpaqueCommands.empty() || !skeletalTransparentCommands.empty())

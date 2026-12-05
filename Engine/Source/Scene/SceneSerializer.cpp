@@ -484,6 +484,12 @@ json SceneSerializer::SerializeEntity(Scene& scene, entt::entity e, bool seriali
     if (scene.HasComponent<ReflectionProbeComponent>(e))
         j["ReflectionProbeComponent"] = scene.GetComponent<ReflectionProbeComponent>(e).Serialize();
 
+    if (scene.HasComponent<TerrainComponent>(e))
+        j["TerrainComponent"] = scene.GetComponent<TerrainComponent>(e).Serialize();
+
+    if (scene.HasComponent<TerrainColliderComponent>(e))
+        j["TerrainColliderComponent"] = scene.GetComponent<TerrainColliderComponent>(e).Serialize();
+
     if (scene.HasComponent<AnimatorComponent>(e))
         j["AnimatorComponent"] = scene.GetComponent<AnimatorComponent>(e).Serialize();
 
@@ -684,6 +690,10 @@ void SceneSerializer::DeserializeEntityComponents(Scene& scene, entt::entity han
         scene.AddComponent<DecalComponent>(handle).Deserialize(entityJson["DecalComponent"]);
     if (entityJson.contains("ReflectionProbeComponent"))
         scene.AddComponent<ReflectionProbeComponent>(handle).Deserialize(entityJson["ReflectionProbeComponent"]);
+    if (entityJson.contains("TerrainComponent"))
+        scene.AddComponent<TerrainComponent>(handle).Deserialize(entityJson["TerrainComponent"]);
+    if (entityJson.contains("TerrainColliderComponent"))
+        scene.AddComponent<TerrainColliderComponent>(handle).Deserialize(entityJson["TerrainColliderComponent"]);
 
     if (entityJson.contains("AnimatorComponent"))
         scene.AddComponent<AnimatorComponent>(handle).Deserialize(entityJson["AnimatorComponent"]);

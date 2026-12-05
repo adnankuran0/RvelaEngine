@@ -39,6 +39,9 @@
 #include "Scene/Components/ScriptComponent.h"
 #include "Scene/Components/SkeletalMeshComponent.h"
 #include "Scene/Components/TagComponent.h"
+#include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TerrainColliderComponent.h"
+#include "Panels/Inspector/TerrainInspectors.h"
 #include "Scene/SceneSerializer.h"
 #include "Commands/ComponentCommands.h"
 #include "Script/ScriptEngine.h"
@@ -2078,10 +2081,10 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                             EditorSettings::Get().UpdateFromViewport(*this);
                             EditorSettings::Get().Save();
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Q)) m_CurrentGizmoOperation = static_cast<ImGuizmo::OPERATION>(-1);
-                        if (ImGui::IsKeyPressed(ImGuiKey_W)) m_CurrentGizmoOperation = ImGuizmo::TRANSLATE;
-                        if (ImGui::IsKeyPressed(ImGuiKey_E)) m_CurrentGizmoOperation = ImGuizmo::ROTATE;
-                        if (ImGui::IsKeyPressed(ImGuiKey_R)) m_CurrentGizmoOperation = ImGuizmo::SCALE;
+                        if (ImGui::IsKeyPressed(ImGuiKey_Q)) { m_CurrentGizmoOperation = static_cast<ImGuizmo::OPERATION>(-1); TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
+                        if (ImGui::IsKeyPressed(ImGuiKey_W)) { m_CurrentGizmoOperation = ImGuizmo::TRANSLATE; TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
+                        if (ImGui::IsKeyPressed(ImGuiKey_E)) { m_CurrentGizmoOperation = ImGuizmo::ROTATE; TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
+                        if (ImGui::IsKeyPressed(ImGuiKey_R)) { m_CurrentGizmoOperation = ImGuizmo::SCALE; TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
                         if (ImGui::IsKeyPressed(ImGuiKey_G))
                         {
                             m_DrawGizmos = !m_DrawGizmos;
@@ -2092,17 +2095,52 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                     }
                 }
             }
-            DrawGizmos(engine, displayPos, displaySize);
+            if (!TerrainInspectors::IsBrushModeActive(engine->GetActiveScene(), EditorSelection::Get().GetPrimary()))
+                DrawGizmos(engine, displayPos, displaySize);
+            else
+            {
+                m_WasGizmoUsing = false;
+                m_WasUIGizmo = false;
+                m_InitialTransforms.clear();
+                m_InitialRectTransforms.clear();
+            }
         }
+        bool isOverTerrainBar = false;
         if(engine->GetActiveScene().GetState() == SceneState::EDIT)
         {
             DrawToolbar(engine, displayPos, displaySize);
+            TerrainInspectors::DrawViewportModeBar(engine, displayPos, displaySize, isOverTerrainBar);
             DrawOrientationGizmo(engine, displayPos, displaySize);
             DrawPrefabBanner(engine, displayPos, displaySize);
         }
 
-        if (!suppressViewportEditing)
-            HandleSelection(engine, displayPos, displaySize);
+        const bool terrainBrushActive = !suppressViewportEditing &&
+            TerrainInspectors::IsBrushModeActive(engine->GetActiveScene(), EditorSelection::Get().GetPrimary());
+        if (terrainBrushActive)
+        {
+            m_SelectionBoxPotential = false;
+            m_SelectionBoxActive = false;
+            const float gizmoSize = 96.0f;
+            const float margin = 10.0f;
+            bool overOrient = mousePos.x >= (displayPos.x + displaySize.x - gizmoSize - margin) &&
+                mousePos.x <= (displayPos.x + displaySize.x - margin) &&
+                mousePos.y >= (displayPos.y + margin) &&
+                mousePos.y <= (displayPos.y + margin + gizmoSize);
+            bool overLeft = mousePos.x >= (displayPos.x + 10.0f) &&
+                mousePos.x <= (displayPos.x + 10.0f + 308.0f) &&
+                mousePos.y >= (displayPos.y + 10.0f) &&
+                mousePos.y <= (displayPos.y + 10.0f + 32.0f);
+            float rightX = displayPos.x + displaySize.x - margin - gizmoSize - 8.0f - 206.0f;
+            bool overRight = mousePos.x >= rightX && mousePos.x <= (rightX + 206.0f) &&
+                mousePos.y >= (displayPos.y + margin) && mousePos.y <= (displayPos.y + margin + 32.0f);
+            TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, overOrient || overLeft || overRight || isOverTerrainBar);
+        }
+        else
+        {
+            TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, true);
+            if (!suppressViewportEditing && !isOverTerrainBar)
+                HandleSelection(engine, displayPos, displaySize);
+        }
         DrawOverlayStats(engine, displayPos, displaySize);
         DrawDebugBufferBadge(engine, displayPos, displaySize);
 
@@ -2115,6 +2153,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                     std::string pathStr((const char*)payload->Data);
 
                     bool isScript = pathStr.ends_with(".lua");
+                    bool isTerrain = pathStr.ends_with(".rterrain");
                     bool isMaterial = pathStr.ends_with(".rmat") || pathStr.ends_with(".Material");
                     if (!isMaterial && pathStr.find('#') != std::string::npos)
                     {
@@ -2141,7 +2180,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
 
                     bool isPrefab = false;
                     std::string prefabPath = pathStr;
-                    if (!isScript && !isMaterial)
+                    if (!isScript && !isMaterial && !isTerrain)
                     {
                         if (!prefabPath.ends_with(".rprefab"))
                         {
@@ -2314,6 +2353,22 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                                 LOG_WARN("[Viewport] No entity under cursor to attach script: {}", pathStr);
                             }
                         }
+                        else if (isTerrain)
+                        {
+                            AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
+                            if (uuid.IsValid())
+                            {
+                                glm::vec3 spawnPos = CalculateSpawnPosition(engine, mousePos, displayPos, displaySize);
+                                std::string stem = std::filesystem::path(pathStr).stem().string();
+                                Entity ent = scene.CreateEntity(stem.empty() ? "Terrain" : stem);
+                                ent.GetComponent<TransformComponent>().SetPosition(spawnPos);
+                                ent.AddComponent<TerrainComponent>().SetTerrainAsset(uuid);
+                                ent.AddComponent<TerrainColliderComponent>();
+                                CommandHistory::Get().Execute(std::make_unique<CreateEntityCommand>(&scene, ent.GetHandle()));
+                                EditorSelection::Get().Select(ent.GetHandle());
+                                scene.SetDirty(true);
+                            }
+                        }
                         else if (isPrefab)
                         {
                             AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(prefabPath);
@@ -2382,6 +2437,11 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                             {
                                 ImGui::SetTooltip("Attach Script '%s' (hover over an object)", assetName.c_str());
                             }
+                        }
+                        else if (isTerrain)
+                        {
+                            std::string terrainName = std::filesystem::path(pathStr).stem().string();
+                            ImGui::SetTooltip("Instantiate Terrain '%s'", terrainName.c_str());
                         }
                         else if (isPrefab)
                         {
@@ -2500,6 +2560,26 @@ glm::vec3 Viewport::CalculateSpawnPosition(Engine* engine, const ImVec2& mousePo
         {
             const auto& tc = scene.GetComponent<TransformComponent>(pickedEntity);
             glm::mat4 worldMat = tc.GetWorldMatrix();
+
+            if (scene.HasComponent<TerrainComponent>(pickedEntity))
+            {
+                auto& terrainComp = scene.GetComponent<TerrainComponent>(pickedEntity);
+                auto terrainAsset = terrainComp.GetTerrainAsset();
+                if (terrainAsset && terrainAsset->IsValid())
+                {
+                    glm::mat4 invWorld = glm::inverse(worldMat);
+                    glm::vec3 localRayOrigin = glm::vec3(invWorld * glm::vec4(rayOrigin, 1.0f));
+                    glm::vec3 localRayDir = glm::normalize(glm::vec3(invWorld * glm::vec4(rayDir, 0.0f)));
+                    float hitT = 0.0f;
+                    glm::vec3 localHitPos(0.0f);
+                    if (terrainAsset->RaycastLocal(localRayOrigin, localRayDir, 15000.0f, hitT, localHitPos))
+                    {
+                        glm::vec3 worldHitPos = glm::vec3(worldMat * glm::vec4(localHitPos, 1.0f));
+                        m_ContextSpawnNormal = terrainComp.GetNormalAt(tc, worldHitPos.x, worldHitPos.z);
+                        return worldHitPos;
+                    }
+                }
+            }
 
             if (scene.HasComponent<MeshComponent>(pickedEntity))
             {
@@ -2662,6 +2742,12 @@ void Viewport::DrawContextMenu(Engine* engine, const ImVec2& displayPos, const I
             if (ImGui::MenuItem("Torus")) createPrimitive("Torus");
             if (ImGui::MenuItem("Plane")) createPrimitive("Plane");
             if (ImGui::MenuItem("Monkey")) createPrimitive("Monkey");
+            ImGui::Separator();
+            if (ImGui::MenuItem("Terrain"))
+            {
+                Entity terrainEnt = TerrainInspectors::CreateTerrainEntityWithNewAsset(scene, m_ContextSpawnPos);
+                registerCreated(terrainEnt.GetHandle());
+            }
             ImGui::EndMenu();
         }
 

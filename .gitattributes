@@ -24,6 +24,8 @@
 *.rmesh binary
 *.rskmesh binary
 *.rtex binary
+*.rterrain binary
+*.r16 binary
 
 # Engine Text & Config Formats
 *.rmat text eol=lf

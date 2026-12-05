@@ -5,9 +5,11 @@
 #include "Asset/AssetManager.h"
 #include "Scene/Components.h"
 #include "Renderer/RenderContext.h"
+#include "Scene/Scene.h"
 #include "Scene/Environment.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TextureCache.h"
+#include "Renderer/TerrainCache.h"
 #include "Renderer/ReflectionProbeManager.h"
 #include "Utils/ProjectManager.h"
 #include "Core/Time.h"
@@ -595,9 +597,132 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
+
+    if (!frame.terrainCommands.empty() && ctx.camera)
+    {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(useDepthPrepass ? GL_LEQUAL : GL_LESS);
+        glDepthMask(useDepthPrepass ? GL_FALSE : GL_TRUE);
+        glDisable(GL_BLEND);
+        glDisable(GL_STENCIL_TEST);
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK);
+        if (ctx.wireframe)
+            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+
+        Shader& terrainShader = ShaderManager::Get("TerrainPBR");
+        BindGlobalTexturesAndUniforms(terrainShader);
+
+        const TerrainBrushPreview& brush = TerrainCache::Get().GetBrushPreview();
+        const bool isEditScene = (ctx.scene && ctx.scene->GetState() == SceneState::EDIT);
+
+        std::vector<TerrainCDLODInstance> instances;
+        instances.reserve(256);
+
+        for (const auto& command : frame.terrainCommands)
+        {
+            if (!command.asset || !command.terrain || !command.transform)
+                continue;
+            if (command.worldAABB.IsValid() && !ctx.camera->Intersects(command.worldAABB))
+                continue;
+
+            TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+            if (!gpu)
+                continue;
+
+            TerrainCache::Get().SelectCDLODNodes(
+                *gpu,
+                *command.asset,
+                command.transform->GetWorldMatrix(),
+                ctx.camera->Position,
+                &ctx.camera->frustum,
+                command.terrain->lodDistanceMultiplier,
+                command.terrain->maxLODLevels,
+                instances
+            );
+            command.lastDrawnPatchCount = static_cast<uint32_t>(instances.size());
+            if (instances.empty())
+                continue;
+
+            terrainShader.setBool("receiveShadows", command.terrain->receiveShadows);
+
+            bool showBrush = isEditScene && brush.active && brush.targetEntity == command.entityID;
+            terrainShader.setBool("u_ShowBrushRing", showBrush);
+            if (showBrush)
+            {
+                terrainShader.setVec3("u_BrushWorldPos", brush.worldPos);
+                terrainShader.setFloat("u_BrushRadius", brush.radius);
+                terrainShader.setFloat("u_BrushFalloff", brush.falloff);
+                terrainShader.setVec4("u_BrushColor", brush.color);
+            }
+
+            TerrainCache::Get().BindTerrainUniformsAndTextures(
+                terrainShader,
+                *gpu,
+                *command.asset,
+                *command.transform,
+                *command.terrain,
+                ctx.camera->Position,
+                true
+            );
+            TerrainCache::Get().DrawInstancedPatches(instances);
+            TerrainCache::UnbindTerrainTextures(true);
+        }
+
+        bool hasAnyTrees = false;
+        bool hasAnyGrass = false;
+        for (const auto& command : frame.terrainCommands)
+        {
+            if (!command.asset || !command.terrain || !command.transform)
+                continue;
+            if (command.terrain->drawTrees && !command.asset->GetTreeInstances().empty())
+                hasAnyTrees = true;
+            if (command.terrain->drawGrass && !command.asset->GetGrassPrototypes().empty())
+                hasAnyGrass = true;
+        }
+
+        if (hasAnyTrees)
+        {
+            Shader& treeShader = ShaderManager::Get("TreeInstancedPBR");
+            BindGlobalTexturesAndUniforms(treeShader);
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform)
+                    continue;
+                if (!command.terrain->drawTrees || command.asset->GetTreeInstances().empty())
+                    continue;
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+                TerrainCache::Get().RenderTreesPBR(treeShader, *gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera);
+            }
+        }
+
+        if (hasAnyGrass)
+        {
+            Shader& grassShader = ShaderManager::Get("GrassPBR");
+            BindGlobalTexturesAndUniforms(grassShader);
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform)
+                    continue;
+                if (!command.terrain->drawGrass || command.asset->GetGrassPrototypes().empty())
+                    continue;
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+                TerrainCache::Get().RenderGrassPBR(grassShader, *gpu, *command.asset, *command.terrain, BindGlobalTexturesAndUniforms);
+            }
+        }
+
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+    }
 
     if (ctx.wireframe)
+    {
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    }
 
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);

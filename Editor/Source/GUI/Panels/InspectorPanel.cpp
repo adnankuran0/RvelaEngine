@@ -10,6 +10,7 @@
 #include "Inspector/MediaInspectors.h"
 #include "Inspector/UIInspectors.h"
 #include "Inspector/NavigationInspectors.h"
+#include "Inspector/TerrainInspectors.h"
 #include "Inspector/AddComponentPopup.h"
 
 #include "Core/Engine.h"
@@ -61,6 +62,7 @@ void InspectorPanel::Draw(Engine* engine)
 	MediaInspectors::Draw(scene, selectedEntity);
 	UIInspectors::Draw(scene, selectedEntity);
 	NavigationInspectors::Draw(scene, selectedEntity);
+	TerrainInspectors::Draw(scene, selectedEntity);
 	ScriptInspectors::Draw(scene, selectedEntity);
 
 	ImGui::Spacing();

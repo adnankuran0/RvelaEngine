@@ -1,0 +1,332 @@
+#pragma once
+#include "GLAD/gl.h"
+#include "Core/Ref.h"
+#include "Asset/AssetUUID.h"
+#include "Asset/Types/TerrainAsset.h"
+#include "Asset/Types/MeshAsset.h"
+#include "Asset/Types/MaterialAsset.h"
+#include "Asset/Types/PrefabAsset.h"
+#include "Asset/Types/TextureAsset.h"
+#include "Renderer/MaterialInstance.h"
+#include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TransformComponent.h"
+#include "Renderer/Frustum.h"
+#include "Renderer/Camera.h"
+#include "Renderer/Shader.h"
+#include "Renderer/GPUMesh.h"
+#include "entt/entt.h"
+#include "tsl/robin_map.h"
+#include <glm/glm.hpp>
+#include <vector>
+#include <array>
+#include <memory>
+#include <cstdint>
+#include <functional>
+
+namespace rv {
+
+struct TerrainCDLODInstance
+{
+    glm::vec4 offsetScaleLOD; // xy = uvOffset, z = uvScale, w = lodLevel
+    glm::vec2 morphConsts;    // x = morphStart, y = 1.0 / (morphEnd - morphStart)
+};
+
+struct TerrainQuadNodeBounds
+{
+    float minNormH = 0.0f;
+    float maxNormH = 0.0f;
+};
+
+struct TerrainGrassDispatchSlot
+{
+    GLuint indirectBO = 0;
+    GLuint instanceSSBO = 0;
+    uint32_t maxInstances = 0;
+    bool validDispatch = false;
+    AssetUUID cachedMeshUUID = AssetUUID::Invalid();
+    Ref<MeshAsset> meshAsset;
+    std::shared_ptr<GPUMesh> mesh;
+    float meshHeight = 1.0f;
+    AssetUUID cachedAlbedoUUID = AssetUUID::Invalid();
+    Ref<TextureAsset> albedoTextureAsset;
+    AssetUUID cachedMaterialUUID = AssetUUID::Invalid();
+    Ref<MaterialAsset> materialAsset;
+    std::shared_ptr<MaterialInstance> materialInstance;
+};
+
+struct CachedTreeInstance
+{
+    uint32_t prototypeIndex = 0;
+    glm::vec3 localBase{ 0.0f };
+    glm::mat4 localMatrix{ 1.0f };
+    AABB localAABB;
+};
+
+struct TerrainTreeSpatialChunk
+{
+    AABB localAABB;
+    std::vector<CachedTreeInstance> cachedInstances;
+};
+
+struct TerrainTreeRenderPart
+{
+    Ref<MeshAsset> meshAsset;
+    std::shared_ptr<GPUMesh> gpuMesh;
+    std::shared_ptr<MaterialInstance> materialInstance;
+    glm::mat4 localTransform{ 1.0f };
+    bool castShadows = true;
+};
+
+struct TerrainTreeProtoCache
+{
+    Ref<PrefabAsset> prefabRef;
+    std::vector<TerrainTreeRenderPart> parts;
+    AABB combinedLocalAABB;
+    bool valid = false;
+    bool anyCastShadows = false;
+};
+
+struct TerrainGPUData
+{
+    GLuint heightTex = 0;
+    GLuint holeTex = 0;
+    GLuint splatTex0 = 0;
+    GLuint splatTex1 = 0;
+
+    GLuint albedoHeightArray = 0;
+    GLuint normalArray = 0;
+    GLuint armArray = 0;
+
+    GLuint grassDensityArray = 0;
+    uint32_t grassResolution = 0;
+    uint32_t grassLayerCount = 0;
+
+    uint32_t heightResolution = 0;
+    uint32_t splatResolution = 0;
+
+    uint64_t uploadedHeightRevision = 0;
+    uint64_t uploadedHoleRevision = 0;
+    uint64_t uploadedSplatRevision = 0;
+    uint64_t uploadedLayerRevision = 0;
+    uint64_t uploadedGrassRevision = 0;
+    uint64_t uploadedTreeRevision = 0;
+    uint64_t uploadedTreeHeightRevision = 0;
+
+    uint32_t leavesPerSide = 1;
+    uint32_t maxTreeLOD = 0;
+    std::vector<std::vector<TerrainQuadNodeBounds>> quadtreeLevels;
+
+    std::vector<TerrainGrassDispatchSlot> grassSlots;
+    std::vector<uint8_t> grassLayerHasDensity;
+    std::vector<TerrainTreeSpatialChunk> treeChunks;
+    std::vector<TerrainTreeProtoCache> treeProtoCache;
+
+    TerrainGPUData() = default;
+    ~TerrainGPUData();
+    TerrainGPUData(const TerrainGPUData&) = delete;
+    TerrainGPUData& operator=(const TerrainGPUData&) = delete;
+    TerrainGPUData(TerrainGPUData&& other) noexcept;
+    TerrainGPUData& operator=(TerrainGPUData&& other) noexcept;
+
+    void Destroy();
+};
+
+struct TerrainBrushPreview
+{
+    bool active = false;
+    entt::entity targetEntity = entt::null;
+    glm::vec3 worldPos{ 0.0f };
+    float radius = 5.0f;
+    float falloff = 0.5f;
+    glm::vec4 color{ 0.15f, 0.75f, 1.0f, 0.85f };
+};
+
+class TerrainCache
+{
+public:
+    static constexpr uint32_t PATCH_QUADS = 32;
+    static constexpr uint32_t LAYER_ARRAY_RESOLUTION = 1024;
+    static constexpr uint32_t LAYER_ARRAY_MIPS = 11;
+    static constexpr uint32_t MAX_GRASS_INSTANCES_PER_PROTO = 131072;
+    static constexpr uint32_t TREE_CHUNKS_PER_SIDE = 8;
+
+    static TerrainCache& Get()
+    {
+        static TerrainCache s_Instance;
+        return s_Instance;
+    }
+
+    void Init();
+    void Shutdown();
+
+    TerrainGPUData* PrepareTerrain(const Ref<TerrainAsset>& asset);
+    void Remove(const AssetUUID& uuid);
+    void Clear();
+
+    void SelectCDLODNodes(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const glm::mat4& worldMatrix,
+        const glm::vec3& lodCameraPos,
+        const Frustum* cullFrustum,
+        float lodDistanceMultiplier,
+        int maxAllowedLODLevels,
+        std::vector<TerrainCDLODInstance>& outInstances) const;
+
+    void BindTerrainUniformsAndTextures(
+        Shader& shader,
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const TerrainComponent& terrain,
+        const glm::vec3& morphCamPos,
+        bool bindLayerArrays = true) const;
+
+    static void UnbindTerrainTextures(bool unboundLayerArrays = true);
+
+    void DrawInstancedPatches(const std::vector<TerrainCDLODInstance>& instances);
+
+    void DispatchGrassForCamera(
+        TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const TerrainComponent& terrain,
+        Camera& camera);
+
+    void RenderGrassGeometry(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TerrainComponent& terrain,
+        entt::entity entityID,
+        bool needsGBuffer);
+
+    void RenderGrassPBR(
+        Shader& grassPBRShader,
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TerrainComponent& terrain,
+        const std::function<void(Shader&)>& bindGlobals = {});
+
+    void RenderGrassDirectionalShadow(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TerrainComponent& terrain,
+        const glm::mat4& lightSpaceMatrix);
+
+    void RenderTreesGeometry(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const TerrainComponent& terrain,
+        Camera& camera,
+        entt::entity entityID,
+        bool needsGBuffer);
+
+    void RenderTreesPBR(
+        Shader& treePBRShader,
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const TerrainComponent& terrain,
+        Camera& camera);
+
+    void RenderTreesDirectionalOrSpotShadow(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const TerrainComponent& terrain,
+        const glm::vec3& lodOrigin,
+        const Frustum& lightFrustum,
+        const glm::mat4& lightSpaceMatrix,
+        bool reverseCull);
+
+    uint32_t GetPatchIndexCount() const { return m_PatchIndexCount; }
+
+    void SetBrushPreview(const TerrainBrushPreview& preview) { m_BrushPreview = preview; }
+    const TerrainBrushPreview& GetBrushPreview() const { return m_BrushPreview; }
+
+private:
+    TerrainCache() = default;
+
+    struct TreeInstanceGPU
+    {
+        glm::mat4 model{ 1.0f };
+        glm::vec4 fadePad{ 1.0f, 0.0f, 0.0f, 0.0f };
+    };
+
+    struct TreeDrawBatch
+    {
+        size_t protoIndex = 0;
+        size_t partIndex = 0;
+        std::shared_ptr<GPUMesh> mesh;
+        std::shared_ptr<MaterialInstance> material;
+        uint32_t indexOffset = 0;
+        uint32_t indexCount = 0;
+        uint32_t instanceOffset = 0;
+        uint32_t instanceCount = 0;
+    };
+
+    void InitSharedGrid();
+    void InitLayerPackFBO();
+    void InitDefaultGrassMesh();
+
+    void RebuildHeightAndQuadtree(TerrainGPUData& gpu, TerrainAsset& asset, bool fullRebuild);
+    void RebuildHoleTexture(TerrainGPUData& gpu, const TerrainAsset& asset, bool fullRecreate);
+    void RebuildSplatTextures(TerrainGPUData& gpu, TerrainAsset& asset, bool fullRecreate);
+    void BakeLayerTextureArrays(TerrainGPUData& gpu, const TerrainAsset& asset);
+    void RebuildGrassDensityTexture(TerrainGPUData& gpu, const TerrainAsset& asset, bool fullRecreate);
+    void RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset);
+
+    void BuildQuadtreeFull(TerrainGPUData& gpu, const TerrainAsset& asset);
+    void UpdateQuadtreeRegion(TerrainGPUData& gpu, const TerrainAsset& asset, const TerrainDirtyRect& rect);
+
+    void CollectVisibleTreeBatches(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const glm::vec3& lodOrigin,
+        const Frustum& frustum,
+        bool shadowPassOnly,
+        std::vector<TreeInstanceGPU>& outInstances,
+        std::vector<TreeDrawBatch>& outBatches) const;
+
+    bool EnsureCameraTreeBatches(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        Camera& camera);
+
+    void UploadTreeInstancesToSSBO(const std::vector<TreeInstanceGPU>& instances);
+
+    bool m_Initialized = false;
+    GLuint m_GridVAO = 0;
+    GLuint m_GridVBO = 0;
+    GLuint m_GridEBO = 0;
+    GLuint m_InstanceVBO = 0;
+    size_t m_InstanceVBOCapacity = 0;
+    uint32_t m_PatchIndexCount = 0;
+
+    GLuint m_LayerPackFBO = 0;
+
+    std::shared_ptr<GPUMesh> m_DefaultGrassMesh;
+    GLuint m_TreeInstanceSSBO = 0;
+    size_t m_TreeInstanceSSBOCapacity = 0;
+
+    tsl::robin_map<AssetUUID, TerrainGPUData> m_Cache;
+    TerrainBrushPreview m_BrushPreview;
+    float m_FrameWindTime = 0.0f;
+
+    mutable std::vector<TreeInstanceGPU> m_ScratchTreeInstances;
+    mutable std::vector<TreeDrawBatch> m_ScratchTreeBatches;
+
+    AssetUUID m_CachedTreeCamTerrainUUID = AssetUUID::Invalid();
+    uint64_t m_CachedTreeCamTreeRev = 0;
+    uint64_t m_CachedTreeCamHeightRev = 0;
+    glm::mat4 m_CachedTreeCamTerrainWorld{ 0.0f };
+    glm::mat4 m_CachedTreeCamView{ 0.0f };
+    glm::vec3 m_CachedTreeCamPos{ 0.0f };
+    std::vector<TreeInstanceGPU> m_CachedTreeCamInstances;
+    std::vector<TreeDrawBatch> m_CachedTreeCamBatches;
+};
+
+}

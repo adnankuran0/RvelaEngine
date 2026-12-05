@@ -36,6 +36,9 @@
 #include "Scene/Components/SkeletalMeshRendererComponent.h"
 #include "Scene/Components/UIComponents.h"
 #include "Scene/Components/MaterialComponent.h"
+#include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TerrainColliderComponent.h"
+#include "Inspector/TerrainInspectors.h"
 #include "Scene/SceneSerializer.h"
 #include "Commands/ComponentCommands.h"
 #include "Script/ScriptEngine.h"
@@ -100,6 +103,13 @@ static EntityVisualInfo GetEntityVisualInfo(Scene& scene, entt::entity e, bool i
     {
         info.icon = (ImTextureID)(intptr_t)iconLib.GetIcon(EditorIcon::ParticleEmitter).GetID();
         info.iconTint = ImVec4(0.98f, 0.55f, 0.35f, 1.0f);
+        return info;
+    }
+
+    if (scene.HasComponent<TerrainComponent>(e))
+    {
+        info.icon = (ImTextureID)(intptr_t)iconLib.GetIcon(EditorIcon::Mesh).GetID();
+        info.iconTint = ImVec4(0.42f, 0.85f, 0.45f, 1.0f);
         return info;
     }
 
@@ -240,6 +250,8 @@ void SceneHierarchyPanel::Draw(Engine* engine)
             if (ImGui::MenuItem("Capsule")) registerCreatedEntity(LoadPrimitive(scene, "Capsule").GetHandle());
             if (ImGui::MenuItem("Plane")) registerCreatedEntity(LoadPrimitive(scene, "Plane").GetHandle());
             if (ImGui::MenuItem("Torus")) registerCreatedEntity(LoadPrimitive(scene, "Torus").GetHandle());
+            ImGui::Separator();
+            if (ImGui::MenuItem("Terrain")) registerCreatedEntity(TerrainInspectors::CreateTerrainEntityWithNewAsset(scene).GetHandle());
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Lights"))
@@ -721,6 +733,8 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                         if (ImGui::MenuItem("Torus")) registerChild(LoadPrimitive(scene, "Torus").GetHandle());
                         if (ImGui::MenuItem("Plane")) registerChild(LoadPrimitive(scene, "Plane").GetHandle());
                         if (ImGui::MenuItem("Monkey")) registerChild(LoadPrimitive(scene, "Monkey").GetHandle());
+                        ImGui::Separator();
+                        if (ImGui::MenuItem("Terrain")) registerChild(TerrainInspectors::CreateTerrainEntityWithNewAsset(scene).GetHandle());
                         ImGui::EndMenu();
                     }
 
@@ -1568,6 +1582,8 @@ void SceneHierarchyPanel::Draw(Engine* engine)
             if (ImGui::MenuItem("Torus")) registerCreatedEntity(LoadPrimitive(scene, "Torus").GetHandle());
             if (ImGui::MenuItem("Plane")) registerCreatedEntity(LoadPrimitive(scene, "Plane").GetHandle());
             if (ImGui::MenuItem("Monkey")) registerCreatedEntity(LoadPrimitive(scene, "Monkey").GetHandle());
+            ImGui::Separator();
+            if (ImGui::MenuItem("Terrain")) registerCreatedEntity(TerrainInspectors::CreateTerrainEntityWithNewAsset(scene).GetHandle());
             ImGui::EndMenu();
         }
 

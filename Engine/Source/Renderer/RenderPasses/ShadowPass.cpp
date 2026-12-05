@@ -5,6 +5,7 @@
 #include "Renderer/RenderFrame.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TextureCache.h"
+#include "Renderer/TerrainCache.h"
 #include "Utils/ProjectManager.h"
 #include "Core/Time.h"
 #include "Asset/Types/ShaderAsset.h"
@@ -197,6 +198,7 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
 
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.5f, 4.0f);
+    glEnable(GL_DEPTH_CLAMP);
 
     bool reverseCull = ctx.directionalLight->reverseCullFace;
 
@@ -533,6 +535,81 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
                 }
             }
         }
+
+        if (!frame.terrainCommands.empty())
+        {
+            Shader& terrainShadowShader = ShaderManager::Get("TerrainDirectionalShadow");
+            terrainShadowShader.use();
+            terrainShadowShader.setMat4("lightSpaceMatrix", cascadeMatrix);
+            glDisable(GL_CULL_FACE);
+
+            glm::vec3 morphOrigin = ctx.camera ? ctx.camera->Position : glm::vec3(0.0f);
+            std::vector<TerrainCDLODInstance> instances;
+            instances.reserve(256);
+
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                    continue;
+                if (command.worldAABB.IsValid() && !cascadeFrustum.Intersects(command.worldAABB))
+                    continue;
+
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+
+                TerrainCache::Get().SelectCDLODNodes(
+                    *gpu,
+                    *command.asset,
+                    command.transform->GetWorldMatrix(),
+                    morphOrigin,
+                    &cascadeFrustum,
+                    command.terrain->lodDistanceMultiplier,
+                    command.terrain->maxLODLevels,
+                    instances
+                );
+                if (instances.empty())
+                    continue;
+
+                TerrainCache::Get().BindTerrainUniformsAndTextures(
+                    terrainShadowShader,
+                    *gpu,
+                    *command.asset,
+                    *command.transform,
+                    *command.terrain,
+                    morphOrigin,
+                    false
+                );
+                TerrainCache::Get().DrawInstancedPatches(instances);
+                TerrainCache::UnbindTerrainTextures(false);
+            }
+
+            ApplyCull(CullMode::Back);
+
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                    continue;
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+
+                TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
+                    *gpu,
+                    *command.asset,
+                    *command.transform,
+                    *command.terrain,
+                    morphOrigin,
+                    cascadeFrustum,
+                    cascadeMatrix,
+                    reverseCull
+                );
+                if (cascade <= 1)
+                {
+                    TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
+                }
+            }
+        }
     }
 
     m_CachedDirectionalShadow.valid = true;
@@ -548,6 +625,7 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
 
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
+    glDisable(GL_DEPTH_CLAMP);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -980,6 +1058,65 @@ void ShadowPass::RenderPointShadowMap(const RenderContext& ctx, RenderFrame& fra
                     }
                 }
             }
+
+            if (!frame.terrainCommands.empty())
+            {
+                Shader& terrainPtShader = ShaderManager::Get("TerrainPointShadow");
+                terrainPtShader.use();
+                terrainPtShader.setFloat("far_plane", far_plane);
+                terrainPtShader.setVec3("lightPos", lightPos);
+                terrainPtShader.setInt("baseLayer", baseLayer);
+                terrainPtShader.setInt("currentFace", static_cast<int>(face));
+                terrainPtShader.setMat4("shadowMatrix", shadowTransforms[face]);
+
+                glEnable(GL_CULL_FACE);
+                glCullFace(light.reverseCullFace ? GL_FRONT : GL_BACK);
+
+                std::vector<TerrainCDLODInstance> instances;
+                instances.reserve(128);
+
+                for (const auto& command : frame.terrainCommands)
+                {
+                    if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                        continue;
+                    if (command.worldAABB.IsValid())
+                    {
+                        glm::vec3 closest = glm::clamp(lightPos, command.worldAABB.min, command.worldAABB.max);
+                        glm::vec3 d = lightPos - closest;
+                        if (glm::dot(d, d) > lightRadiusSq) continue;
+                        if (!faceFrustum.Intersects(command.worldAABB)) continue;
+                    }
+
+                    TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                    if (!gpu)
+                        continue;
+
+                    TerrainCache::Get().SelectCDLODNodes(
+                        *gpu,
+                        *command.asset,
+                        command.transform->GetWorldMatrix(),
+                        lightPos,
+                        &faceFrustum,
+                        command.terrain->lodDistanceMultiplier,
+                        command.terrain->maxLODLevels,
+                        instances
+                    );
+                    if (instances.empty())
+                        continue;
+
+                    TerrainCache::Get().BindTerrainUniformsAndTextures(
+                        terrainPtShader,
+                        *gpu,
+                        *command.asset,
+                        *command.transform,
+                        *command.terrain,
+                        lightPos,
+                        false
+                    );
+                    TerrainCache::Get().DrawInstancedPatches(instances);
+                    TerrainCache::UnbindTerrainTextures(false);
+                }
+            }
         }
 
         if (light.staticShadow)
@@ -1403,6 +1540,81 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
                 {
                     glBindSampler(0, 0);
                 }
+            }
+        }
+
+        if (!frame.terrainCommands.empty())
+        {
+            Shader& terrainSpotShader = ShaderManager::Get("TerrainDirectionalShadow");
+            terrainSpotShader.use();
+            terrainSpotShader.setMat4("lightSpaceMatrix", lightSpace);
+            glDisable(GL_CULL_FACE);
+
+            std::vector<TerrainCDLODInstance> instances;
+            instances.reserve(128);
+
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                    continue;
+                if (command.worldAABB.IsValid())
+                {
+                    glm::vec3 closest = glm::clamp(light.position, command.worldAABB.min, command.worldAABB.max);
+                    glm::vec3 d = light.position - closest;
+                    if (glm::dot(d, d) > light.radius * light.radius) continue;
+                    if (!spotFrustum.Intersects(command.worldAABB)) continue;
+                }
+
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+
+                TerrainCache::Get().SelectCDLODNodes(
+                    *gpu,
+                    *command.asset,
+                    command.transform->GetWorldMatrix(),
+                    light.position,
+                    &spotFrustum,
+                    command.terrain->lodDistanceMultiplier,
+                    command.terrain->maxLODLevels,
+                    instances
+                );
+                if (instances.empty())
+                    continue;
+
+                TerrainCache::Get().BindTerrainUniformsAndTextures(
+                    terrainSpotShader,
+                    *gpu,
+                    *command.asset,
+                    *command.transform,
+                    *command.terrain,
+                    light.position,
+                    false
+                );
+                TerrainCache::Get().DrawInstancedPatches(instances);
+                TerrainCache::UnbindTerrainTextures(false);
+            }
+
+            ApplyCull(CullMode::Back);
+
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                    continue;
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+
+                TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
+                    *gpu,
+                    *command.asset,
+                    *command.transform,
+                    *command.terrain,
+                    light.position,
+                    spotFrustum,
+                    lightSpace,
+                    light.reverseCullFace
+                );
             }
         }
 

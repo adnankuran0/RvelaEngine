@@ -5,9 +5,21 @@
 #include "Scene/Components/SkeletonComponent.h"
 #include "Scene/Components/MaterialComponent.h"
 #include "Scene/Components/DecalComponent.h"
+#include "Scene/Components/TerrainComponent.h"
 #include "entt/entt.h"
 
 namespace rv {
+
+struct TerrainRenderCommand
+{
+    entt::entity entityID = entt::null;
+    const TransformComponent* transform = nullptr;
+    const TerrainComponent* terrain = nullptr;
+    Ref<TerrainAsset> asset = nullptr;
+    AABB worldAABB;
+    float distanceToCamera = 0.0f;
+    mutable uint32_t lastDrawnPatchCount = 0;
+};
 
 struct DecalRenderCommand
 {

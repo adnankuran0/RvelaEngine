@@ -2944,3 +2944,43 @@ function ScriptInstance:Tween(properties, duration) end
 function ScriptInstance:CancelTweens() end
 
 _G.ScriptInstance = ScriptInstance
+
+-------------------------------------------------------------------------------
+-- TERRAIN COMPONENT
+-------------------------------------------------------------------------------
+
+---@class TerrainComponent
+---@field castShadows boolean
+---@field receiveShadows boolean
+---@field drawGrass boolean
+---@field drawTrees boolean
+---@field windDirectionDeg number
+---@field globalWindMultiplier number
+TerrainComponent = {}
+
+---@return boolean
+function TerrainComponent:IsValid() end
+
+---Samples the world-space terrain surface height at (worldX, worldZ).
+---@param worldX number
+---@param worldZ number
+---@return number
+function TerrainComponent:GetHeightAt(worldX, worldZ) end
+
+---Samples the world-space terrain surface normal at (worldX, worldZ).
+---@param worldX number
+---@param worldZ number
+---@return Vec3
+function TerrainComponent:GetNormalAt(worldX, worldZ) end
+
+---Returns the dominant splat layer index (0..7) at (worldX, worldZ).
+---@param worldX number
+---@param worldZ number
+---@return integer
+function TerrainComponent:GetDominantLayerAt(worldX, worldZ) end
+
+---Returns the user-defined name of a terrain layer (0..7).
+---@param layerIndex integer
+---@return string
+function TerrainComponent:GetLayerName(layerIndex) end
+

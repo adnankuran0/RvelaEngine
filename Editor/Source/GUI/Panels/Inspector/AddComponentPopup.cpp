@@ -9,6 +9,8 @@
 #include "Scene/Components/NavMeshSurfaceComponent.h"
 #include "Scene/Components/NavMeshAgentComponent.h"
 #include "Scene/Components/NavMeshObstacleComponent.h"
+#include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TerrainColliderComponent.h"
 #include <algorithm>
 #include <string>
 
@@ -140,6 +142,7 @@ void AddComponentPopup::Draw(Scene& scene, entt::entity selectedEntity)
 				DrawComponentMenuItem<CylinderColliderComponent>("Cylinder Collider", "Physics", "", registry, selectedEntity);
 				DrawComponentMenuItem<MeshColliderComponent>("Mesh Collider", "Physics", "", registry, selectedEntity);
 				DrawComponentMenuItem<ConvexHullColliderComponent>("Convex Hull Collider", "Physics", "", registry, selectedEntity);
+				DrawComponentMenuItem<TerrainColliderComponent>("Terrain Collider", "Physics", "", registry, selectedEntity);
 				ImGui::EndMenu();
 			}
 
@@ -169,6 +172,7 @@ void AddComponentPopup::Draw(Scene& scene, entt::entity selectedEntity)
 				DrawComponentMenuItem<MeshRendererComponent>("Mesh Renderer", "Rendering", "", registry, selectedEntity);
 				DrawComponentMenuItem<MaterialComponent>("Material", "Rendering", "", registry, selectedEntity);
 				DrawComponentMenuItem<DecalComponent>("Decal", "Rendering", "", registry, selectedEntity);
+				DrawComponentMenuItem<TerrainComponent>("Terrain", "Rendering", "", registry, selectedEntity);
 				DrawComponentMenuItem<VisibilityRangeComponent>("Visibility Range", "Rendering", "", registry, selectedEntity);
 				ImGui::Separator();
 				DrawComponentMenuItem<SkeletalMeshComponent>("Skeletal Mesh", "Rendering", "", registry, selectedEntity);
@@ -235,6 +239,7 @@ void AddComponentPopup::Draw(Scene& scene, entt::entity selectedEntity)
 			RV_FILTER_ITEM(CylinderColliderComponent, "Cylinder Collider", "Physics");
 			RV_FILTER_ITEM(MeshColliderComponent, "Mesh Collider", "Physics");
 			RV_FILTER_ITEM(ConvexHullColliderComponent, "Convex Hull Collider", "Physics");
+			RV_FILTER_ITEM(TerrainColliderComponent, "Terrain Collider", "Physics");
 
 			// UI
 			RV_FILTER_ITEM(UICanvasComponent, "UI Canvas", "UI");
@@ -257,6 +262,7 @@ void AddComponentPopup::Draw(Scene& scene, entt::entity selectedEntity)
 			RV_FILTER_ITEM(MeshRendererComponent, "Mesh Renderer", "Rendering");
 			RV_FILTER_ITEM(MaterialComponent, "Material", "Rendering");
 			RV_FILTER_ITEM(DecalComponent, "Decal", "Rendering");
+			RV_FILTER_ITEM(TerrainComponent, "Terrain", "Rendering");
 			RV_FILTER_ITEM(VisibilityRangeComponent, "Visibility Range", "Rendering");
 			RV_FILTER_ITEM(SkeletalMeshComponent, "Skeletal Mesh", "Rendering");
 			RV_FILTER_ITEM(SkeletalMeshRendererComponent, "Skeletal Mesh Renderer", "Rendering");

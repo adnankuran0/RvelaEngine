@@ -16,6 +16,7 @@ public:
     std::vector<SkeletalRenderCommand> skeletalTransparentCommands;
     std::vector<ParticleRenderCommand> particleCommands;
     std::vector<DecalRenderCommand> decalCommands;
+    std::vector<TerrainRenderCommand> terrainCommands;
     RenderResourceRegistry registry;
 
 private:
@@ -30,6 +31,7 @@ private:
         skeletalTransparentCommands.clear();
         particleCommands.clear();
         decalCommands.clear();
+        terrainCommands.clear();
         //registry.Clear();
     }
 };

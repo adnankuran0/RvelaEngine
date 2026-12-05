@@ -297,7 +297,7 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 
 			glm::vec3 snappedCenter = glm::vec3(glm::inverse(tempLightView) * glm::vec4(centerLightSpace, 1.0f));
 
-			float eyeDistance = radius * 2.0f + 50.0f;
+			float eyeDistance = std::max(radius * 2.5f + 250.0f, 350.0f);
 			glm::mat4 lightView = glm::lookAt(snappedCenter - lightDir * eyeDistance, snappedCenter, up);
 
 			float minX = -radius;
@@ -306,7 +306,7 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			float maxY =  radius;
 
 			float zNear = 0.1f;
-			float zFar = eyeDistance + radius + 100.0f;
+			float zFar = eyeDistance + radius + 200.0f;
 
 			glm::mat4 lightProj = glm::ortho(minX, maxX, minY, maxY, zNear, zFar);
 

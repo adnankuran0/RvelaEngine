@@ -5,6 +5,7 @@
 #include "Renderer/RenderFrame.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TextureCache.h"
+#include "Renderer/TerrainCache.h"
 #include "Asset/AssetManager.h"
 #include "Core/Time.h"
 #include "Scene/Scene.h"
@@ -404,6 +405,68 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
 
             CleanupSamplers();
+        }
+    }
+
+    if (!frame.terrainCommands.empty() && ctx.camera)
+    {
+        Shader& terrainShader = ShaderManager::Get("TerrainGeometry");
+        terrainShader.use();
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK);
+
+        std::vector<TerrainCDLODInstance> instances;
+        instances.reserve(256);
+
+        for (const auto& command : frame.terrainCommands)
+        {
+            if (!command.asset || !command.terrain || !command.transform)
+                continue;
+            if (command.worldAABB.IsValid() && !ctx.camera->Intersects(command.worldAABB))
+                continue;
+
+            TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+            if (!gpu)
+                continue;
+
+            TerrainCache::Get().SelectCDLODNodes(
+                *gpu,
+                *command.asset,
+                command.transform->GetWorldMatrix(),
+                ctx.camera->Position,
+                &ctx.camera->frustum,
+                command.terrain->lodDistanceMultiplier,
+                command.terrain->maxLODLevels,
+                instances
+            );
+            if (instances.empty())
+                continue;
+
+            command.lastDrawnPatchCount = static_cast<uint32_t>(instances.size());
+            terrainShader.setUInt("u_EntityID", static_cast<uint32_t>(command.entityID));
+            TerrainCache::Get().BindTerrainUniformsAndTextures(
+                terrainShader,
+                *gpu,
+                *command.asset,
+                *command.transform,
+                *command.terrain,
+                ctx.camera->Position,
+                needsGBuffer
+            );
+            TerrainCache::Get().DrawInstancedPatches(instances);
+            TerrainCache::UnbindTerrainTextures(needsGBuffer);
+        }
+
+        for (const auto& command : frame.terrainCommands)
+        {
+            if (!command.asset || !command.terrain || !command.transform)
+                continue;
+            TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+            if (!gpu)
+                continue;
+
+            TerrainCache::Get().RenderTreesGeometry(*gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, command.entityID, needsGBuffer);
+            TerrainCache::Get().RenderGrassGeometry(*gpu, *command.asset, *command.terrain, command.entityID, needsGBuffer);
         }
     }
 

@@ -18,6 +18,9 @@
 #include "Renderer/EditorCamera.h"
 #include "AssetImporters/MaterialSerializer.h"
 #include "AssetImporters/AnimationLibrarySerializer.h"
+#include "AssetImporters/TerrainSerializer.h"
+#include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TerrainColliderComponent.h"
 #include <AssetImporters/TextureImporter.h>
 #include <AssetImporters/ModelImporter.h>
 #include "Render/IconLibrary.h"
@@ -865,7 +868,7 @@ static ImTextureID ResolveFileIcon(const std::string& extension, bool isDirector
     if (extension == ".mp3" || extension == ".ogg" || extension == ".wav" || extension == ".Audio")
         return lib.GetIcon(EditorIcon::Audio).GetID();
     if (extension == ".rmat" || extension == ".Material") return lib.GetIcon(EditorIcon::Material).GetID();
-    if (extension == ".rmesh" || extension == ".glb" || extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".Mesh")
+    if (extension == ".rmesh" || extension == ".glb" || extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".Mesh" || extension == ".rterrain")
         return lib.GetIcon(EditorIcon::Mesh).GetID();
     if (extension == ".ranimlib" || extension == ".Animation") return lib.GetIcon(EditorIcon::AnimLib).GetID();
     if (extension == ".rskmesh" || extension == ".SkeletalMesh") return lib.GetIcon(EditorIcon::Skinned).GetID();
@@ -1136,6 +1139,18 @@ static void OpenBrowserItem(const BrowserItem& item, Engine* engine)
             MaterialEditorPanel::OpenMaterial(uuid);
         }
     }
+    else if (item.extension == ".rterrain")
+    {
+        AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(item.path.string());
+        if (uuid.IsValid() && engine)
+        {
+            Entity e = engine->GetActiveScene().CreateEntity(item.stem);
+            e.AddComponent<TerrainComponent>().SetTerrainAsset(uuid);
+            e.AddComponent<TerrainColliderComponent>();
+            EditorSelection::Get().Select(e.GetHandle());
+            engine->GetActiveScene().SetDirty(true);
+        }
+    }
     else if (item.extension == ".glsl" || item.extension == ".lua" || item.extension == ".rshader")
     {
         if (item.extension == ".lua")
@@ -1178,6 +1193,15 @@ static void DrawBackgroundContextMenu(Engine* engine, const std::filesystem::pat
                 auto newPath = MakeUniquePath(currentDir, "NewMaterial", ".rmat");
                 MaterialSerializer::CreateNew(newPath, assetReg);
                 assetReg.Scan(assetReg.GetAssetDir());
+                BeginRenameForNew(newPath);
+            }
+
+            if (ImGui::MenuItem("Terrain"))
+            {
+                auto newPath = MakeUniquePath(currentDir, "NewTerrain", ".rterrain");
+                TerrainSerializer::CreateNew(newPath, assetReg);
+                assetReg.Scan(assetReg.GetAssetDir());
+                EditorUtils::ClearAssetFileNameCache();
                 BeginRenameForNew(newPath);
             }
 

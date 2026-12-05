@@ -48,6 +48,25 @@ uniform vec2 UVOffset;
 #define NEAR_PLANE nearPlane
 #define FAR_PLANE farPlane
 
+#ifdef GRASS_INSTANCED
+struct GrassInstanceGPU
+{
+    vec4 posScaleY;
+    vec4 rotScaleXZFade;
+    vec4 terrainNormalPad;
+};
+
+layout(std430, binding = 4) readonly buffer GrassInstanceBuffer
+{
+    GrassInstanceGPU b_Instances[];
+};
+
+uniform bool u_AlignToNormal;
+uniform float u_MeshHeight;
+uniform float u_TiltRandomness;
+out float v_GrassFade;
+#endif
+
 // === USER_GLOBALS_VERTEX ===
 
 void main()
@@ -61,11 +80,79 @@ void main()
     vec4 COLOR = vec4(1.0);
     vec4 POSITION = vec4(0.0);
 
+#ifdef GRASS_INSTANCED
+    GrassInstanceGPU grassInst = b_Instances[gl_InstanceID];
+    vec3 gBasePos = grassInst.posScaleY.xyz;
+    float gScaleY = grassInst.posScaleY.w;
+    float gYaw = grassInst.rotScaleXZFade.x;
+    float gScaleXZ = grassInst.rotScaleXZFade.y;
+    v_GrassFade = grassInst.rotScaleXZFade.z;
+    float gPhase = grassInst.rotScaleXZFade.w;
+    vec3 gTerrainN = normalize(grassInst.terrainNormalPad.xyz);
+
+    float gCy = cos(gYaw);
+    float gSy = sin(gYaw);
+    mat3 gRotY = mat3(
+        vec3( gCy, 0.0, gSy),
+        vec3( 0.0, 1.0, 0.0),
+        vec3(-gSy, 0.0, gCy)
+    );
+
+    mat3 gAlignMat = mat3(1.0);
+    if (u_AlignToNormal)
+    {
+        vec3 gUp = gTerrainN;
+        vec3 gRefAxis = abs(gUp.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        vec3 gRight = normalize(cross(gRefAxis, gUp));
+        vec3 gFwd = cross(gUp, gRight);
+        gAlignMat = mat3(gRight, gUp, gFwd);
+    }
+
+    float gTiltX = sin(gPhase * 1.73) * (u_TiltRandomness * 0.45);
+    float gTiltZ = cos(gPhase * 2.19) * (u_TiltRandomness * 0.45);
+    float gCx = cos(gTiltX), gSx = sin(gTiltX);
+    float gCz = cos(gTiltZ), gSz = sin(gTiltZ);
+    mat3 gTiltXMat = mat3(
+        vec3(1.0,  0.0, 0.0),
+        vec3(0.0,  gCx, gSx),
+        vec3(0.0, -gSx, gCx)
+    );
+    mat3 gTiltZMat = mat3(
+        vec3( gCz, gSz, 0.0),
+        vec3(-gSz, gCz, 0.0),
+        vec3( 0.0, 0.0, 1.0)
+    );
+
+    mat3 gScaleMat = mat3(
+        vec3(gScaleXZ, 0.0,      0.0),
+        vec3(0.0,      gScaleY,  0.0),
+        vec3(0.0,      0.0,      gScaleXZ)
+    );
+    mat3 gRS = gAlignMat * gRotY * gTiltZMat * gTiltXMat * gScaleMat;
+    mat4 grassModel = mat4(
+        vec4(gRS[0], 0.0),
+        vec4(gRS[1], 0.0),
+        vec4(gRS[2], 0.0),
+        vec4(gBasePos, 1.0)
+    );
+    mat3 grassNormalMatrix = transpose(inverse(gRS));
+    #undef MODEL_MATRIX
+    #undef MODEL
+    #define MODEL_MATRIX grassModel
+    #define MODEL grassModel
+#endif
+
     // === USER_VERTEX_CODE ===
 
     vec4 worldPos;
     vec3 N, T, B;
-#ifdef SKELETAL
+#ifdef GRASS_INSTANCED
+    worldPos = grassModel * vec4(VERTEX, 1.0);
+    N = normalize(grassNormalMatrix * NORMAL);
+    T = normalize(mat3(grassModel) * TANGENT);
+    T = normalize(T - dot(T, N) * N);
+    B = normalize(cross(N, T));
+#elif defined(SKELETAL)
     mat4 skinMatrix = mat4(0.0);
     float totalWeight = 0.0;
 
@@ -201,10 +288,18 @@ float sampleSSAO()
     return result / 9.0;
 }
 
+#ifdef GRASS_INSTANCED
+#include "Common/Dither.glsl"
+in float v_GrassFade;
+#endif
+
 // === USER_GLOBALS_FRAGMENT ===
 
 void main()
 {
+#ifdef GRASS_INSTANCED
+    if (v_GrassFade < 0.999 && GetDitherThreshold(gl_FragCoord.xy) > v_GrassFade) discard;
+#endif
     vec3 VERTEX = FragPos;
     vec3 NORMAL = normalize(Normal);
     vec3 TANGENT = normalize(Tangent);

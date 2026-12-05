@@ -38,6 +38,7 @@
 #include "Scene/Components/DirectionalLightComponent.h"
 #include "Scene/Components/PointLightComponent.h"
 #include "Scene/Components/SpotLightComponent.h"
+#include "GUI/Panels/Inspector/TerrainInspectors.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/norm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -254,6 +255,7 @@ bool EditorUtils::SaveScene(Engine& engine)
     }
     if (!activeScene.GetPath().empty())
     {
+        TerrainInspectors::SaveDirtyTerrainAssets(activeScene);
         engine.GetSceneManager().SaveScene(activeScene.GetPath());
         if (auto* cam = engine.GetEditorCamera())
         {
@@ -301,6 +303,7 @@ bool EditorUtils::SaveSceneAs(Engine& engine)
             {
                 ofs.close();
                 Scene& scene = engine.GetActiveScene();
+                TerrainInspectors::SaveDirtyTerrainAssets(scene);
                 scene.SetName(chosen.stem().string());
                 engine.GetSceneManager().SaveScene(file);
                 if (auto* cam = engine.GetEditorCamera())

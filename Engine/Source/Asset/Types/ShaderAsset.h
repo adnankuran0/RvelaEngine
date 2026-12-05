@@ -56,6 +56,9 @@ public:
     Ref<Shader> skeletalGBufferShader;
     Ref<Shader> entityBufferShader;
     Ref<Shader> skeletalEntityBufferShader;
+    Ref<Shader> grassShader;
+    Ref<Shader> grassGBufferShader;
+    Ref<Shader> grassDirectionalShadowShader;
 
     bool Compile()
     {
@@ -87,8 +90,17 @@ public:
             return false;
         }
 
+        grassShader.Reset();
+        grassShader = CreateRef<Shader>();
+        if (!grassShader->InitFromSource("CustomShader_Grass_" + GetUUID().ToString(), glslSource, { "GRASS_INSTANCED" }, ENGINE_PATH("Shaders\\pbr.glsl")))
+        {
+            LOG_WARN("Custom grass shader compile failed for {}: {}", GetUUID().ToString(), grassShader->GetLastCompileLog());
+            grassShader.Reset();
+        }
+
         directionalShadowShader.Reset();
         skeletalDirectionalShadowShader.Reset();
+        grassDirectionalShadowShader.Reset();
         pointShadowShader.Reset();
         skeletalPointShadowShader.Reset();
 
@@ -109,6 +121,13 @@ public:
                 skeletalDirectionalShadowShader.Reset();
             }
 
+            grassDirectionalShadowShader = CreateRef<Shader>();
+            if (!grassDirectionalShadowShader->InitFromSource("CustomShader_Grass_Shadow_" + GetUUID().ToString(), dirShadowGLSL, { "GRASS_INSTANCED" }, ENGINE_PATH("Shaders\\directionalShadow.glsl")))
+            {
+                LOG_WARN("Custom grass shadow shader compile failed for {}: {}", GetUUID().ToString(), grassDirectionalShadowShader->GetLastCompileLog());
+                grassDirectionalShadowShader.Reset();
+            }
+
             pointShadowShader = CreateRef<Shader>();
             if (!pointShadowShader->InitFromSource("CustomShader_PointShadow_" + GetUUID().ToString(), pointShadowGLSL, {}, ENGINE_PATH("Shaders\\pointShadow.glsl")))
             {
@@ -126,6 +145,7 @@ public:
 
         gBufferShader.Reset();
         skeletalGBufferShader.Reset();
+        grassGBufferShader.Reset();
         entityBufferShader.Reset();
         skeletalEntityBufferShader.Reset();
 
@@ -144,6 +164,13 @@ public:
             {
                 LOG_WARN("Custom skeletal GBuffer shader compile failed for {}: {}", GetUUID().ToString(), skeletalGBufferShader->GetLastCompileLog());
                 skeletalGBufferShader.Reset();
+            }
+
+            grassGBufferShader = CreateRef<Shader>();
+            if (!grassGBufferShader->InitFromSource("CustomShader_Grass_GBuffer_" + GetUUID().ToString(), gbufferGLSL, { "GRASS_INSTANCED" }, ENGINE_PATH("Shaders\\geometry.glsl")))
+            {
+                LOG_WARN("Custom grass GBuffer shader compile failed for {}: {}", GetUUID().ToString(), grassGBufferShader->GetLastCompileLog());
+                grassGBufferShader.Reset();
             }
 
             entityBufferShader = CreateRef<Shader>();

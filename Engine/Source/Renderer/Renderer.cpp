@@ -6,6 +6,7 @@
 #include "Utils/FileUtils.h"
 #include "ShaderManager.h"
 #include "ReflectionProbeManager.h"
+#include "TerrainCache.h"
 
 using namespace rv;
 
@@ -74,9 +75,23 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("UI", ENGINE_PATH("Shaders\\ui.glsl")));
     ShaderManager::Add(Shader("DebugBuffer", ENGINE_PATH("Shaders\\debugBuffer.glsl")));
     ShaderManager::Add(Shader("ProbeCapture", ENGINE_PATH("Shaders\\probeCapture.glsl")));
+    ShaderManager::Add(Shader("TerrainLayerPack", ENGINE_PATH("Shaders\\terrainLayerPack.glsl")));
+    ShaderManager::Add(Shader("TerrainGeometry", ENGINE_PATH("Shaders\\terrainGeometry.glsl")));
+    ShaderManager::Add(Shader("TerrainPBR", ENGINE_PATH("Shaders\\terrainPBR.glsl")));
+    ShaderManager::Add(Shader("TerrainDirectionalShadow", ENGINE_PATH("Shaders\\terrainDirectionalShadow.glsl")));
+    ShaderManager::Add(Shader("TerrainPointShadow", ENGINE_PATH("Shaders\\terrainPointShadow.glsl")));
+    ShaderManager::Add(Shader("TerrainMask", ENGINE_PATH("Shaders\\terrainMask.glsl")));
+    ShaderManager::Add(Shader("GrassCull", ENGINE_PATH("Shaders\\grassCull.glsl")));
+    ShaderManager::Add(Shader("GrassGeometry", ENGINE_PATH("Shaders\\grassGeometry.glsl")));
+    ShaderManager::Add(Shader("GrassPBR", ENGINE_PATH("Shaders\\grassPBR.glsl")));
+    ShaderManager::Add(Shader("GrassShadow", ENGINE_PATH("Shaders\\grassShadow.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedGeometry", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedPBR", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl")));
     ReflectionProbeManager::Get().Init();
 
     m_ScreenQuad.Init();
+    TerrainCache::Get().Init();
 }
 
 void Renderer::StartFrame()
@@ -99,6 +114,7 @@ void Renderer::EndFrame()
 
 void Renderer::Shutdown()
 {
+    TerrainCache::Get().Shutdown();
     ReflectionProbeManager::Get().Shutdown();
 }
 
