@@ -1,5 +1,6 @@
 #pragma once
 #include "Renderer/Skybox.h"
+#include "Renderer/DynamicSky.h"
 #include "Asset/AssetUUID.h"
 #include "nlohmann/json.hpp"
 
@@ -8,6 +9,16 @@ namespace rv {
 class Environment
 {
 public:
+	Environment()
+	{
+		m_Skybox.SetSkyMode(Sky_Mode);
+		DynamicSky_State = DynamicSky::ComputeState(DynamicSky, 0.0f);
+	}
+
+	SkyMode Sky_Mode = SkyMode::DynamicSky;
+	DynamicSkySettings DynamicSky;
+	DynamicSkyState DynamicSky_State;
+
 	bool Lighting_IBL = true;
 	float Lighting_IBLIntensity = 0.5f;
 	glm::vec3 Lighting_AmbientColor = glm::vec3(1.0f, 1.0f, 1.0f);
@@ -47,16 +58,16 @@ public:
 	float Bloom_Knee = 0.5f;
 
 	bool LensFlare = true;
-	float LensFlare_Intensity = 1.0f;
-	float LensFlare_StarburstIntensity = 1.0f;
-	float LensFlare_GhostIntensity = 0.6f;
+	float LensFlare_Intensity = 0.75f;
+	float LensFlare_StarburstIntensity = 0.25f;
+	float LensFlare_GhostIntensity = 0.4f;
 	int LensFlare_GhostCount = 5;
 	float LensFlare_GhostSpacing = 0.35f;
-	float LensFlare_HaloIntensity = 0.5f;
+	float LensFlare_HaloIntensity = 0.4f;
 	float LensFlare_HaloRadius = 0.45f;
 	float LensFlare_AnamorphicIntensity = 0.35f;
 	float LensFlare_ChromaticDispersion = 0.015f;
-	float LensFlare_FadeSpeed = 10.0f;
+	float LensFlare_FadeSpeed = 30.0f;
 	bool LensFlare_DirtEnabled = false;
 	float LensFlare_DirtIntensity = 1.0f;
 	AssetUUID LensFlare_DirtUUID = AssetUUID::Invalid();
@@ -114,6 +125,11 @@ public:
 
 	void CopySettingsFrom(const Environment& other)
 	{
+		Sky_Mode = other.Sky_Mode;
+		DynamicSky = other.DynamicSky;
+		DynamicSky_State = other.DynamicSky_State;
+		m_Skybox.SetSkyMode(Sky_Mode);
+
 		Lighting_IBL = other.Lighting_IBL;
 		Lighting_IBLIntensity = other.Lighting_IBLIntensity;
 		Lighting_AmbientColor = other.Lighting_AmbientColor;

@@ -8,6 +8,9 @@ json Environment::Serialize()
 {
     json j;
 
+    j["Sky_Mode"] = static_cast<int>(Sky_Mode);
+    j["DynamicSky"] = DynamicSky.Serialize();
+
     j["Lighting_IBL"] = Lighting_IBL;
     j["Lighting_IBLIntensity"] = Lighting_IBLIntensity;
     j["Lighting_AmbientColor"] = {
@@ -116,6 +119,27 @@ json Environment::Serialize()
 
 void Environment::Deserialize(const json& j)
 {
+    if (j.contains("Sky_Mode"))
+    {
+        Sky_Mode = static_cast<SkyMode>(j["Sky_Mode"].get<int>());
+    }
+    else
+    {
+        bool hasLegacyHDR = (j.contains("HDR") && !j["HDR"].get<std::string>().empty()) ||
+                            (j.contains("HDRPath") && !j["HDRPath"].get<std::string>().empty());
+        Sky_Mode = hasLegacyHDR ? SkyMode::HDRI : SkyMode::DynamicSky;
+    }
+
+    if (j.contains("DynamicSky"))
+        DynamicSky.Deserialize(j["DynamicSky"]);
+
+    m_Skybox.SetSkyMode(Sky_Mode);
+    if (Sky_Mode == SkyMode::DynamicSky)
+    {
+        DynamicSky_State = DynamicSky::ComputeState(DynamicSky, 0.0f);
+        m_Skybox.InvalidateDynamicSkyIBL();
+    }
+
     if (j.contains("Lighting_IBL"))
         Lighting_IBL = j["Lighting_IBL"];
 

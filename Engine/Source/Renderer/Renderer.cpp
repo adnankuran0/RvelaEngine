@@ -43,6 +43,7 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("Mask_Skeletal", ENGINE_PATH("Shaders\\mask.glsl"), { "SKELETAL" }));
 
     ShaderManager::Add(Shader("Skybox", ENGINE_PATH("Shaders\\skybox.glsl")));
+    ShaderManager::Add(Shader("DynamicSky", ENGINE_PATH("Shaders\\dynamicSky.glsl")));
     ShaderManager::Add(Shader("Bright", ENGINE_PATH("Shaders\\brightPass.glsl")));
     ShaderManager::Add(Shader("Downsample", ENGINE_PATH("Shaders\\downsample.glsl")));
     ShaderManager::Add(Shader("Upsample", ENGINE_PATH("Shaders\\upsample.glsl")));

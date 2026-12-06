@@ -43,6 +43,7 @@
         "Bloom_Treshold": 1.0,
         "HDR": "9336556f-443f-4c5f-a210-2c30fa69828f",
         "HDRPath": "Assets/Textures/skybox/environment.hdr",
+        "Sky_Mode": 1,
         "Lighting_AmbientColor": [
             1.0,
             1.0,
