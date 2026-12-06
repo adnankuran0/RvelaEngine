@@ -2226,17 +2226,9 @@ void TerrainCache::CollectVisibleTreeBatches(
                     continue;
 
                 const auto& part = pCache.parts[partIdx];
-                uint32_t lodIdx = 0;
-                if (part.gpuMesh->lods.size() > 1)
-                {
-                    const uint32_t lodCount = static_cast<uint32_t>(part.gpuMesh->lods.size());
-                    lodIdx = std::min(lodCount - 1, static_cast<uint32_t>(normDist * static_cast<float>(lodCount)));
-                }
-
-                TreeInstanceGPU gpuInst;
-                gpuInst.model = worldInstMat * part.localTransform;
-                gpuInst.fadePad = glm::vec4(fade, 0.0f, 0.0f, 0.0f);
-                buckets[baseBucket + lodIdx].push_back(gpuInst);
+                const uint32_t lodIdx = ComputeTreeLodIndex(
+                    static_cast<uint32_t>(part.gpuMesh->lods.size()), normDist, shadowPassOnly);
+                ++m_ScratchBucketCounts[baseBucket + lodIdx];
                 ++totalVisibleInstances;
             }
         }
