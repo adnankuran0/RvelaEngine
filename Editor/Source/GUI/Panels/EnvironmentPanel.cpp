@@ -23,7 +23,23 @@ void EnvironmentPanel::Draw(Engine* engine)
 
     if (ImGui::CollapsingHeader("Lighting"))
     {
-        std::string hdrDisplayName = "Skybox HDR (None)";
+        const char* skyModes[] = { "HDRI", "Dynamic Sky" };
+        int currentSkyMode = static_cast<int>(env.Sky_Mode);
+        if (ImGui::Combo("Sky Mode", &currentSkyMode, skyModes, IM_ARRAYSIZE(skyModes)))
+        {
+            env.Sky_Mode = static_cast<SkyMode>(currentSkyMode);
+            env.GetSkybox().SetSkyMode(env.Sky_Mode);
+            if (env.Sky_Mode == SkyMode::DynamicSky)
+            {
+                env.DynamicSky_State = DynamicSky::ComputeState(env.DynamicSky, env.DynamicSky_State.elapsedTime);
+                env.GetSkybox().InvalidateDynamicSkyIBL();
+            }
+            engine->GetActiveScene().SetDirty(true);
+        }
+
+        if (env.Sky_Mode == SkyMode::HDRI)
+        {
+            std::string hdrDisplayName = "Skybox HDR (None)";
         AssetUUID currentUUID = env.GetSkybox().GetHDRUUID();
         if (currentUUID.IsValid())
         {
@@ -94,12 +110,125 @@ void EnvironmentPanel::Draw(Engine* engine)
             ImGui::EndDragDropTarget();
         }
 
-        if (hasHDR)
-        {
-            ImGui::SameLine();
-            if (ImGui::Button("X##hdrClear", ImVec2(clearBtnWidth, 24.0f)))
+            if (hasHDR)
             {
-                env.GetSkybox().ClearHDR();
+                ImGui::SameLine();
+                if (ImGui::Button("X##hdrClear", ImVec2(clearBtnWidth, 24.0f)))
+                {
+                    env.GetSkybox().ClearHDR();
+                    engine->GetActiveScene().SetDirty(true);
+                }
+            }
+        }
+        else
+        {
+            auto& ds = env.DynamicSky;
+            bool skyDirty = false;
+            bool iblDirty = false;
+
+            if (ImGui::TreeNodeEx("Time & Orbit", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                skyDirty |= ImGui::SliderFloat("Time of Day (h)", &ds.timeOfDay, 0.0f, 24.0f, "%.2f h");
+                skyDirty |= ImGui::Checkbox("Auto Advance Time", &ds.autoAdvanceTime);
+                if (ds.autoAdvanceTime)
+                    skyDirty |= ImGui::DragFloat("Day Length (s)", &ds.dayLengthSeconds, 1.0f, 10.0f, 86400.0f, "%.0f s");
+                skyDirty |= ImGui::SliderFloat("Sun Orbit Tilt", &ds.sunOrbitTilt, -60.0f, 60.0f, "%.1f deg");
+                skyDirty |= ImGui::SliderFloat("Sun Azimuth", &ds.sunAzimuthOffset, -180.0f, 180.0f, "%.1f deg");
+                skyDirty |= ImGui::SliderFloat("Moon Orbit Tilt", &ds.moonOrbitTilt, -60.0f, 60.0f, "%.1f deg");
+                if (ImGui::SliderFloat("Moon Phase", &ds.moonPhase, 0.0f, 1.0f, "%.2f"))
+                {
+                    skyDirty = true;
+                    iblDirty = true;
+                }
+                ImGui::TreePop();
+            }
+
+            if (ImGui::TreeNode("Atmosphere"))
+            {
+                iblDirty |= ImGui::SliderFloat("Rayleigh Strength", &ds.rayleighStrength, 0.0f, 3.0f, "%.2f");
+                iblDirty |= ImGui::SliderFloat("Mie Strength", &ds.mieStrength, 0.0f, 4.0f, "%.2f");
+                iblDirty |= ImGui::SliderFloat("Mie Anisotropy", &ds.mieAnisotropy, 0.0f, 0.98f, "%.2f");
+                iblDirty |= ImGui::SliderFloat("Turbidity", &ds.turbidity, 0.1f, 5.0f, "%.2f");
+                iblDirty |= ImGui::SliderFloat("Atmosphere Exposure", &ds.atmosphereExposure, 0.1f, 5.0f, "%.2f");
+                iblDirty |= ImGui::ColorEdit3("Sky Tint", glm::value_ptr(ds.skyTint));
+                iblDirty |= ImGui::ColorEdit3("Horizon Tint", glm::value_ptr(ds.horizonTint));
+                iblDirty |= ImGui::ColorEdit3("Ground Color", glm::value_ptr(ds.groundColor));
+                iblDirty |= ImGui::ColorEdit3("Night Tint", glm::value_ptr(ds.nightTint));
+                ImGui::TreePop();
+            }
+
+            if (ImGui::TreeNode("Sun & Moon"))
+            {
+                skyDirty |= ImGui::SliderFloat("Sun Disk Size", &ds.sunDiskSize, 0.1f, 5.0f, "%.2f");
+                iblDirty |= ImGui::SliderFloat("Sun Intensity", &ds.sunIntensity, 0.0f, 60.0f, "%.1f");
+                iblDirty |= ImGui::ColorEdit3("Sun Color", glm::value_ptr(ds.sunColor));
+                skyDirty |= ImGui::SliderFloat("Moon Disk Size", &ds.moonDiskSize, 0.1f, 5.0f, "%.2f");
+                iblDirty |= ImGui::SliderFloat("Moon Intensity", &ds.moonIntensity, 0.0f, 15.0f, "%.2f");
+                iblDirty |= ImGui::ColorEdit3("Moon Color", glm::value_ptr(ds.moonColor));
+                skyDirty |= ImGui::SliderFloat("Moon Earthshine", &ds.moonEarthshine, 0.0f, 0.3f, "%.3f");
+                ImGui::TreePop();
+            }
+
+            if (ImGui::TreeNode("Night Sky"))
+            {
+                skyDirty |= ImGui::SliderFloat("Star Intensity", &ds.starIntensity, 0.0f, 4.0f, "%.2f");
+                skyDirty |= ImGui::SliderFloat("Star Twinkle Speed", &ds.starTwinkleSpeed, 0.0f, 5.0f, "%.2f");
+                skyDirty |= ImGui::SliderFloat("Milky Way Intensity", &ds.milkyWayIntensity, 0.0f, 2.0f, "%.2f");
+                ImGui::TreePop();
+            }
+
+            if (ImGui::TreeNode("Clouds"))
+            {
+                const char* cloudModes[] = { "None", "Procedural 2D", "Volumetric (Future)" };
+                int currentCloudMode = static_cast<int>(ds.cloudMode);
+                if (ImGui::Combo("Cloud Mode", &currentCloudMode, cloudModes, IM_ARRAYSIZE(cloudModes)))
+                {
+                    ds.cloudMode = static_cast<CloudMode>(currentCloudMode);
+                    iblDirty = true;
+                }
+
+                if (ds.cloudMode == CloudMode::Volumetric)
+                {
+                    ImGui::TextDisabled("Volumetric clouds are planned; using clear sky fallback.");
+                }
+                else if (ds.cloudMode == CloudMode::Procedural2D)
+                {
+                    iblDirty |= ImGui::SliderFloat("Cumulus Coverage", &ds.cumulusCoverage, 0.0f, 1.0f, "%.2f");
+                    iblDirty |= ImGui::SliderFloat("Cumulus Density", &ds.cumulusDensity, 0.0f, 2.0f, "%.2f");
+                    skyDirty |= ImGui::SliderFloat("Cumulus Scale", &ds.cumulusScale, 0.2f, 4.0f, "%.2f");
+                    skyDirty |= ImGui::SliderFloat("Cumulus Speed", &ds.cumulusSpeed, 0.0f, 0.1f, "%.4f");
+                    iblDirty |= ImGui::SliderFloat("Cirrus Coverage", &ds.cirrusCoverage, 0.0f, 1.0f, "%.2f");
+                    skyDirty |= ImGui::SliderFloat("Cirrus Scale", &ds.cirrusScale, 0.2f, 4.0f, "%.2f");
+                    skyDirty |= ImGui::SliderFloat("Cirrus Speed", &ds.cirrusSpeed, 0.0f, 0.1f, "%.4f");
+                    skyDirty |= ImGui::DragFloat2("Wind Direction", glm::value_ptr(ds.windDirection), 0.05f, -1.0f, 1.0f);
+                    iblDirty |= ImGui::SliderFloat("Cloud Scattering", &ds.cloudScattering, 0.0f, 3.0f, "%.2f");
+                }
+                ImGui::TreePop();
+            }
+
+            if (ImGui::TreeNode("Scene Sync & IBL"))
+            {
+                skyDirty |= ImGui::Checkbox("Sync Directional Light", &ds.syncDirectionalLight);
+                if (ds.syncDirectionalLight)
+                {
+                    skyDirty |= ImGui::SliderFloat("Sun Light Intensity", &ds.sunLightIntensity, 0.0f, 20.0f, "%.2f");
+                    skyDirty |= ImGui::SliderFloat("Moon Light Intensity", &ds.moonLightIntensity, 0.0f, 5.0f, "%.2f");
+                }
+                skyDirty |= ImGui::Checkbox("Sync Fog Color", &ds.syncFogColor);
+                skyDirty |= ImGui::SliderFloat("IBL Angle Threshold", &ds.iblUpdateAngleThresholdDeg, 0.1f, 15.0f, "%.1f deg");
+                skyDirty |= ImGui::SliderFloat("IBL Min Interval", &ds.iblMinUpdateInterval, 0.0f, 2.0f, "%.2f s");
+                if (ImGui::Button("Rebuild IBL Now"))
+                {
+                    env.GetSkybox().InvalidateDynamicSkyIBL();
+                }
+                ImGui::TreePop();
+            }
+
+            if (skyDirty || iblDirty)
+            {
+                env.DynamicSky_State = DynamicSky::ComputeState(ds, env.DynamicSky_State.elapsedTime);
+                if (iblDirty)
+                    env.GetSkybox().InvalidateDynamicSkyIBL();
                 engine->GetActiveScene().SetDirty(true);
             }
         }

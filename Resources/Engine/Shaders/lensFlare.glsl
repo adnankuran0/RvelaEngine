@@ -132,12 +132,13 @@ void main()
         // Starburst and core glow
         if (u_StarburstIntensity > 0.001)
         {
-            float core = exp(-dist * 18.0 / scale) * 0.85 + exp(-dist * 5.5 / scale) * 0.22;
+            float core = exp(-dist * 26.0 / scale) * 0.75 + exp(-dist * 10.0 / scale) * 0.14;
             float angle = atan(lightVec.y, lightVec.x);
-            float rot = dot(light.uv - vec2(0.5), vec2(1.0, 0.7)) * 1.6;
-            float spikes6 = pow(abs(cos((angle + rot) * 3.0)), 18.0);
-            float spikes12 = pow(abs(cos((angle - rot * 0.5) * 6.0)), 36.0);
-            float rays = (spikes6 * 0.65 + spikes12 * 0.35) * exp(-dist * 6.0 / scale);
+            float rot = dot(light.uv - vec2(0.5), vec2(1.0, 0.7)) * 1.2;
+            float spikes6 = pow(abs(cos((angle + rot) * 3.0)), 10.0);
+            float spikes12 = pow(abs(cos((angle + rot) * 6.0)), 22.0);
+            float rayFalloff = exp(-dist * 14.0 / scale) * smoothstep(0.45 * scale, 0.04 * scale, dist);
+            float rays = (spikes6 * 0.60 + spikes12 * 0.30) * rayFalloff * 0.55;
             flare += light.color * (core + rays) * u_StarburstIntensity;
         }
 

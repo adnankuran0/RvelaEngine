@@ -21,6 +21,7 @@ Skybox::Skybox()
 Skybox::~Skybox()
 {
     ClearHDR();
+    ClearDynamicSky();
 
     if (skyboxVAO != 0) {
         glDeleteVertexArrays(1, &skyboxVAO);
@@ -31,6 +32,41 @@ Skybox::~Skybox()
         glDeleteBuffers(1, &skyboxVBO);
         skyboxVBO = 0;
     }
+
+    if (quadVAO != 0) {
+        glDeleteVertexArrays(1, &quadVAO);
+        quadVAO = 0;
+    }
+
+    if (quadVBO != 0) {
+        glDeleteBuffers(1, &quadVBO);
+        quadVBO = 0;
+    }
+}
+
+void Skybox::ClearDynamicSky()
+{
+    if (m_DynamicCubemap != 0) {
+        glDeleteTextures(1, &m_DynamicCubemap);
+        m_DynamicCubemap = 0;
+    }
+    if (m_DynamicIrradianceMap != 0) {
+        glDeleteTextures(1, &m_DynamicIrradianceMap);
+        m_DynamicIrradianceMap = 0;
+    }
+    if (m_DynamicPrefilterMap != 0) {
+        glDeleteTextures(1, &m_DynamicPrefilterMap);
+        m_DynamicPrefilterMap = 0;
+    }
+    if (m_DynamicCaptureFBO != 0) {
+        glDeleteFramebuffers(1, &m_DynamicCaptureFBO);
+        m_DynamicCaptureFBO = 0;
+    }
+    if (m_DynamicCaptureRBO != 0) {
+        glDeleteRenderbuffers(1, &m_DynamicCaptureRBO);
+        m_DynamicCaptureRBO = 0;
+    }
+    m_DynamicIBLDirty = true;
 }
 
 void Skybox::ClearHDR()
@@ -565,6 +601,262 @@ void Skybox::SetupCaptureFBO(GLuint& captureFBO, GLuint& captureRBO, int size)
     {
         LOG_ERROR("Capture FBO incomplete");
     }
+}
+
+void Skybox::BindDynamicSkyUniforms(Shader& shader, const DynamicSkySettings& settings,
+                                    const DynamicSkyState& state, bool isIBLCapture)
+{
+    shader.setVec3("u_SunDir", state.sunDirection);
+    shader.setVec3("u_MoonDir", state.moonDirection);
+    shader.setFloat("u_MoonPhase", settings.moonPhase);
+    shader.setFloat("u_StarRotation", state.starRotation);
+    shader.setFloat("u_ElapsedTime", state.elapsedTime);
+
+    shader.setFloat("u_RayleighStrength", settings.rayleighStrength);
+    shader.setFloat("u_MieStrength", settings.mieStrength);
+    shader.setFloat("u_MieAnisotropy", settings.mieAnisotropy);
+    shader.setFloat("u_Turbidity", settings.turbidity);
+    shader.setFloat("u_AtmosphereExposure", settings.atmosphereExposure);
+    shader.setVec3("u_SkyTint", settings.skyTint);
+    shader.setVec3("u_HorizonTint", settings.horizonTint);
+    shader.setVec3("u_GroundColor", settings.groundColor);
+    shader.setVec3("u_NightTint", settings.nightTint);
+
+    shader.setFloat("u_SunDiskSize", settings.sunDiskSize);
+    shader.setFloat("u_SunIntensity", settings.sunIntensity);
+    shader.setVec3("u_SunColor", settings.sunColor);
+    shader.setFloat("u_MoonDiskSize", settings.moonDiskSize);
+    shader.setFloat("u_MoonIntensity", settings.moonIntensity);
+    shader.setVec3("u_MoonColor", settings.moonColor);
+    shader.setFloat("u_MoonEarthshine", settings.moonEarthshine);
+
+    shader.setFloat("u_StarIntensity", settings.starIntensity);
+    shader.setFloat("u_StarTwinkleSpeed", settings.starTwinkleSpeed);
+    shader.setFloat("u_MilkyWayIntensity", settings.milkyWayIntensity);
+
+    int activeCloudMode = (settings.cloudMode == CloudMode::Procedural2D) ? 1 : 0;
+    shader.setInt("u_CloudMode", activeCloudMode);
+    shader.setFloat("u_CumulusCoverage", settings.cumulusCoverage);
+    shader.setFloat("u_CumulusDensity", settings.cumulusDensity);
+    shader.setFloat("u_CumulusScale", settings.cumulusScale);
+    shader.setFloat("u_CumulusSpeed", settings.cumulusSpeed);
+    shader.setFloat("u_CirrusCoverage", settings.cirrusCoverage);
+    shader.setFloat("u_CirrusScale", settings.cirrusScale);
+    shader.setFloat("u_CirrusSpeed", settings.cirrusSpeed);
+    shader.setVec2("u_WindDir", settings.windDirection);
+    shader.setFloat("u_CloudScattering", settings.cloudScattering);
+
+    shader.setInt("u_IsIBLCapture", isIBLCapture ? 1 : 0);
+}
+
+void Skybox::EnsureDynamicSkyResources()
+{
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
+    if (skyboxVAO == 0)
+        setupSkybox();
+    if (quadVAO == 0)
+        SetupQuad();
+    if (brdfLUTTexture == 0)
+        GenerateBRDFLUT();
+
+    if (m_DynamicCubemap == 0)
+    {
+        glGenTextures(1, &m_DynamicCubemap);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, m_DynamicCubemap);
+        for (unsigned int i = 0; i < 6; ++i)
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, DYNAMIC_CUBEMAP_SIZE, DYNAMIC_CUBEMAP_SIZE, 0, GL_RGB, GL_FLOAT, nullptr);
+
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
+
+    if (m_DynamicIrradianceMap == 0)
+    {
+        glGenTextures(1, &m_DynamicIrradianceMap);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, m_DynamicIrradianceMap);
+        for (unsigned int i = 0; i < 6; ++i)
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB16F, IRRADIANCE_SIZE, IRRADIANCE_SIZE, 0, GL_RGB, GL_FLOAT, nullptr);
+
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
+
+    if (m_DynamicPrefilterMap == 0)
+    {
+        prefilterMaxMipLevels = 8;
+        glGenTextures(1, &m_DynamicPrefilterMap);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, m_DynamicPrefilterMap);
+        glTexStorage2D(GL_TEXTURE_CUBE_MAP, prefilterMaxMipLevels, GL_RGB16F, PREFILTER_SIZE, PREFILTER_SIZE);
+
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
+
+    if (m_DynamicCaptureFBO == 0)
+    {
+        glGenFramebuffers(1, &m_DynamicCaptureFBO);
+        glGenRenderbuffers(1, &m_DynamicCaptureRBO);
+    }
+}
+
+void Skybox::RenderDynamicSky(const glm::mat4& projection, const glm::mat4& view, GLuint screenFBO,
+                              const DynamicSkySettings& settings, const DynamicSkyState& state)
+{
+    if (skyboxVAO == 0)
+        setupSkybox();
+
+    Shader& shader = ShaderManager::Get("DynamicSky");
+
+    glBindFramebuffer(GL_FRAMEBUFFER, screenFBO);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_CULL_FACE);
+
+    shader.use();
+    shader.setMat4("u_Projection", projection);
+    shader.setMat4("u_View", view);
+    BindDynamicSkyUniforms(shader, settings, state, false);
+
+    glBindVertexArray(skyboxVAO);
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+    glBindVertexArray(0);
+
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+}
+
+void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const DynamicSkyState& state,
+                                 float dt, bool forceUpdate)
+{
+    m_IBLUpdateTimer += dt;
+
+    bool needUpdate = forceUpdate || (m_DynamicCubemap == 0);
+    if (!needUpdate && m_IBLUpdateTimer >= settings.iblMinUpdateInterval)
+    {
+        if (m_DynamicIBLDirty)
+        {
+            needUpdate = true;
+        }
+        else
+        {
+            float sunCosThreshold = std::cos(glm::radians(settings.iblUpdateAngleThresholdDeg));
+            float sunDot = glm::dot(glm::normalize(state.sunDirection), glm::normalize(m_LastIBLSunDir));
+            float moonDot = glm::dot(glm::normalize(state.moonDirection), glm::normalize(m_LastIBLMoonDir));
+            if (sunDot < sunCosThreshold || moonDot < sunCosThreshold)
+                needUpdate = true;
+        }
+    }
+
+    if (!needUpdate)
+        return;
+
+    GLint prevViewport[4];
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
+
+    EnsureDynamicSkyResources();
+
+    const glm::mat4 captureProjection = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 10.0f);
+    const glm::mat4 captureViews[] =
+    {
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 1.0f,  0.0f,  0.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3(-1.0f,  0.0f,  0.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f,  1.0f,  0.0f), glm::vec3(0.0f,  0.0f,  1.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f, -1.0f,  0.0f), glm::vec3(0.0f,  0.0f, -1.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f,  0.0f,  1.0f), glm::vec3(0.0f, -1.0f,  0.0f)),
+        glm::lookAt(glm::vec3(0.0f), glm::vec3( 0.0f,  0.0f, -1.0f), glm::vec3(0.0f, -1.0f,  0.0f))
+    };
+
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+
+    // Capture DynamicSky
+    glBindFramebuffer(GL_FRAMEBUFFER, m_DynamicCaptureFBO);
+    glBindRenderbuffer(GL_RENDERBUFFER, m_DynamicCaptureRBO);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, DYNAMIC_CUBEMAP_SIZE, DYNAMIC_CUBEMAP_SIZE);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_DynamicCaptureRBO);
+    glViewport(0, 0, DYNAMIC_CUBEMAP_SIZE, DYNAMIC_CUBEMAP_SIZE);
+
+    Shader& skyShader = ShaderManager::Get("DynamicSky");
+    skyShader.use();
+    skyShader.setMat4("u_Projection", captureProjection);
+    BindDynamicSkyUniforms(skyShader, settings, state, true);
+
+    glBindVertexArray(skyboxVAO);
+    for (unsigned int i = 0; i < 6; ++i)
+    {
+        skyShader.setMat4("u_View", captureViews[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicCubemap, 0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+    }
+
+    // Generate irradiance map
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, IRRADIANCE_SIZE, IRRADIANCE_SIZE);
+    glViewport(0, 0, IRRADIANCE_SIZE, IRRADIANCE_SIZE);
+
+    Shader& irradianceShader = ShaderManager::Get("Irradiance");
+    irradianceShader.use();
+    irradianceShader.setInt("environmentMap", 0);
+    irradianceShader.setMat4("projection", captureProjection);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, m_DynamicCubemap);
+
+    for (unsigned int i = 0; i < 6; ++i)
+    {
+        irradianceShader.setMat4("view", captureViews[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicIrradianceMap, 0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+    }
+
+    // Generate Prefilter map
+    Shader& prefilterShader = ShaderManager::Get("Prefilter");
+    prefilterShader.use();
+    prefilterShader.setInt("environmentMap", 0);
+    prefilterShader.setMat4("projection", captureProjection);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, m_DynamicCubemap);
+
+    for (int mip = 0; mip < prefilterMaxMipLevels; ++mip)
+    {
+        unsigned int mipWidth = static_cast<unsigned int>(PREFILTER_SIZE * std::pow(0.5, mip));
+        unsigned int mipHeight = static_cast<unsigned int>(PREFILTER_SIZE * std::pow(0.5, mip));
+
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, mipWidth, mipHeight);
+        glViewport(0, 0, mipWidth, mipHeight);
+
+        float roughness = static_cast<float>(mip) / static_cast<float>(prefilterMaxMipLevels - 1);
+        prefilterShader.setFloat("roughness", roughness);
+
+        for (unsigned int i = 0; i < 6; ++i)
+        {
+            prefilterShader.setMat4("view", captureViews[i]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicPrefilterMap, mip);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+        }
+    }
+
+    glBindVertexArray(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+
+    m_DynamicIBLDirty = false;
+    m_LastIBLSunDir = state.sunDirection;
+    m_LastIBLMoonDir = state.moonDirection;
+    m_IBLUpdateTimer = 0.0f;
 }
 
 void Skybox::SetupQuad()

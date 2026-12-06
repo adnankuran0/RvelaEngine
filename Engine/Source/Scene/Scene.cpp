@@ -308,6 +308,47 @@ void Scene::Update()
         OnUpdate(Time::GetDeltaTime());
     }
 
+    if (m_Environment.Sky_Mode == SkyMode::DynamicSky)
+    {
+        float dt = Time::GetDeltaTime();
+        float nextElapsed = m_Environment.DynamicSky_State.elapsedTime + dt;
+        if (m_State == SceneState::PLAY && m_Environment.DynamicSky.autoAdvanceTime && m_Environment.DynamicSky.dayLengthSeconds > 0.01f)
+        {
+            m_Environment.DynamicSky.timeOfDay = std::fmod(
+                m_Environment.DynamicSky.timeOfDay + (24.0f / m_Environment.DynamicSky.dayLengthSeconds) * dt,
+                24.0f
+            );
+        }
+
+        m_Environment.DynamicSky_State = DynamicSky::ComputeState(m_Environment.DynamicSky, nextElapsed);
+
+        if (m_Environment.DynamicSky.syncDirectionalLight)
+        {
+            auto lightView = m_Registry.view<DirectionalLightComponent, TransformComponent>();
+            for (auto e : lightView)
+            {
+                if (!IsEntityActive(e))
+                    continue;
+
+                auto& light = lightView.get<DirectionalLightComponent>(e);
+                auto& transform = lightView.get<TransformComponent>(e);
+                light.color = m_Environment.DynamicSky_State.activeLightColor;
+                light.intensity = m_Environment.DynamicSky_State.activeLightIntensity;
+
+                glm::vec3 dir = glm::normalize(m_Environment.DynamicSky_State.activeLightDirection);
+                glm::vec3 up = (std::abs(dir.y) > 0.99f) ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+                transform.SetRotation(glm::quatLookAt(dir, up));
+                break;
+            }
+        }
+
+        if (m_Environment.DynamicSky.syncFogColor)
+        {
+            m_Environment.Fog_Color = m_Environment.DynamicSky_State.horizonFogColor;
+            m_Environment.VolumetricFog_Color = m_Environment.DynamicSky_State.horizonFogColor;
+        }
+    }
+
     m_TransformSystem.Update();
     m_PhysicsSystem.Update();
     m_CameraSystem.Update();
