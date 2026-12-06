@@ -96,6 +96,8 @@ void Renderer::Init(GLFWwindow* window)
 
 void Renderer::StartFrame()
 {
+    TerrainCache::Get().BeginFrame();
+
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);

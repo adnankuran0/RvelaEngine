@@ -10,8 +10,342 @@
 #include "Core/Time.h"
 #include "Asset/Types/ShaderAsset.h"
 #include "Scene/Scene.h"
+#include <algorithm>
+#include <tuple>
+#include <vector>
 
 using namespace rv;
+
+namespace
+{
+    constexpr int kTreeShadowMaxCascade = 2;
+    constexpr int kGrassShadowMaxCascade = 1;
+
+    struct ShadowCaster
+    {
+        ShaderAsset* custom = nullptr;
+        Shader* shader = nullptr;
+        uintptr_t shaderKey = 0;
+        uintptr_t materialKey = 0;
+        uintptr_t skeletonKey = 0;
+        uintptr_t meshKey = 0;
+        uint32_t index = 0;
+    };
+
+    std::vector<ShadowCaster> g_DirSpotStatic;
+    std::vector<ShadowCaster> g_DirSpotSkeletal;
+    std::vector<ShadowCaster> g_PointStatic;
+    std::vector<ShadowCaster> g_PointSkeletal;
+    std::vector<ShadowCaster> g_LightStatic; // per light subset (point lights)
+    std::vector<ShadowCaster> g_LightSkeletal;
+    bool g_DirSpotBuilt = false;
+    bool g_PointBuilt = false;
+
+    auto PtrKey = [](const auto& p) -> uintptr_t {
+        return p ? reinterpret_cast<uintptr_t>(&*p) : uintptr_t(0);
+        };
+
+    template<bool Skeletal, typename Cmds>
+    void BuildCasters(Cmds& commands, bool pointKind, std::vector<ShadowCaster>& out)
+    {
+        out.clear();
+        out.reserve(commands.size());
+
+        for (uint32_t i = 0; i < static_cast<uint32_t>(commands.size()); ++i)
+        {
+            auto& command = commands[i];
+            if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
+            if (!command.mesh->IsCastShadow()) continue;
+
+            auto& material = command.material;
+            if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
+
+            ShadowCaster c;
+            c.index = i;
+
+            if (material->HasCustomShader())
+            {
+                auto asset = material->GetCustomShaderAsset();
+                if (asset && asset->compileSuccess)
+                {
+                    Shader* s = nullptr;
+                    if constexpr (Skeletal)
+                        s = pointKind ? asset->skeletalPointShadowShader.get() : asset->skeletalDirectionalShadowShader.get();
+                    else
+                        s = pointKind ? asset->pointShadowShader.get() : asset->directionalShadowShader.get();
+                    if (s)
+                    {
+                        c.custom = asset.get();
+                        c.shader = s;
+                    }
+                }
+            }
+
+            c.shaderKey = reinterpret_cast<uintptr_t>(c.shader);
+            c.materialKey = PtrKey(material);
+            c.meshKey = PtrKey(command.mesh);
+            if constexpr (Skeletal)
+                c.skeletonKey = PtrKey(command.skeleton);
+
+            out.push_back(c);
+        }
+
+        std::sort(out.begin(), out.end(), [](const ShadowCaster& a, const ShadowCaster& b) {
+            return std::tie(a.shaderKey, a.materialKey, a.skeletonKey, a.meshKey)
+                < std::tie(b.shaderKey, b.materialKey, b.skeletonKey, b.meshKey);
+            });
+    }
+
+    void EnsureDirSpotCasters(RenderFrame& frame)
+    {
+        if (g_DirSpotBuilt) return;
+        BuildCasters<false>(frame.shadowOpaqueCommands, false, g_DirSpotStatic);
+        BuildCasters<true>(frame.shadowSkeletalOpaqueCommands, false, g_DirSpotSkeletal);
+        g_DirSpotBuilt = true;
+    }
+
+    void EnsurePointCasters(RenderFrame& frame)
+    {
+        if (g_PointBuilt) return;
+        BuildCasters<false>(frame.shadowOpaqueCommands, true, g_PointStatic);
+        BuildCasters<true>(frame.shadowSkeletalOpaqueCommands, true, g_PointSkeletal);
+        g_PointBuilt = true;
+    }
+
+    void BindCustomUniforms(Shader& shader, const MaterialInstance& inst, const ShaderAsset& shaderAsset)
+    {
+        const auto& overrides = inst.GetCustomUniformOverrides();
+        const auto& cached = inst.GetCachedCustomUniforms();
+
+        for (const auto& uDef : shaderAsset.uniforms)
+        {
+            if (uDef.engineTexture != EngineTextureType::None || uDef.type == ShaderUniformType::Texture2D)
+                continue;
+
+            CustomUniformValue val;
+            auto itOver = overrides.find(uDef.name);
+            if (itOver != overrides.end())
+            {
+                val = itOver->second;
+            }
+            else
+            {
+                auto itCached = cached.find(uDef.name);
+                if (itCached != cached.end())
+                    val = itCached->second;
+                else
+                {
+                    val.type = uDef.type;
+                    val.floatVal = uDef.floatVal;
+                    val.intVal = uDef.intVal;
+                    val.boolVal = uDef.boolVal;
+                    val.vec2Val = uDef.vec2Val;
+                    val.vec3Val = uDef.vec3Val;
+                    val.vec4Val = uDef.vec4Val;
+                }
+            }
+
+            switch (uDef.type)
+            {
+            case ShaderUniformType::Float:
+                shader.setFloat(uDef.name, val.floatVal);
+                break;
+            case ShaderUniformType::Int:
+                shader.setInt(uDef.name, val.intVal);
+                break;
+            case ShaderUniformType::Bool:
+                shader.setBool(uDef.name, val.boolVal);
+                break;
+            case ShaderUniformType::Vec2:
+                shader.setVec2(uDef.name, val.vec2Val);
+                break;
+            case ShaderUniformType::Vec3:
+            case ShaderUniformType::Color3:
+                shader.setVec3(uDef.name, val.vec3Val);
+                break;
+            case ShaderUniformType::Vec4:
+            case ShaderUniformType::Color4:
+                shader.setVec4(uDef.name, val.vec4Val);
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    bool BindShadowMaterial(Shader& shader, MaterialComponent* material, int& lastTransparencyMode, int& lastUseAlbedo)
+    {
+        auto transMode = material->GetTransparencyMode();
+        bool isMasked = (transMode == TransparencyMode::AlphaScissor || transMode == TransparencyMode::DepthPrepass);
+        int tModeInt = static_cast<int>(transMode);
+
+        if (tModeInt != lastTransparencyMode)
+        {
+            shader.setInt("transparencyMode", tModeInt);
+            lastTransparencyMode = tModeInt;
+        }
+
+        if (isMasked)
+        {
+            shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
+            shader.setVec4("albedoColor", material->GetAlbedoColor());
+            shader.setVec2("UVScale", material->GetUVScale());
+            shader.setVec2("UVOffset", material->GetUVOffset());
+
+            bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
+            if (static_cast<int>(useAlb) != lastUseAlbedo)
+            {
+                shader.setBool("useAlbedoMap", useAlb);
+                lastUseAlbedo = useAlb ? 1 : 0;
+            }
+            if (useAlb)
+            {
+                shader.setInt("albedoMap", 0);
+                TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
+                material->GetSampler().Bind(0);
+                return true;
+            }
+        }
+        else if (lastUseAlbedo != 0)
+        {
+            shader.setBool("useAlbedoMap", false);
+            lastUseAlbedo = 0;
+        }
+
+        return false;
+    }
+
+    template<bool Skeletal, typename Cmds, typename PassBindFn, typename VisibleFn>
+    void DrawShadowCasters(Cmds& commands, const std::vector<ShadowCaster>& casters, Shader& defaultShader,
+        bool reverseCull, PassBindFn&& bindPass, VisibleFn&& isVisible)
+    {
+        if (casters.empty())
+            return;
+
+        int cullState = -1; // -1 unknown, 0 disabled, 1 back, 2 front
+        auto setCull = [&](CullMode mode) {
+            int v = (mode == CullMode::Disabled) ? 0 : (mode == CullMode::Back ? 1 : 2);
+            if (v == cullState) return;
+            if (v == 0)
+            {
+                glDisable(GL_CULL_FACE);
+            }
+            else
+            {
+                glEnable(GL_CULL_FACE);
+                const bool back = (mode == CullMode::Back);
+                glCullFace((back != reverseCull) ? GL_BACK : GL_FRONT);
+            }
+            cullState = v;
+            };
+
+        Shader* bound = nullptr;
+        uintptr_t lastMaterialKey = 0;
+        uintptr_t lastMeshKey = 0;
+        uintptr_t lastSkeletonKey = 0;
+        GLint locModel = -1, locFade = -1, locBillboard = -1, boneLoc = -1;
+        int lastTransparencyMode = -1;
+        int lastUseAlbedo = -1;
+        int lastBillboard = -1;
+        float lastFade = -1.0f;
+        bool samplerBound = false;
+
+        for (const ShadowCaster& item : casters)
+        {
+            auto& command = commands[item.index];
+            if (!isVisible(command)) continue;
+
+            Shader* shader = item.shader ? item.shader : &defaultShader;
+
+            if (shader != bound)
+            {
+                shader->use();
+                bindPass(*shader);
+
+                locModel = shader->GetUniformLocation("model");
+                locFade = shader->GetUniformLocation("u_VisibilityFade");
+                if constexpr (!Skeletal)
+                    locBillboard = shader->GetUniformLocation("billboardMode");
+                if constexpr (Skeletal)
+                    boneLoc = glGetUniformLocation(shader->ID, "u_BoneMatrices");
+
+                bound = shader;
+                lastMaterialKey = 0;
+                lastSkeletonKey = 0;
+                lastTransparencyMode = -1;
+                lastUseAlbedo = -1;
+                lastBillboard = -1;
+                lastFade = -1.0f;
+            }
+
+            auto& material = command.material;
+
+            if (item.materialKey != lastMaterialKey)
+            {
+                if (samplerBound)
+                {
+                    glBindSampler(0, 0);
+                    samplerBound = false;
+                }
+
+                if (item.custom)
+                    BindCustomUniforms(*shader, material->GetInstance(), *item.custom);
+
+                setCull((item.custom && item.custom->renderModes.hasCullMode)
+                    ? item.custom->renderModes.cullMode
+                    : material->GetCullMode());
+
+                if constexpr (!Skeletal)
+                {
+                    int bbMode = static_cast<int>(material->GetBillboardMode());
+                    if (bbMode != lastBillboard)
+                    {
+                        if (locBillboard != -1) glUniform1i(locBillboard, bbMode);
+                        lastBillboard = bbMode;
+                    }
+                }
+
+                samplerBound = BindShadowMaterial(*shader, material, lastTransparencyMode, lastUseAlbedo);
+                lastMaterialKey = item.materialKey;
+            }
+
+            if (locModel != -1)
+                glUniformMatrix4fv(locModel, 1, GL_FALSE, glm::value_ptr(command.transform->GetWorldMatrix()));
+            if (command.visibilityFade != lastFade)
+            {
+                if (locFade != -1) glUniform1f(locFade, command.visibilityFade);
+                lastFade = command.visibilityFade;
+            }
+
+            if constexpr (Skeletal)
+            {
+                if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty()
+                    && item.skeletonKey != lastSkeletonKey)
+                {
+                    GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
+                    glUniformMatrix4fv(boneLoc, uploadCount, GL_FALSE,
+                        glm::value_ptr(command.skeleton->skinningPalette[0]));
+                    lastSkeletonKey = item.skeletonKey;
+                }
+            }
+
+            if (item.meshKey != lastMeshKey)
+            {
+                command.mesh->Bind();
+                lastMeshKey = item.meshKey;
+            }
+
+            if constexpr (Skeletal)
+                glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
+            else
+                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
+                    (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
+        }
+
+        if (samplerBound)
+            glBindSampler(0, 0);
+    }
+}
 
 void ShadowPass::InvalidateCache()
 {
@@ -161,32 +495,30 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
 
     if (!ctx.directionalLight || !ctx.directionalLight->castShadows) return;
 
-    bool isDirty = true;
-    if (ctx.directionalLight->staticShadow)
+    const auto light = ctx.directionalLight;
+
+    bool globalSame = false;
+    if (light->staticShadow)
     {
-        if (m_CachedDirectionalShadow.valid &&
-            !ctx.directionalLight->shadowDirty &&
-            m_CachedDirectionalShadow.lightID == ctx.directionalLight->lightID &&
-            m_CachedDirectionalShadow.direction == ctx.directionalLight->direction &&
-            m_CachedDirectionalShadow.shadowBias == ctx.directionalLight->shadowBias &&
-            m_CachedDirectionalShadow.normalBias == ctx.directionalLight->normalBias &&
-            m_CachedDirectionalShadow.reverseCullFace == ctx.directionalLight->reverseCullFace)
-        {
-            bool cascadesMatch = true;
-            for (int i = 0; i < NUM_SHADOW_CASCADES; ++i)
-            {
-                if (m_CachedDirectionalShadow.cascadeMatrices[i] != ctx.directionalLight->cascadeMatrices[i])
-                {
-                    cascadesMatch = false;
-                    break;
-                }
-            }
-            if (cascadesMatch)
-                isDirty = false;
-        }
+        globalSame = m_CachedDirectionalShadow.valid &&
+            !light->shadowDirty &&
+            m_CachedDirectionalShadow.lightID == light->lightID &&
+            m_CachedDirectionalShadow.direction == light->direction &&
+            m_CachedDirectionalShadow.shadowBias == light->shadowBias &&
+            m_CachedDirectionalShadow.normalBias == light->normalBias &&
+            m_CachedDirectionalShadow.reverseCullFace == light->reverseCullFace;
     }
 
-    if (!isDirty) return;
+    bool cascadeDirty[NUM_SHADOW_CASCADES];
+    bool anyDirty = false;
+    for (int i = 0; i < NUM_SHADOW_CASCADES; ++i)
+    {
+        cascadeDirty[i] = !globalSame || (m_CachedDirectionalShadow.cascadeMatrices[i] != light->cascadeMatrices[i]);
+        anyDirty = anyDirty || cascadeDirty[i];
+    }
+    if (!anyDirty) return;
+
+    EnsureDirSpotCasters(frame);
 
     glBindFramebuffer(GL_FRAMEBUFFER, dirShadowFBO);
     glViewport(0, 0, m_CurrentShadowResolution, m_CurrentShadowResolution);
@@ -200,7 +532,7 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
     glPolygonOffset(1.5f, 4.0f);
     glEnable(GL_DEPTH_CLAMP);
 
-    bool reverseCull = ctx.directionalLight->reverseCullFace;
+    const bool reverseCull = light->reverseCullFace;
 
     auto ApplyCull = [&](CullMode mode) {
         if (mode == CullMode::Disabled) {
@@ -213,328 +545,36 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
             else
                 glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
         }
-    };
-
-    auto BindShadowMaterial = [](Shader& shader, MaterialComponent* material, int& lastTransparencyMode) -> bool {
-        auto transMode = material->GetTransparencyMode();
-        bool isMasked = (transMode == TransparencyMode::AlphaScissor || transMode == TransparencyMode::DepthPrepass);
-        int tModeInt = static_cast<int>(transMode);
-
-        if (tModeInt != lastTransparencyMode)
-        {
-            shader.setInt("transparencyMode", tModeInt);
-            lastTransparencyMode = tModeInt;
-        }
-
-        if (isMasked)
-        {
-            shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-            shader.setVec4("albedoColor", material->GetAlbedoColor());
-            shader.setVec2("UVScale", material->GetUVScale());
-            shader.setVec2("UVOffset", material->GetUVOffset());
-
-            bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
-            shader.setBool("useAlbedoMap", useAlb);
-            if (useAlb)
-            {
-                shader.setInt("albedoMap", 0);
-                TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-                material->GetSampler().Bind(0);
-                return true;
-            }
-        }
-        else
-        {
-            shader.setBool("useAlbedoMap", false);
-        }
-
-        return false;
-    };
-
-    auto BindCustomUniforms = [](Shader& shader, const MaterialInstance& inst, const ShaderAsset& shaderAsset) {
-        const auto& overrides = inst.GetCustomUniformOverrides();
-        const auto& cached = inst.GetCachedCustomUniforms();
-
-        for (const auto& uDef : shaderAsset.uniforms)
-        {
-            if (uDef.engineTexture != EngineTextureType::None || uDef.type == ShaderUniformType::Texture2D)
-                continue;
-
-            CustomUniformValue val;
-            auto itOver = overrides.find(uDef.name);
-            if (itOver != overrides.end())
-            {
-                val = itOver->second;
-            }
-            else
-            {
-                auto itCached = cached.find(uDef.name);
-                if (itCached != cached.end())
-                    val = itCached->second;
-                else
-                {
-                    val.type = uDef.type;
-                    val.floatVal = uDef.floatVal;
-                    val.intVal = uDef.intVal;
-                    val.boolVal = uDef.boolVal;
-                    val.vec2Val = uDef.vec2Val;
-                    val.vec3Val = uDef.vec3Val;
-                    val.vec4Val = uDef.vec4Val;
-                }
-            }
-
-            switch (uDef.type)
-            {
-            case ShaderUniformType::Float:
-                shader.setFloat(uDef.name, val.floatVal);
-                break;
-            case ShaderUniformType::Int:
-                shader.setInt(uDef.name, val.intVal);
-                break;
-            case ShaderUniformType::Bool:
-                shader.setBool(uDef.name, val.boolVal);
-                break;
-            case ShaderUniformType::Vec2:
-                shader.setVec2(uDef.name, val.vec2Val);
-                break;
-            case ShaderUniformType::Vec3:
-            case ShaderUniformType::Color3:
-                shader.setVec3(uDef.name, val.vec3Val);
-                break;
-            case ShaderUniformType::Vec4:
-            case ShaderUniformType::Color4:
-                shader.setVec4(uDef.name, val.vec4Val);
-                break;
-            default:
-                break;
-            }
-        }
-    };
+        };
 
     Shader& shadowShader = ShaderManager::Get("DirectionalShadow");
     Shader& skeletalShadowShader = ShaderManager::Get("DirectionalShadow_Skeletal");
-    float currentTime = static_cast<float>(Time::GetCurrentTime());
-
-    GLint locLightSpace = shadowShader.GetUniformLocation("lightSpaceMatrix");
-    GLint locModel = shadowShader.GetUniformLocation("model");
-    GLint locVisFade = shadowShader.GetUniformLocation("u_VisibilityFade");
-    GLint locTime = shadowShader.GetUniformLocation("u_Time");
-    GLint locBillboard = shadowShader.GetUniformLocation("billboardMode");
-
-    GLint locSkelLightSpace = skeletalShadowShader.GetUniformLocation("lightSpaceMatrix");
-    GLint locSkelModel = skeletalShadowShader.GetUniformLocation("model");
-    GLint locSkelVisFade = skeletalShadowShader.GetUniformLocation("u_VisibilityFade");
-    GLint locSkelTime = skeletalShadowShader.GetUniformLocation("u_Time");
+    const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
     for (int cascade = 0; cascade < NUM_SHADOW_CASCADES; ++cascade)
     {
+        if (!cascadeDirty[cascade]) continue;
+
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, o_DirectionalShadowMap, 0, cascade);
         glClear(GL_DEPTH_BUFFER_BIT);
 
-        const glm::mat4& cascadeMatrix = ctx.directionalLight->cascadeMatrices[cascade];
+        const glm::mat4& cascadeMatrix = light->cascadeMatrices[cascade];
         Frustum cascadeFrustum;
         cascadeFrustum.Update(cascadeMatrix);
 
-        if (!commands.empty())
-        {
-            Shader* lastBound = nullptr;
-            CullMode lastCull = CullMode::Back;
-            ApplyCull(lastCull);
-            int lastBillboard = 0;
-            int lastTransparencyMode = -1;
-            float lastVisFade = -1.0f;
-            const MeshRendererComponent* lastBoundMesh = nullptr;
+        auto bindPass = [&](Shader& s) {
+            s.setMat4("lightSpaceMatrix", cascadeMatrix);
+            s.setFloat("u_Time", currentTime);
+            };
+        auto isVisible = [&](const auto& command) {
+            const auto& aabb = command.mesh->worldAABB;
+            return !aabb.IsValid() || cascadeFrustum.Intersects(aabb);
+            };
 
-            for (auto& command : commands) {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                if (!command.mesh->IsCastShadow()) continue;
-                if (command.mesh->worldAABB.IsValid() && !cascadeFrustum.Intersects(command.mesh->worldAABB)) continue;
+        DrawShadowCasters<false>(commands, g_DirSpotStatic, shadowShader, reverseCull, bindPass, isVisible);
 
-                auto& material = command.material;
-                if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
-
-                bool hasCustom = material->HasCustomShader();
-                Ref<ShaderAsset> customAsset = hasCustom ? material->GetCustomShaderAsset() : nullptr;
-                if (hasCustom && (!customAsset || !customAsset->compileSuccess || !customAsset->directionalShadowShader))
-                    hasCustom = false;
-
-                Shader* currentShader = hasCustom ? customAsset->directionalShadowShader.get() : &shadowShader;
-                if (currentShader != lastBound)
-                {
-                    currentShader->use();
-                    if (!hasCustom)
-                    {
-                        if (locLightSpace != -1) glUniformMatrix4fv(locLightSpace, 1, GL_FALSE, glm::value_ptr(cascadeMatrix));
-                        if (locTime != -1) glUniform1f(locTime, currentTime);
-                        if (locBillboard != -1) glUniform1i(locBillboard, 0);
-                    }
-                    else
-                    {
-                        currentShader->setMat4("lightSpaceMatrix", cascadeMatrix);
-                        currentShader->setFloat("u_Time", currentTime);
-                    }
-                    lastBound = currentShader;
-                    lastBillboard = 0;
-                    lastTransparencyMode = -1;
-                    lastVisFade = -1.0f;
-                }
-
-                if (hasCustom)
-                {
-                    BindCustomUniforms(*currentShader, material->GetInstance(), *customAsset);
-                }
-
-                CullMode effectiveCull = (hasCustom && customAsset->renderModes.hasCullMode)
-                    ? customAsset->renderModes.cullMode
-                    : material->GetCullMode();
-                if (effectiveCull != lastCull)
-                {
-                    ApplyCull(effectiveCull);
-                    lastCull = effectiveCull;
-                }
-
-                int bbMode = static_cast<int>(material->GetBillboardMode());
-                if (bbMode != lastBillboard)
-                {
-                    if (!hasCustom && locBillboard != -1)
-                        glUniform1i(locBillboard, bbMode);
-                    else
-                        currentShader->setInt("billboardMode", bbMode);
-                    lastBillboard = bbMode;
-                }
-
-                bool boundTexture = BindShadowMaterial(*currentShader, material, lastTransparencyMode);
-
-                if (!hasCustom)
-                {
-                    if (locModel != -1)
-                        glUniformMatrix4fv(locModel, 1, GL_FALSE, glm::value_ptr(command.transform->GetWorldMatrix()));
-                    if (command.visibilityFade != lastVisFade)
-                    {
-                        if (locVisFade != -1) glUniform1f(locVisFade, command.visibilityFade);
-                        lastVisFade = command.visibilityFade;
-                    }
-                }
-                else
-                {
-                    currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                    currentShader->setFloat("u_VisibilityFade", command.visibilityFade);
-                }
-
-                if (command.mesh != lastBoundMesh)
-                {
-                    command.mesh->Bind();
-                    lastBoundMesh = command.mesh;
-                }
-
-                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-
-                if (boundTexture)
-                {
-                    glBindSampler(0, 0);
-                }
-            }
-        }
-
-        if (!ctx.directionalLight->staticShadow && !skeletalCommands.empty())
-        {
-            Shader* lastBound = nullptr;
-            CullMode lastCull = CullMode::Back;
-            ApplyCull(lastCull);
-            int lastTransparencyMode = -1;
-            float lastVisFade = -1.0f;
-            const SkeletalMeshRendererComponent* lastBoundSkel = nullptr;
-
-            for (auto& command : skeletalCommands) {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                if (!command.mesh->IsCastShadow()) continue;
-                if (command.mesh->worldAABB.IsValid() && !cascadeFrustum.Intersects(command.mesh->worldAABB)) continue;
-
-                auto& material = command.material;
-                if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
-
-                bool hasCustom = material->HasCustomShader();
-                Ref<ShaderAsset> customAsset = hasCustom ? material->GetCustomShaderAsset() : nullptr;
-                if (hasCustom && (!customAsset || !customAsset->compileSuccess || !customAsset->skeletalDirectionalShadowShader))
-                    hasCustom = false;
-
-                Shader* currentShader = hasCustom ? customAsset->skeletalDirectionalShadowShader.get() : &skeletalShadowShader;
-                if (currentShader != lastBound)
-                {
-                    currentShader->use();
-                    if (!hasCustom)
-                    {
-                        if (locSkelLightSpace != -1) glUniformMatrix4fv(locSkelLightSpace, 1, GL_FALSE, glm::value_ptr(cascadeMatrix));
-                        if (locSkelTime != -1) glUniform1f(locSkelTime, currentTime);
-                    }
-                    else
-                    {
-                        currentShader->setMat4("lightSpaceMatrix", cascadeMatrix);
-                        currentShader->setFloat("u_Time", currentTime);
-                    }
-                    lastBound = currentShader;
-                    lastTransparencyMode = -1;
-                    lastVisFade = -1.0f;
-                }
-
-                if (hasCustom)
-                {
-                    BindCustomUniforms(*currentShader, material->GetInstance(), *customAsset);
-                }
-
-                CullMode effectiveCull = (hasCustom && customAsset->renderModes.hasCullMode)
-                    ? customAsset->renderModes.cullMode
-                    : material->GetCullMode();
-                if (effectiveCull != lastCull)
-                {
-                    ApplyCull(effectiveCull);
-                    lastCull = effectiveCull;
-                }
-
-                bool boundTexture = BindShadowMaterial(*currentShader, material, lastTransparencyMode);
-
-                if (!hasCustom)
-                {
-                    if (locSkelModel != -1)
-                        glUniformMatrix4fv(locSkelModel, 1, GL_FALSE, glm::value_ptr(command.transform->GetWorldMatrix()));
-                    if (command.visibilityFade != lastVisFade)
-                    {
-                        if (locSkelVisFade != -1) glUniform1f(locSkelVisFade, command.visibilityFade);
-                        lastVisFade = command.visibilityFade;
-                    }
-                }
-                else
-                {
-                    currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                    currentShader->setFloat("u_VisibilityFade", command.visibilityFade);
-                }
-
-                GLint boneLoc = glGetUniformLocation(currentShader->ID, "u_BoneMatrices");
-                if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
-                {
-                    GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
-                    glUniformMatrix4fv(
-                        boneLoc,
-                        uploadCount,
-                        GL_FALSE,
-                        glm::value_ptr(command.skeleton->skinningPalette[0])
-                    );
-                }
-
-                if (command.mesh != lastBoundSkel)
-                {
-                    command.mesh->Bind();
-                    lastBoundSkel = command.mesh;
-                }
-
-                glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-                if (boundTexture)
-                {
-                    glBindSampler(0, 0);
-                }
-            }
-        }
+        if (!light->staticShadow)
+            DrawShadowCasters<true>(skeletalCommands, g_DirSpotSkeletal, skeletalShadowShader, reverseCull, bindPass, isVisible);
 
         if (!frame.terrainCommands.empty())
         {
@@ -586,41 +626,50 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
 
             ApplyCull(CullMode::Back);
 
-            for (const auto& command : frame.terrainCommands)
-            {
-                if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
-                    continue;
-                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
-                if (!gpu)
-                    continue;
+            const bool doTrees = (cascade <= kTreeShadowMaxCascade);
+            const bool doGrass = (cascade <= kGrassShadowMaxCascade);
 
-                TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
-                    *gpu,
-                    *command.asset,
-                    *command.transform,
-                    *command.terrain,
-                    morphOrigin,
-                    cascadeFrustum,
-                    cascadeMatrix,
-                    reverseCull
-                );
-                if (cascade <= 1)
+            if (doTrees || doGrass)
+            {
+                for (const auto& command : frame.terrainCommands)
                 {
-                    TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
+                    if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                        continue;
+                    TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                    if (!gpu)
+                        continue;
+
+                    if (doTrees)
+                    {
+                        TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
+                            *gpu,
+                            *command.asset,
+                            *command.transform,
+                            *command.terrain,
+                            morphOrigin,
+                            cascadeFrustum,
+                            cascadeMatrix,
+                            reverseCull
+                        );
+                    }
+                    if (doGrass)
+                    {
+                        TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
+                    }
                 }
             }
         }
     }
 
     m_CachedDirectionalShadow.valid = true;
-    m_CachedDirectionalShadow.lightID = ctx.directionalLight->lightID;
-    m_CachedDirectionalShadow.direction = ctx.directionalLight->direction;
-    m_CachedDirectionalShadow.shadowBias = ctx.directionalLight->shadowBias;
-    m_CachedDirectionalShadow.normalBias = ctx.directionalLight->normalBias;
-    m_CachedDirectionalShadow.reverseCullFace = ctx.directionalLight->reverseCullFace;
+    m_CachedDirectionalShadow.lightID = light->lightID;
+    m_CachedDirectionalShadow.direction = light->direction;
+    m_CachedDirectionalShadow.shadowBias = light->shadowBias;
+    m_CachedDirectionalShadow.normalBias = light->normalBias;
+    m_CachedDirectionalShadow.reverseCullFace = light->reverseCullFace;
     for (int i = 0; i < NUM_SHADOW_CASCADES; ++i)
     {
-        m_CachedDirectionalShadow.cascadeMatrices[i] = ctx.directionalLight->cascadeMatrices[i];
+        m_CachedDirectionalShadow.cascadeMatrices[i] = light->cascadeMatrices[i];
     }
 
     glEnable(GL_CULL_FACE);
@@ -659,6 +708,8 @@ void ShadowPass::RenderPointShadowMap(const RenderContext& ctx, RenderFrame& fra
     }
     if (!anyNeedsRender) return;
 
+    EnsurePointCasters(frame);
+
     glBindFramebuffer(GL_FRAMEBUFFER, pointFBO);
     glViewport(0, 0, m_CurrentPointShadowResolution, m_CurrentPointShadowResolution);
 
@@ -670,120 +721,9 @@ void ShadowPass::RenderPointShadowMap(const RenderContext& ctx, RenderFrame& fra
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.5f, 4.0f);
 
-    auto BindCustomUniforms = [](Shader& shader, const MaterialInstance& inst, const ShaderAsset& shaderAsset) {
-        const auto& overrides = inst.GetCustomUniformOverrides();
-        const auto& cached = inst.GetCachedCustomUniforms();
-
-        for (const auto& uDef : shaderAsset.uniforms)
-        {
-            if (uDef.engineTexture != EngineTextureType::None || uDef.type == ShaderUniformType::Texture2D)
-                continue;
-
-            CustomUniformValue val;
-            auto itOver = overrides.find(uDef.name);
-            if (itOver != overrides.end())
-            {
-                val = itOver->second;
-            }
-            else
-            {
-                auto itCached = cached.find(uDef.name);
-                if (itCached != cached.end())
-                    val = itCached->second;
-                else
-                {
-                    val.type = uDef.type;
-                    val.floatVal = uDef.floatVal;
-                    val.intVal = uDef.intVal;
-                    val.boolVal = uDef.boolVal;
-                    val.vec2Val = uDef.vec2Val;
-                    val.vec3Val = uDef.vec3Val;
-                    val.vec4Val = uDef.vec4Val;
-                }
-            }
-
-            switch (uDef.type)
-            {
-            case ShaderUniformType::Float:
-                shader.setFloat(uDef.name, val.floatVal);
-                break;
-            case ShaderUniformType::Int:
-                shader.setInt(uDef.name, val.intVal);
-                break;
-            case ShaderUniformType::Bool:
-                shader.setBool(uDef.name, val.boolVal);
-                break;
-            case ShaderUniformType::Vec2:
-                shader.setVec2(uDef.name, val.vec2Val);
-                break;
-            case ShaderUniformType::Vec3:
-            case ShaderUniformType::Color3:
-                shader.setVec3(uDef.name, val.vec3Val);
-                break;
-            case ShaderUniformType::Vec4:
-            case ShaderUniformType::Color4:
-                shader.setVec4(uDef.name, val.vec4Val);
-                break;
-            default:
-                break;
-            }
-        }
-    };
-
-    auto BindShadowMaterial = [](Shader& shader, MaterialComponent* material, int& lastTransparencyMode, bool& lastUseAlbedo) -> bool {
-        auto transMode = material->GetTransparencyMode();
-        bool isMasked = (transMode == TransparencyMode::AlphaScissor || transMode == TransparencyMode::DepthPrepass);
-        int tModeInt = static_cast<int>(transMode);
-
-        if (tModeInt != lastTransparencyMode)
-        {
-            shader.setInt("transparencyMode", tModeInt);
-            lastTransparencyMode = tModeInt;
-        }
-
-        if (isMasked)
-        {
-            shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-            shader.setVec4("albedoColor", material->GetAlbedoColor());
-            shader.setVec2("UVScale", material->GetUVScale());
-            shader.setVec2("UVOffset", material->GetUVOffset());
-
-            bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
-            if (useAlb != lastUseAlbedo)
-            {
-                shader.setBool("useAlbedoMap", useAlb);
-                lastUseAlbedo = useAlb;
-            }
-            if (useAlb)
-            {
-                shader.setInt("albedoMap", 0);
-                TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-                material->GetSampler().Bind(0);
-                return true;
-            }
-        }
-        else if (lastUseAlbedo)
-        {
-            shader.setBool("useAlbedoMap", false);
-            lastUseAlbedo = false;
-        }
-
-        return false;
-    };
-
     Shader& pointShadowShader = ShaderManager::Get("PointShadow");
     Shader& skeletalPointShadowShader = ShaderManager::Get("PointShadow_Skeletal");
-    float currentTime = static_cast<float>(Time::GetCurrentTime());
-
-    GLint locPtShadowMatrix = pointShadowShader.GetUniformLocation("shadowMatrix");
-    GLint locPtLightPos = pointShadowShader.GetUniformLocation("lightPos");
-    GLint locPtFarPlane = pointShadowShader.GetUniformLocation("far_plane");
-    GLint locPtBaseLayer = pointShadowShader.GetUniformLocation("baseLayer");
-    GLint locPtCurrentFace = pointShadowShader.GetUniformLocation("currentFace");
-    GLint locPtModel = pointShadowShader.GetUniformLocation("model");
-    GLint locPtVisFade = pointShadowShader.GetUniformLocation("u_VisibilityFade");
-    GLint locPtTime = pointShadowShader.GetUniformLocation("u_Time");
-    GLint locPtBillboard = pointShadowShader.GetUniformLocation("billboardMode");
+    const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
     for (auto& light : ctx.pointLights)
     {
@@ -825,6 +765,27 @@ void ShadowPass::RenderPointShadowMap(const RenderContext& ctx, RenderFrame& fra
 
         int baseLayer = light.shadowIndex * 6;
 
+        auto withinRadius = [&](const auto& command) {
+            const auto& aabb = command.mesh->worldAABB;
+            if (!aabb.IsValid()) return true;
+            glm::vec3 closest = glm::clamp(lightPos, aabb.min, aabb.max);
+            glm::vec3 d = lightPos - closest;
+            return glm::dot(d, d) <= lightRadiusSq;
+            };
+
+        g_LightStatic.clear();
+        for (const ShadowCaster& c : g_PointStatic)
+            if (withinRadius(commands[c.index]))
+                g_LightStatic.push_back(c);
+
+        g_LightSkeletal.clear();
+        if (!light.staticShadow)
+        {
+            for (const ShadowCaster& c : g_PointSkeletal)
+                if (withinRadius(skeletalCommands[c.index]))
+                    g_LightSkeletal.push_back(c);
+        }
+
         for (unsigned int face = 0; face < 6; ++face)
         {
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, o_PointShadowMap, 0, baseLayer + face);
@@ -833,231 +794,23 @@ void ShadowPass::RenderPointShadowMap(const RenderContext& ctx, RenderFrame& fra
             Frustum faceFrustum;
             faceFrustum.Update(shadowTransforms[face]);
 
-            if (!commands.empty())
-            {
-                Shader* lastBound = nullptr;
-                CullMode lastCull = CullMode::Back;
-                int lastBillboard = 0;
-                int lastTransparencyMode = -1;
-                bool lastUseAlbedo = false;
-                float lastVisFade = -1.0f;
-                const MeshRendererComponent* lastBoundMesh = nullptr;
+            auto bindPass = [&](Shader& s) {
+                s.setFloat("far_plane", far_plane);
+                s.setVec3("lightPos", lightPos);
+                s.setInt("baseLayer", baseLayer);
+                s.setInt("currentFace", static_cast<int>(face));
+                s.setMat4("shadowMatrix", shadowTransforms[face]);
+                s.setFloat("u_Time", currentTime);
+                };
+            auto isVisible = [&](const auto& command) {
+                const auto& aabb = command.mesh->worldAABB;
+                return !aabb.IsValid() || faceFrustum.Intersects(aabb);
+                };
 
-                for (auto& command : commands)
-                {
-                    if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                    if (!command.mesh->IsCastShadow()) continue;
-                    if (command.mesh->worldAABB.IsValid())
-                    {
-                        glm::vec3 closest = glm::clamp(lightPos, command.mesh->worldAABB.min, command.mesh->worldAABB.max);
-                        glm::vec3 d = lightPos - closest;
-                        if (glm::dot(d, d) > lightRadiusSq) continue;
-                        if (!faceFrustum.Intersects(command.mesh->worldAABB)) continue;
-                    }
+            DrawShadowCasters<false>(commands, g_LightStatic, pointShadowShader, light.reverseCullFace, bindPass, isVisible);
 
-                    auto& material = command.material;
-                    if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
-
-                    bool hasCustom = material->HasCustomShader();
-                    Ref<ShaderAsset> customAsset = hasCustom ? material->GetCustomShaderAsset() : nullptr;
-                    if (hasCustom && (!customAsset || !customAsset->compileSuccess || !customAsset->pointShadowShader))
-                        hasCustom = false;
-
-                    Shader* currentShader = hasCustom ? customAsset->pointShadowShader.get() : &pointShadowShader;
-                    if (currentShader != lastBound)
-                    {
-                        currentShader->use();
-                        if (!hasCustom)
-                        {
-                            if (locPtFarPlane != -1) glUniform1f(locPtFarPlane, far_plane);
-                            if (locPtLightPos != -1) glUniform3fv(locPtLightPos, 1, glm::value_ptr(lightPos));
-                            if (locPtBaseLayer != -1) glUniform1i(locPtBaseLayer, baseLayer);
-                            if (locPtCurrentFace != -1) glUniform1i(locPtCurrentFace, face);
-                            if (locPtShadowMatrix != -1) glUniformMatrix4fv(locPtShadowMatrix, 1, GL_FALSE, glm::value_ptr(shadowTransforms[face]));
-                            if (locPtTime != -1) glUniform1f(locPtTime, currentTime);
-                            if (locPtBillboard != -1) glUniform1i(locPtBillboard, 0);
-                        }
-                        else
-                        {
-                            currentShader->setFloat("far_plane", far_plane);
-                            currentShader->setVec3("lightPos", lightPos);
-                            currentShader->setInt("baseLayer", baseLayer);
-                            currentShader->setInt("currentFace", face);
-                            currentShader->setMat4("shadowMatrix", shadowTransforms[face]);
-                            currentShader->setFloat("u_Time", currentTime);
-                        }
-                        lastBound = currentShader;
-                        lastBillboard = 0;
-                        lastTransparencyMode = -1;
-                        lastUseAlbedo = false;
-                        lastVisFade = -1.0f;
-                    }
-
-                    if (hasCustom)
-                    {
-                        BindCustomUniforms(*currentShader, material->GetInstance(), *customAsset);
-                    }
-
-                    CullMode effectiveCull = (hasCustom && customAsset->renderModes.hasCullMode)
-                        ? customAsset->renderModes.cullMode
-                        : material->GetCullMode();
-
-                    if (effectiveCull != lastCull)
-                    {
-                        if (effectiveCull == CullMode::Disabled) {
-                            glDisable(GL_CULL_FACE);
-                        }
-                        else {
-                            glEnable(GL_CULL_FACE);
-                            if (light.reverseCullFace)
-                                glCullFace(effectiveCull == CullMode::Back ? GL_FRONT : GL_BACK);
-                            else
-                                glCullFace(effectiveCull == CullMode::Back ? GL_BACK : GL_FRONT);
-                        }
-                        lastCull = effectiveCull;
-                    }
-
-                    int bbMode = static_cast<int>(material->GetBillboardMode());
-                    if (bbMode != lastBillboard)
-                    {
-                        if (!hasCustom && locPtBillboard != -1)
-                            glUniform1i(locPtBillboard, bbMode);
-                        else
-                            currentShader->setInt("billboardMode", bbMode);
-                        lastBillboard = bbMode;
-                    }
-
-                    bool boundTexture = BindShadowMaterial(*currentShader, material, lastTransparencyMode, lastUseAlbedo);
-
-                    if (!hasCustom)
-                    {
-                        if (locPtModel != -1)
-                            glUniformMatrix4fv(locPtModel, 1, GL_FALSE, glm::value_ptr(command.transform->GetWorldMatrix()));
-                        if (command.visibilityFade != lastVisFade)
-                        {
-                            if (locPtVisFade != -1) glUniform1f(locPtVisFade, command.visibilityFade);
-                            lastVisFade = command.visibilityFade;
-                        }
-                    }
-                    else
-                    {
-                        currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                        currentShader->setFloat("u_VisibilityFade", command.visibilityFade);
-                    }
-
-                    if (command.mesh != lastBoundMesh)
-                    {
-                        command.mesh->Bind();
-                        lastBoundMesh = command.mesh;
-                    }
-
-                    glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-
-                    if (boundTexture)
-                    {
-                        glBindSampler(0, 0);
-                    }
-                }
-            }
-
-            if (!light.staticShadow && !skeletalCommands.empty())
-            {
-                Shader* lastBound = nullptr;
-                CullMode lastCull = CullMode::Back;
-                int lastTransparencyMode = -1;
-                bool lastUseAlbedo = false;
-                const SkeletalMeshRendererComponent* lastBoundSkel = nullptr;
-
-                for (auto& command : skeletalCommands)
-                {
-                    if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                    if (!command.mesh->IsCastShadow()) continue;
-                    if (command.mesh->worldAABB.IsValid())
-                    {
-                        glm::vec3 closest = glm::clamp(lightPos, command.mesh->worldAABB.min, command.mesh->worldAABB.max);
-                        glm::vec3 d = lightPos - closest;
-                        if (glm::dot(d, d) > lightRadiusSq) continue;
-                        if (!faceFrustum.Intersects(command.mesh->worldAABB)) continue;
-                    }
-
-                    auto& material = command.material;
-                    if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
-
-                    bool hasCustom = material->HasCustomShader();
-                    Ref<ShaderAsset> customAsset = hasCustom ? material->GetCustomShaderAsset() : nullptr;
-                    if (hasCustom && (!customAsset || !customAsset->compileSuccess || !customAsset->skeletalPointShadowShader))
-                        hasCustom = false;
-
-                    Shader* currentShader = hasCustom ? customAsset->skeletalPointShadowShader.get() : &skeletalPointShadowShader;
-                    if (currentShader != lastBound)
-                    {
-                        currentShader->use();
-                        currentShader->setFloat("far_plane", far_plane);
-                        currentShader->setVec3("lightPos", lightPos);
-                        currentShader->setInt("baseLayer", baseLayer);
-                        currentShader->setInt("currentFace", face);
-                        currentShader->setMat4("shadowMatrix", shadowTransforms[face]);
-                        currentShader->setFloat("u_Time", currentTime);
-                        lastBound = currentShader;
-                        lastTransparencyMode = -1;
-                        lastUseAlbedo = false;
-                    }
-
-                    if (hasCustom)
-                    {
-                        BindCustomUniforms(*currentShader, material->GetInstance(), *customAsset);
-                    }
-
-                    CullMode effectiveCull = (hasCustom && customAsset->renderModes.hasCullMode)
-                        ? customAsset->renderModes.cullMode
-                        : material->GetCullMode();
-
-                    if (effectiveCull != lastCull)
-                    {
-                        if (effectiveCull == CullMode::Disabled) {
-                            glDisable(GL_CULL_FACE);
-                        }
-                        else {
-                            glEnable(GL_CULL_FACE);
-                            if (light.reverseCullFace)
-                                glCullFace(effectiveCull == CullMode::Back ? GL_FRONT : GL_BACK);
-                            else
-                                glCullFace(effectiveCull == CullMode::Back ? GL_BACK : GL_FRONT);
-                        }
-                        lastCull = effectiveCull;
-                    }
-
-                    bool boundTexture = BindShadowMaterial(*currentShader, material, lastTransparencyMode, lastUseAlbedo);
-
-                    currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                    currentShader->setFloat("u_VisibilityFade", command.visibilityFade);
-
-                    GLint boneLoc = glGetUniformLocation(currentShader->ID, "u_BoneMatrices");
-                    if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
-                    {
-                        GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
-                        glUniformMatrix4fv(
-                            boneLoc,
-                            uploadCount,
-                            GL_FALSE,
-                            glm::value_ptr(command.skeleton->skinningPalette[0])
-                        );
-                    }
-
-                    if (command.mesh != lastBoundSkel)
-                    {
-                        command.mesh->Bind();
-                        lastBoundSkel = command.mesh;
-                    }
-
-                    glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-                    if (boundTexture)
-                    {
-                        glBindSampler(0, 0);
-                    }
-                }
-            }
+            if (!light.staticShadow)
+                DrawShadowCasters<true>(skeletalCommands, g_LightSkeletal, skeletalPointShadowShader, light.reverseCullFace, bindPass, isVisible);
 
             if (!frame.terrainCommands.empty())
             {
@@ -1177,6 +930,8 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
     }
     if (!anyNeedsRender) return;
 
+    EnsureDirSpotCasters(frame);
+
     glBindFramebuffer(GL_FRAMEBUFFER, spotFBO);
     glViewport(0, 0, m_CurrentSpotShadowResolution, m_CurrentSpotShadowResolution);
 
@@ -1188,116 +943,9 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.5f, 4.0f);
 
-    auto BindShadowMaterial = [](Shader& shader, MaterialComponent* material, int& lastTransparencyMode, bool& lastUseAlbedo) -> bool {
-        auto transMode = material->GetTransparencyMode();
-        bool isMasked = (transMode == TransparencyMode::AlphaScissor || transMode == TransparencyMode::DepthPrepass);
-        int tModeInt = static_cast<int>(transMode);
-
-        if (tModeInt != lastTransparencyMode)
-        {
-            shader.setInt("transparencyMode", tModeInt);
-            lastTransparencyMode = tModeInt;
-        }
-
-        if (isMasked)
-        {
-            shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-            shader.setVec4("albedoColor", material->GetAlbedoColor());
-            shader.setVec2("UVScale", material->GetUVScale());
-            shader.setVec2("UVOffset", material->GetUVOffset());
-
-            bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
-            if (useAlb != lastUseAlbedo)
-            {
-                shader.setBool("useAlbedoMap", useAlb);
-                lastUseAlbedo = useAlb;
-            }
-            if (useAlb)
-            {
-                shader.setInt("albedoMap", 0);
-                TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-                material->GetSampler().Bind(0);
-                return true;
-            }
-        }
-        else if (lastUseAlbedo)
-        {
-            shader.setBool("useAlbedoMap", false);
-            lastUseAlbedo = false;
-        }
-
-        return false;
-    };
-
-    auto BindCustomUniforms = [](Shader& shader, const MaterialInstance& inst, const ShaderAsset& shaderAsset) {
-        const auto& overrides = inst.GetCustomUniformOverrides();
-        const auto& cached = inst.GetCachedCustomUniforms();
-
-        for (const auto& uDef : shaderAsset.uniforms)
-        {
-            if (uDef.engineTexture != EngineTextureType::None || uDef.type == ShaderUniformType::Texture2D)
-                continue;
-
-            CustomUniformValue val;
-            auto itOver = overrides.find(uDef.name);
-            if (itOver != overrides.end())
-            {
-                val = itOver->second;
-            }
-            else
-            {
-                auto itCached = cached.find(uDef.name);
-                if (itCached != cached.end())
-                    val = itCached->second;
-                else
-                {
-                    val.type = uDef.type;
-                    val.floatVal = uDef.floatVal;
-                    val.intVal = uDef.intVal;
-                    val.boolVal = uDef.boolVal;
-                    val.vec2Val = uDef.vec2Val;
-                    val.vec3Val = uDef.vec3Val;
-                    val.vec4Val = uDef.vec4Val;
-                }
-            }
-
-            switch (uDef.type)
-            {
-            case ShaderUniformType::Float:
-                shader.setFloat(uDef.name, val.floatVal);
-                break;
-            case ShaderUniformType::Int:
-                shader.setInt(uDef.name, val.intVal);
-                break;
-            case ShaderUniformType::Bool:
-                shader.setBool(uDef.name, val.boolVal);
-                break;
-            case ShaderUniformType::Vec2:
-                shader.setVec2(uDef.name, val.vec2Val);
-                break;
-            case ShaderUniformType::Vec3:
-            case ShaderUniformType::Color3:
-                shader.setVec3(uDef.name, val.vec3Val);
-                break;
-            case ShaderUniformType::Vec4:
-            case ShaderUniformType::Color4:
-                shader.setVec4(uDef.name, val.vec4Val);
-                break;
-            default:
-                break;
-            }
-        }
-    };
-
     Shader& shadowShader = ShaderManager::Get("DirectionalShadow");
     Shader& skeletalShadowShader = ShaderManager::Get("DirectionalShadow_Skeletal");
-    float currentTime = static_cast<float>(Time::GetCurrentTime());
-
-    GLint locSpotLightSpace = shadowShader.GetUniformLocation("lightSpaceMatrix");
-    GLint locSpotModel = shadowShader.GetUniformLocation("model");
-    GLint locSpotVisFade = shadowShader.GetUniformLocation("u_VisibilityFade");
-    GLint locSpotTime = shadowShader.GetUniformLocation("u_Time");
-    GLint locSpotBillboard = shadowShader.GetUniformLocation("billboardMode");
+    const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
     for (const auto& light : ctx.spotLights)
     {
@@ -1330,7 +978,7 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, o_SpotShadowMap, 0, light.shadowIndex);
         glClear(GL_DEPTH_BUFFER_BIT);
 
-        bool reverseCull = light.reverseCullFace;
+        const bool reverseCull = light.reverseCullFace;
         auto ApplyCull = [&](CullMode mode) {
             if (mode == CullMode::Disabled) {
                 glDisable(GL_CULL_FACE);
@@ -1339,209 +987,34 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
                 glEnable(GL_CULL_FACE);
                 if (reverseCull)
                     glCullFace(mode == CullMode::Back ? GL_FRONT : GL_BACK);
-            else
-                glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
+                else
+                    glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
             }
-        };
+            };
 
         const glm::mat4& lightSpace = light.lightSpaceMatrix;
+        const float radiusSq = light.radius * light.radius;
 
         Frustum spotFrustum;
         spotFrustum.Update(lightSpace);
 
-        if (!commands.empty())
-        {
-            Shader* lastBound = nullptr;
-            CullMode lastCull = CullMode::Back;
-            ApplyCull(lastCull);
-            int lastBillboard = 0;
-            int lastTransparencyMode = -1;
-            bool lastUseAlbedo = false;
-            float lastVisFade = -1.0f;
-            const MeshRendererComponent* lastBoundMesh = nullptr;
+        auto bindPass = [&](Shader& s) {
+            s.setMat4("lightSpaceMatrix", lightSpace);
+            s.setFloat("u_Time", currentTime);
+            };
+        auto isVisible = [&](const auto& command) {
+            const auto& aabb = command.mesh->worldAABB;
+            if (!aabb.IsValid()) return true;
+            glm::vec3 closest = glm::clamp(light.position, aabb.min, aabb.max);
+            glm::vec3 d = light.position - closest;
+            if (glm::dot(d, d) > radiusSq) return false;
+            return spotFrustum.Intersects(aabb);
+            };
 
-            for (auto& command : commands) {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                if (!command.mesh->IsCastShadow()) continue;
-                if (command.mesh->worldAABB.IsValid())
-                {
-                    glm::vec3 closest = glm::clamp(light.position, command.mesh->worldAABB.min, command.mesh->worldAABB.max);
-                    glm::vec3 d = light.position - closest;
-                    if (glm::dot(d, d) > light.radius * light.radius) continue;
-                    if (!spotFrustum.Intersects(command.mesh->worldAABB)) continue;
-                }
+        DrawShadowCasters<false>(commands, g_DirSpotStatic, shadowShader, reverseCull, bindPass, isVisible);
 
-                auto& material = command.material;
-                if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
-
-                bool hasCustom = material->HasCustomShader();
-                Ref<ShaderAsset> customAsset = hasCustom ? material->GetCustomShaderAsset() : nullptr;
-                if (hasCustom && (!customAsset || !customAsset->compileSuccess || !customAsset->directionalShadowShader))
-                    hasCustom = false;
-
-                Shader* currentShader = hasCustom ? customAsset->directionalShadowShader.get() : &shadowShader;
-                if (currentShader != lastBound)
-                {
-                    currentShader->use();
-                    if (!hasCustom)
-                    {
-                        if (locSpotLightSpace != -1) glUniformMatrix4fv(locSpotLightSpace, 1, GL_FALSE, glm::value_ptr(lightSpace));
-                        if (locSpotTime != -1) glUniform1f(locSpotTime, currentTime);
-                        if (locSpotBillboard != -1) glUniform1i(locSpotBillboard, 0);
-                    }
-                    else
-                    {
-                        currentShader->setMat4("lightSpaceMatrix", lightSpace);
-                        currentShader->setFloat("u_Time", currentTime);
-                    }
-                    lastBound = currentShader;
-                    lastBillboard = 0;
-                    lastTransparencyMode = -1;
-                    lastUseAlbedo = false;
-                    lastVisFade = -1.0f;
-                }
-
-                if (hasCustom)
-                {
-                    BindCustomUniforms(*currentShader, material->GetInstance(), *customAsset);
-                }
-
-                CullMode effectiveCull = (hasCustom && customAsset->renderModes.hasCullMode)
-                    ? customAsset->renderModes.cullMode
-                    : material->GetCullMode();
-                if (effectiveCull != lastCull)
-                {
-                    ApplyCull(effectiveCull);
-                    lastCull = effectiveCull;
-                }
-
-                int bbMode = static_cast<int>(material->GetBillboardMode());
-                if (bbMode != lastBillboard)
-                {
-                    if (!hasCustom && locSpotBillboard != -1)
-                        glUniform1i(locSpotBillboard, bbMode);
-                    else
-                        currentShader->setInt("billboardMode", bbMode);
-                    lastBillboard = bbMode;
-                }
-
-                bool boundTexture = BindShadowMaterial(*currentShader, material, lastTransparencyMode, lastUseAlbedo);
-
-                if (!hasCustom)
-                {
-                    if (locSpotModel != -1)
-                        glUniformMatrix4fv(locSpotModel, 1, GL_FALSE, glm::value_ptr(command.transform->GetWorldMatrix()));
-                    if (command.visibilityFade != lastVisFade)
-                    {
-                        if (locSpotVisFade != -1) glUniform1f(locSpotVisFade, command.visibilityFade);
-                        lastVisFade = command.visibilityFade;
-                    }
-                }
-                else
-                {
-                    currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                    currentShader->setFloat("u_VisibilityFade", command.visibilityFade);
-                }
-
-                if (command.mesh != lastBoundMesh)
-                {
-                    command.mesh->Bind();
-                    lastBoundMesh = command.mesh;
-                }
-
-                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-
-                if (boundTexture)
-                {
-                    glBindSampler(0, 0);
-                }
-            }
-        }
-
-        if (!light.staticShadow && !skeletalCommands.empty())
-        {
-            Shader* lastBound = nullptr;
-            CullMode lastCull = CullMode::Back;
-            ApplyCull(lastCull);
-            int lastTransparencyMode = -1;
-            bool lastUseAlbedo = false;
-            const SkeletalMeshRendererComponent* lastBoundSkel = nullptr;
-
-            for (auto& command : skeletalCommands) {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                if (!command.mesh->IsCastShadow()) continue;
-                if (command.mesh->worldAABB.IsValid())
-                {
-                    glm::vec3 closest = glm::clamp(light.position, command.mesh->worldAABB.min, command.mesh->worldAABB.max);
-                    glm::vec3 d = light.position - closest;
-                    if (glm::dot(d, d) > light.radius * light.radius) continue;
-                    if (!spotFrustum.Intersects(command.mesh->worldAABB)) continue;
-                }
-
-                auto& material = command.material;
-                if (material->GetTransparencyMode() == TransparencyMode::Alpha) continue;
-
-                bool hasCustom = material->HasCustomShader();
-                Ref<ShaderAsset> customAsset = hasCustom ? material->GetCustomShaderAsset() : nullptr;
-                if (hasCustom && (!customAsset || !customAsset->compileSuccess || !customAsset->skeletalDirectionalShadowShader))
-                    hasCustom = false;
-
-                Shader* currentShader = hasCustom ? customAsset->skeletalDirectionalShadowShader.get() : &skeletalShadowShader;
-                if (currentShader != lastBound)
-                {
-                    currentShader->use();
-                    currentShader->setMat4("lightSpaceMatrix", lightSpace);
-                    currentShader->setFloat("u_Time", currentTime);
-                    lastBound = currentShader;
-                    lastTransparencyMode = -1;
-                    lastUseAlbedo = false;
-                }
-
-                if (hasCustom)
-                {
-                    BindCustomUniforms(*currentShader, material->GetInstance(), *customAsset);
-                }
-
-                CullMode effectiveCull = (hasCustom && customAsset->renderModes.hasCullMode)
-                    ? customAsset->renderModes.cullMode
-                    : material->GetCullMode();
-                if (effectiveCull != lastCull)
-                {
-                    ApplyCull(effectiveCull);
-                    lastCull = effectiveCull;
-                }
-
-                bool boundTexture = BindShadowMaterial(*currentShader, material, lastTransparencyMode, lastUseAlbedo);
-
-                currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                currentShader->setFloat("u_VisibilityFade", command.visibilityFade);
-
-                GLint boneLoc = glGetUniformLocation(currentShader->ID, "u_BoneMatrices");
-                if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
-                {
-                    GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
-                    glUniformMatrix4fv(
-                        boneLoc,
-                        uploadCount,
-                        GL_FALSE,
-                        glm::value_ptr(command.skeleton->skinningPalette[0])
-                    );
-                }
-
-                if (command.mesh != lastBoundSkel)
-                {
-                    command.mesh->Bind();
-                    lastBoundSkel = command.mesh;
-                }
-
-                glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-                if (boundTexture)
-                {
-                    glBindSampler(0, 0);
-                }
-            }
-        }
+        if (!light.staticShadow)
+            DrawShadowCasters<true>(skeletalCommands, g_DirSpotSkeletal, skeletalShadowShader, reverseCull, bindPass, isVisible);
 
         if (!frame.terrainCommands.empty())
         {
@@ -1561,7 +1034,7 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
                 {
                     glm::vec3 closest = glm::clamp(light.position, command.worldAABB.min, command.worldAABB.max);
                     glm::vec3 d = light.position - closest;
-                    if (glm::dot(d, d) > light.radius * light.radius) continue;
+                    if (glm::dot(d, d) > radiusSq) continue;
                     if (!spotFrustum.Intersects(command.worldAABB)) continue;
                 }
 
@@ -1692,6 +1165,9 @@ void ShadowPass::RecreateSpotShadowMap(uint32_t resolution, RenderFrame& frame)
 
 void ShadowPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 {
+    g_DirSpotBuilt = false;
+    g_PointBuilt = false;
+
     uint64_t sceneId = ctx.scene ? ctx.scene->GetInstanceId() : 0;
     if (ctx.scene != m_LastScene || sceneId != m_LastSceneInstanceId)
     {

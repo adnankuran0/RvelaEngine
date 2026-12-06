@@ -81,7 +81,7 @@ static std::filesystem::path s_CurrentDirectory;
 
 static bool ArePathsEqual(const std::filesystem::path& p1, const std::filesystem::path& p2)
 {
-    if (p1.empty() && p2.empty()) return true;
+    if (p1 == p2) return true;
     if (p1.empty() || p2.empty()) return false;
     std::error_code ec;
     bool eq = std::filesystem::equivalent(p1, p2, ec);
@@ -92,11 +92,9 @@ static bool ArePathsEqual(const std::filesystem::path& p1, const std::filesystem
 static bool IsSubpathOf(const std::filesystem::path& child, const std::filesystem::path& parent)
 {
     if (child.empty() || parent.empty()) return false;
-    std::error_code ec;
-    auto rel = std::filesystem::relative(child, parent, ec);
-    if (ec) return false;
-    auto str = rel.generic_string();
-    return str != ".." && str.rfind("../", 0) != 0;
+    auto rel = child.lexically_relative(parent);
+    if (rel.empty()) return false;
+    return *rel.begin() != "..";
 }
 
 static std::filesystem::path s_SelectedItemPath;
@@ -114,6 +112,7 @@ static bool s_BoxSelectShift = false;
 static std::vector<std::filesystem::path> s_PreBoxSelectedPaths;
 static bool s_DeselectOthersOnMouseRelease = false;
 static int s_DeselectTargetIndex = -1;
+static double s_NextExistsCheck = 0.0;
 
 static bool IsSelected(const std::filesystem::path& path)
 {
@@ -1472,9 +1471,15 @@ void AssetBrowserPanel::Draw(Engine* engine, const std::filesystem::path& rootDi
     s_RenameJustCommitted = false;
 
     bool rootChanged = !ArePathsEqual(rootDirectory, s_LastRootDirectory);
-    bool currentInvalid = s_CurrentDirectory.empty() || 
-                          !std::filesystem::exists(s_CurrentDirectory) || 
-                          !IsSubpathOf(s_CurrentDirectory, rootDirectory);
+    bool currentInvalid = s_CurrentDirectory.empty() ||
+        !IsSubpathOf(s_CurrentDirectory, rootDirectory);
+
+    if (!currentInvalid && ImGui::GetTime() >= s_NextExistsCheck)
+    {
+        s_NextExistsCheck = ImGui::GetTime() + 0.5;
+        std::error_code ec;
+        currentInvalid = !std::filesystem::exists(s_CurrentDirectory, ec);
+    }
 
     if (rootChanged || currentInvalid)
     {
@@ -1753,8 +1758,8 @@ void AssetBrowserPanel::Draw(Engine* engine, const std::filesystem::path& rootDi
     {
         const float autoScrollMargin = 25.0f;
         const float autoScrollSpeed = 8.0f;
-        const float winMinY = childScreenPos.y;
-        const float winMaxY = childScreenPos.y + windowVisibleHeight;
+        const float winMinY = ImGui::GetWindowPos().y;
+        const float winMaxY = winMinY + windowVisibleHeight;
 
         if (io.MousePos.y < winMinY + autoScrollMargin && ImGui::GetScrollY() > 0.0f)
         {
@@ -1785,7 +1790,7 @@ void AssetBrowserPanel::Draw(Engine* engine, const std::filesystem::path& rootDi
         ImGui::BeginGroup();
 
         const ImVec2 cellPos = ImGui::GetCursorScreenPos();
-        const float itemRelativeY = cellPos.y - childScreenPos.y + scrollY;
+        const float itemRelativeY = cellPos.y - childScreenPos.y;
         const bool isRenamingThisItem = (s_RenamingActive && s_RenamingPath == item.path);
         if (isRenamingThisItem)
         {
@@ -2220,8 +2225,8 @@ void AssetBrowserPanel::Draw(Engine* engine, const std::filesystem::path& rootDi
     if (isDraggingBox)
     {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        ImVec2 gridMin = childScreenPos;
-        ImVec2 gridMax = ImVec2(childScreenPos.x + ImGui::GetWindowWidth(), childScreenPos.y + windowVisibleHeight);
+        ImVec2 gridMin = ImGui::GetWindowPos();
+        ImVec2 gridMax = ImVec2(gridMin.x + ImGui::GetWindowWidth(), gridMin.y + windowVisibleHeight);
         ImVec2 clampedMin(std::clamp(boxMin.x, gridMin.x, gridMax.x), std::clamp(boxMin.y, gridMin.y, gridMax.y));
         ImVec2 clampedMax(std::clamp(boxMax.x, gridMin.x, gridMax.x), std::clamp(boxMax.y, gridMin.y, gridMax.y));
 
@@ -2254,9 +2259,7 @@ void AssetBrowserPanel::Draw(Engine* engine, const std::filesystem::path& rootDi
         !ImGui::IsAnyItemHovered())
     {
         s_IsBoxSelecting = true;
-        s_BoxSelectStartPos = io.MousePos;
-        s_BoxSelectStartScroll = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());
-        s_BoxSelectStartWindowPos = childScreenPos;
+        s_BoxSelectStartPos = ImVec2(io.MousePos.x - childScreenPos.x, io.MousePos.y - childScreenPos.y);
         s_BoxSelectCtrl = io.KeyCtrl;
         s_BoxSelectShift = io.KeyShift;
         s_PreBoxSelectedPaths = (s_BoxSelectCtrl || s_BoxSelectShift) ? s_SelectedPaths : std::vector<std::filesystem::path>{};

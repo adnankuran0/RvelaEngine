@@ -20,6 +20,8 @@
 
 #include "Renderer/TerrainCache.h"
 #include "Renderer/EditorCamera.h"
+#include <GLFW/glfw3.h>
+#include "stb/stb_image.h"
 
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TerrainColliderComponent.h"
@@ -28,6 +30,7 @@
 #include "Utils/ProjectManager.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <random>
@@ -144,6 +147,209 @@ float ComputeFalloffWeight(float dist, float radius, float falloff)
     float t = std::clamp((normDist - innerStart) / std::max(1.0f - innerStart, 1e-4f), 0.0f, 1.0f);
     float inv = 1.0f - t;
     return inv * inv * (3.0f - 2.0f * inv);
+}
+
+struct BrushAlphaMask
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<float> alpha;
+    GLuint previewTex = 0;
+};
+
+void UploadBrushPreviewTexture(BrushAlphaMask& mask)
+{
+    if (mask.width == 0 || mask.height == 0 || mask.alpha.empty())
+        return;
+
+    if (mask.previewTex == 0)
+        glGenTextures(1, &mask.previewTex);
+
+    std::vector<uint8_t> rgba(static_cast<size_t>(mask.width) * mask.height * 4);
+    for (size_t i = 0; i < mask.alpha.size(); ++i)
+    {
+        const uint8_t v = static_cast<uint8_t>(std::clamp(std::round(mask.alpha[i] * 255.0f), 0.0f, 255.0f));
+        rgba[i * 4 + 0] = v;
+        rgba[i * 4 + 1] = v;
+        rgba[i * 4 + 2] = v;
+        rgba[i * 4 + 3] = 255u;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, mask.previewTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexImage2D(
+        GL_TEXTURE_2D, 0, GL_RGBA8,
+        static_cast<GLsizei>(mask.width), static_cast<GLsizei>(mask.height),
+        0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data()
+    );
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+float SampleBrushMaskBilinear(const BrushAlphaMask& mask, float u01, float v01)
+{
+    if (mask.width == 0 || mask.height == 0 || u01 < 0.0f || u01 > 1.0f || v01 < 0.0f || v01 > 1.0f)
+        return 0.0f;
+
+    const float fx = u01 * static_cast<float>(mask.width - 1);
+    const float fy = v01 * static_cast<float>(mask.height - 1);
+    const uint32_t x0 = static_cast<uint32_t>(fx);
+    const uint32_t y0 = static_cast<uint32_t>(fy);
+    const uint32_t x1 = std::min(x0 + 1, mask.width - 1);
+    const uint32_t y1 = std::min(y0 + 1, mask.height - 1);
+    const float tx = fx - static_cast<float>(x0);
+    const float ty = fy - static_cast<float>(y0);
+
+    const float a00 = mask.alpha[static_cast<size_t>(y0) * mask.width + x0];
+    const float a10 = mask.alpha[static_cast<size_t>(y0) * mask.width + x1];
+    const float a01 = mask.alpha[static_cast<size_t>(y1) * mask.width + x0];
+    const float a11 = mask.alpha[static_cast<size_t>(y1) * mask.width + x1];
+    return glm::mix(glm::mix(a00, a10, tx), glm::mix(a01, a11, tx), ty);
+}
+
+struct CustomBrushMaskCache
+{
+    BrushAlphaMask mask;
+    AssetUUID uuid = AssetUUID::Invalid();
+
+    ~CustomBrushMaskCache()
+    {
+        if (glfwGetCurrentContext() != nullptr && mask.previewTex != 0)
+            glDeleteTextures(1, &mask.previewTex);
+        mask.previewTex = 0;
+    }
+
+    bool HasMask() const
+    {
+        return !mask.alpha.empty() && mask.width > 0 && mask.height > 0;
+    }
+
+    void EnsureLoaded(const AssetUUID& targetUUID)
+    {
+        if (targetUUID == uuid)
+            return;
+
+        uuid = targetUUID;
+        mask.width = 0;
+        mask.height = 0;
+        mask.alpha.clear();
+        if (mask.previewTex != 0)
+        {
+            glDeleteTextures(1, &mask.previewTex);
+            mask.previewTex = 0;
+        }
+
+        if (!targetUUID.IsValid())
+            return;
+
+        const std::filesystem::path path = AssetManager::Get().GetRegistry().GetPath(targetUUID);
+        if (path.empty())
+            return;
+
+        int w = 0;
+        int h = 0;
+        int channels = 0;
+        stbi_uc* pixels = stbi_load(path.string().c_str(), &w, &h, &channels, 4);
+        if (!pixels || w <= 0 || h <= 0)
+        {
+            if (pixels) stbi_image_free(pixels);
+            return;
+        }
+
+        const size_t pixelCount = static_cast<size_t>(w) * static_cast<size_t>(h);
+        uint8_t minAlpha = 255u;
+        for (size_t i = 0; i < pixelCount; ++i)
+            minAlpha = std::min(minAlpha, pixels[i * 4 + 3]);
+
+        const bool useAlphaChannel = (minAlpha < 250u);
+        mask.width = static_cast<uint32_t>(w);
+        mask.height = static_cast<uint32_t>(h);
+        mask.alpha.resize(pixelCount);
+
+        for (size_t i = 0; i < pixelCount; ++i)
+        {
+            if (useAlphaChannel)
+            {
+                mask.alpha[i] = static_cast<float>(pixels[i * 4 + 3]) / 255.0f;
+            }
+            else
+            {
+                const float r = static_cast<float>(pixels[i * 4 + 0]);
+                const float g = static_cast<float>(pixels[i * 4 + 1]);
+                const float b = static_cast<float>(pixels[i * 4 + 2]);
+                mask.alpha[i] = std::clamp((0.299f * r + 0.587f * g + 0.114f * b) / 255.0f, 0.0f, 1.0f);
+            }
+        }
+
+        stbi_image_free(pixels);
+        UploadBrushPreviewTexture(mask);
+    }
+};
+
+CustomBrushMaskCache s_CustomBrushMask;
+
+struct BrushDabSampler
+{
+    float radius = 1.0f;
+    float invRadius = 1.0f;
+    float falloff = 0.55f;
+    float cosRot = 1.0f;
+    float sinRot = 0.0f;
+    bool hasRotation = false;
+    const BrushAlphaMask* mask = nullptr;
+
+    float Sample(float dx, float dz) const
+    {
+        if (!mask)
+        {
+            const float distSq = dx * dx + dz * dz;
+            if (distSq >= radius * radius)
+                return 0.0f;
+            return ComputeFalloffWeight(std::sqrt(distSq), radius, falloff);
+        }
+
+        float lx = dx;
+        float lz = dz;
+        if (hasRotation)
+        {
+            lx = dx * cosRot + dz * sinRot;
+            lz = -dx * sinRot + dz * cosRot;
+        }
+        const float u01 = 0.5f + 0.5f * (lx * invRadius);
+        const float v01 = 0.5f + 0.5f * (lz * invRadius);
+        return SampleBrushMaskBilinear(*mask, u01, v01);
+    }
+};
+
+BrushDabSampler MakeBrushDabSampler(float localRadius)
+{
+    s_CustomBrushMask.EnsureLoaded(s_ToolState.customBrushMaskUUID);
+
+    BrushDabSampler sampler;
+    sampler.radius = localRadius;
+    sampler.invRadius = (localRadius > 1e-4f) ? (1.0f / localRadius) : 0.0f;
+    sampler.falloff = s_ToolState.brushFalloff;
+    if (s_CustomBrushMask.HasMask())
+    {
+        sampler.mask = &s_CustomBrushMask.mask;
+        float rotRad = glm::radians(s_ToolState.brushRotationDeg);
+        if (s_ToolState.brushRandomRotation)
+        {
+            std::uniform_real_distribution<float> rotDist(0.0f, 6.28318530718f);
+            rotRad = rotDist(s_BrushRng);
+        }
+        sampler.hasRotation = (std::abs(rotRad) > 1e-5f);
+        if (sampler.hasRotation)
+        {
+            sampler.cosRot = std::cos(rotRad);
+            sampler.sinRot = std::sin(rotRad);
+        }
+    }
+    return sampler;
 }
 
 AssetUUID ResolveAssetUUIDFromPath(const std::string& pathStr)
@@ -367,11 +573,13 @@ void ApplySculptDab(TerrainAsset& asset,
     const float worldW = std::max(asset.GetWorldWidth(), 1e-3f);
     const float worldL = std::max(asset.GetWorldLength(), 1e-3f);
     const float maxH = std::max(asset.GetMaxHeight(), 1e-3f);
+    const BrushDabSampler sampler = MakeBrushDabSampler(localRadius);
+    const float boundRadius = (sampler.mask != nullptr) ? (localRadius * 1.41421356f) : localRadius;
 
     if (s_ToolState.sculptTool == TerrainSculptTool::Hole)
     {
-        glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - localRadius, centerLocal.z - localRadius);
-        glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + localRadius, centerLocal.z + localRadius);
+        glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - boundRadius, centerLocal.z - boundRadius);
+        glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + boundRadius, centerLocal.z + boundRadius);
 
         uint32_t minX = static_cast<uint32_t>(std::clamp(std::floor(minUV.x * static_cast<float>(quads)), 0.0f, static_cast<float>(quads - 1)));
         uint32_t minZ = static_cast<uint32_t>(std::clamp(std::floor(minUV.y * static_cast<float>(quads)), 0.0f, static_cast<float>(quads - 1)));
@@ -387,8 +595,10 @@ void ApplySculptDab(TerrainAsset& asset,
                 float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(quads);
                 float v = (static_cast<float>(z) + 0.5f) / static_cast<float>(quads);
                 glm::vec2 cellXZ = asset.UVToLocalXZ(u, v);
-                float dist = glm::length(cellXZ - glm::vec2(centerLocal.x, centerLocal.z));
-                if (dist <= localRadius)
+                const bool hit = (sampler.mask != nullptr)
+                    ? (sampler.Sample(cellXZ.x - centerLocal.x, cellXZ.y - centerLocal.z) >= 0.25f)
+                    : (glm::length(cellXZ - glm::vec2(centerLocal.x, centerLocal.z)) <= localRadius);
+                if (hit)
                 {
                     if (asset.IsHoleCell(x, z) != makeHole)
                     {
@@ -459,8 +669,8 @@ void ApplySculptDab(TerrainAsset& asset,
         return;
     }
 
-    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - localRadius, centerLocal.z - localRadius);
-    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + localRadius, centerLocal.z + localRadius);
+    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - boundRadius, centerLocal.z - boundRadius);
+    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + boundRadius, centerLocal.z + boundRadius);
 
     uint32_t minX = static_cast<uint32_t>(std::clamp(std::floor(minUV.x * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
     uint32_t minZ = static_cast<uint32_t>(std::clamp(std::floor(minUV.y * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
@@ -497,8 +707,7 @@ void ApplySculptDab(TerrainAsset& asset,
         {
             float u = static_cast<float>(x) / static_cast<float>(res - 1);
             glm::vec2 p = asset.UVToLocalXZ(u, v);
-            float dist = glm::length(p - glm::vec2(centerLocal.x, centerLocal.z));
-            float w = ComputeFalloffWeight(dist, localRadius, s_ToolState.brushFalloff);
+            float w = sampler.Sample(p.x - centerLocal.x, p.y - centerLocal.z);
             if (w <= 0.0f)
                 continue;
 
@@ -579,8 +788,11 @@ void ApplyPaintDab(TerrainAsset& asset,
         asset.MarkLayersDirty();
     }
 
-    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - localRadius, centerLocal.z - localRadius);
-    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + localRadius, centerLocal.z + localRadius);
+    const BrushDabSampler sampler = MakeBrushDabSampler(localRadius);
+    const float boundRadius = (sampler.mask != nullptr) ? (localRadius * 1.41421356f) : localRadius;
+
+    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - boundRadius, centerLocal.z - boundRadius);
+    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + boundRadius, centerLocal.z + boundRadius);
 
     uint32_t minX = static_cast<uint32_t>(std::clamp(std::floor(minUV.x * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
     uint32_t minZ = static_cast<uint32_t>(std::clamp(std::floor(minUV.y * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
@@ -598,8 +810,7 @@ void ApplyPaintDab(TerrainAsset& asset,
         {
             float u = (res > 1) ? (static_cast<float>(x) / static_cast<float>(res - 1)) : 0.5f;
             glm::vec2 p = asset.UVToLocalXZ(u, v);
-            float dist = glm::length(p - glm::vec2(centerLocal.x, centerLocal.z));
-            float falloffW = ComputeFalloffWeight(dist, localRadius, s_ToolState.brushFalloff);
+            float falloffW = sampler.Sample(p.x - centerLocal.x, p.y - centerLocal.z);
             if (falloffW <= 0.0f)
                 continue;
 
@@ -663,8 +874,11 @@ void ApplyGrassDab(TerrainAsset& asset,
     const size_t protoIdx = std::min(static_cast<size_t>(std::max(0, s_ToolState.selectedGrassProto)),
                                      asset.GetGrassPrototypes().size() - 1);
 
-    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - localRadius, centerLocal.z - localRadius);
-    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + localRadius, centerLocal.z + localRadius);
+    const BrushDabSampler sampler = MakeBrushDabSampler(localRadius);
+    const float boundRadius = (sampler.mask != nullptr) ? (localRadius * 1.41421356f) : localRadius;
+
+    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - boundRadius, centerLocal.z - boundRadius);
+    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + boundRadius, centerLocal.z + boundRadius);
 
     uint32_t minX = static_cast<uint32_t>(std::clamp(std::floor(minUV.x * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
     uint32_t minZ = static_cast<uint32_t>(std::clamp(std::floor(minUV.y * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
@@ -681,8 +895,7 @@ void ApplyGrassDab(TerrainAsset& asset,
         {
             float u = (res > 1) ? (static_cast<float>(x) / static_cast<float>(res - 1)) : 0.5f;
             glm::vec2 p = asset.UVToLocalXZ(u, v);
-            float dist = glm::length(p - glm::vec2(centerLocal.x, centerLocal.z));
-            float w = ComputeFalloffWeight(dist, localRadius, s_ToolState.brushFalloff);
+            float w = sampler.Sample(p.x - centerLocal.x, p.y - centerLocal.z);
             if (w <= 0.0f)
                 continue;
 
@@ -1139,8 +1352,29 @@ void CommitBrushStroke(Scene& scene)
     s_ActiveStroke.Reset();
 }
 
+bool DrawLayerTextureFilterCombo(TerrainAsset& asset)
+{
+    const char* filterOptions[] = {
+        "Default (Project)",
+        "Nearest",
+        "Linear",
+        "Nearest Mipmap",
+        "Linear Mipmap"
+    };
+    int currentFilter = static_cast<int>(asset.GetLayerTextureFilter());
+    UI::PropertyLabel("Layer Texture Filter");
+    if (ImGui::Combo("##TerrainLayerFilter", &currentFilter, filterOptions, IM_ARRAYSIZE(filterOptions)))
+    {
+        asset.SetLayerTextureFilter(static_cast<TextureFilter>(currentFilter));
+        return true;
+    }
+    return false;
+}
+
 void DrawCommonBrushSliders()
 {
+    s_CustomBrushMask.EnsureLoaded(s_ToolState.customBrushMaskUUID);
+
     if (UI::BeginPropertyTable("TerrainBrushTable"))
     {
         UI::PropertyLabel("Brush Radius");
@@ -1154,6 +1388,25 @@ void DrawCommonBrushSliders()
 
         UI::PropertyLabel("Stroke Spacing");
         ImGui::SliderFloat("##BrushSpacing", &s_ToolState.brushSpacing, 0.05f, 1.0f, "%.2f");
+
+        UI::PropertyLabel("Alpha Mask");
+        if (DrawAssetDropField("CustomBrushMask", s_ToolState.customBrushMaskUUID, "Circle (Drop Alpha Mask)", IsTextureAssetPath))
+            s_CustomBrushMask.EnsureLoaded(s_ToolState.customBrushMaskUUID);
+
+        if (s_CustomBrushMask.HasMask())
+        {
+            if (s_CustomBrushMask.mask.previewTex != 0)
+            {
+                UI::PropertyLabel("Mask Preview");
+                ImGui::Image(static_cast<ImTextureID>(static_cast<intptr_t>(s_CustomBrushMask.mask.previewTex)), ImVec2(48.0f, 48.0f));
+            }
+
+            UI::PropertyLabel("Mask Rotation");
+            ImGui::SliderFloat("##BrushRot", &s_ToolState.brushRotationDeg, 0.0f, 360.0f, "%.0f deg");
+
+            UI::PropertyLabel("Random Rotation");
+            ImGui::Checkbox("##BrushRandRot", &s_ToolState.brushRandomRotation);
+        }
 
         UI::EndPropertyTable();
     }
@@ -1244,12 +1497,16 @@ void DrawPaintTab(Scene& scene, TerrainAsset& asset)
     {
         UI::PropertyLabel("Target Opacity");
         ImGui::SliderFloat("##PaintTargetW", &s_ToolState.paintTargetWeight, 0.0f, 1.0f, "%.2f");
+
+        if (DrawLayerTextureFilterCombo(asset))
+            scene.SetDirty(true);
+
         UI::EndPropertyTable();
     }
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextDisabled("Material Splat Layers (Max 8)");
+    ImGui::TextDisabled("Material Splat Layers");
 
     for (int i = 0; i < static_cast<int>(MAX_TERRAIN_LAYERS); ++i)
     {
@@ -1341,14 +1598,14 @@ void DrawPaintTab(Scene& scene, TerrainAsset& asset)
         UI::PropertyLabel("Normal Texture");
         layerChanged |= DrawAssetDropField("Normal", editLayer.normalTextureUUID, "Drop Normal Texture", IsTextureAssetPath);
 
-        UI::PropertyLabel("ARM Texture");
-        layerChanged |= DrawAssetDropField("ARM", editLayer.armTextureUUID, "Drop ARM Texture", IsTextureAssetPath);
-
         UI::PropertyLabel("Roughness Map");
         layerChanged |= DrawAssetDropField("Rough", editLayer.roughnessTextureUUID, "Drop Roughness Texture", IsTextureAssetPath);
 
         UI::PropertyLabel("Metallic Map");
         layerChanged |= DrawAssetDropField("Metal", editLayer.metallicTextureUUID, "Drop Metallic Texture", IsTextureAssetPath);
+
+        UI::PropertyLabel("ARM Texture");
+        layerChanged |= DrawAssetDropField("ARM", editLayer.armTextureUUID, "Drop ARM Texture", IsTextureAssetPath);
 
         UI::PropertyLabel("Height Map");
         layerChanged |= DrawAssetDropField("Height", editLayer.heightTextureUUID, "Drop Height Texture", IsTextureAssetPath);
@@ -1393,8 +1650,6 @@ void DrawPaintTab(Scene& scene, TerrainAsset& asset)
                 editLayer.enabled = true;
             layerChanged = true;
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Automatically places this layer on terrain slopes within the degree range (e.g. 28-90 deg for cliffs).");
 
         if (editLayer.autoBySlope)
         {
@@ -1656,7 +1911,7 @@ void DrawTreesTab(Scene& scene, TerrainAsset& asset)
         UI::PropertyLabel("Brush Radius");
         ImGui::SliderFloat("##TreeBrushRadius", &s_ToolState.brushRadius, 0.5f, 150.0f, "%.1f m");
 
-        UI::PropertyLabel("Instances / Dab");
+        UI::PropertyLabel("Instances");
         ImGui::SliderInt("##TreeBrushCount", &s_ToolState.treeBrushDensity, 1, 25);
 
         UI::PropertyLabel("Min Spacing");
@@ -1729,7 +1984,7 @@ void DrawTreesTab(Scene& scene, TerrainAsset& asset)
         return;
     }
 
-    if (ImGui::Button("Re-randomize Placed Props", ImVec2(-FLT_MIN, 22.0f)))
+    if (ImGui::Button("Rerandomize Placed Props", ImVec2(-FLT_MIN, 22.0f)))
     {
         auto before = asset.GetTreeInstances();
         auto& instances = asset.GetTreeInstancesMutable();
@@ -1972,8 +2227,9 @@ void DrawSettingsTab(Scene& scene, TerrainComponent& comp, const Ref<TerrainAsse
 
         UI::PropertyLabel("Max CDLOD Levels");
         ImGui::SliderInt("##MaxLODLevels", &comp.maxLODLevels, 1, 8);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Higher values subdivide closer to the camera so visual triangles match physics collision.\nAt 1, the whole terrain uses a single coarse patch.");
+
+        if (DrawLayerTextureFilterCombo(asset))
+            scene.SetDirty(true);
 
         UI::PropertyLabel("Macro Anti-Tiling");
         ImGui::SliderFloat("##AntiTile", &comp.antiTilingStrength, 0.0f, 1.0f, "%.2f");
@@ -1990,7 +2246,7 @@ void DrawSettingsTab(Scene& scene, TerrainComponent& comp, const Ref<TerrainAsse
         UI::PropertyLabel("Draw Grass");
         ImGui::Checkbox("##TerrainDrawGrass", &comp.drawGrass);
 
-        UI::PropertyLabel("Draw Trees");
+        UI::PropertyLabel("Draw Props");
         ImGui::Checkbox("##TerrainDrawTrees", &comp.drawTrees);
 
         UI::PropertyLabel("Wind Direction");
@@ -2009,7 +2265,7 @@ void DrawSettingsTab(Scene& scene, TerrainComponent& comp, const Ref<TerrainAsse
     static bool s_FlipHeightmapY = false;
     ImGui::Checkbox("Flip Vertically on Import", &s_FlipHeightmapY);
 
-    ImGui::Button("Drop Heightmap Texture Here (.png / .jpg / .tga / .r16 / .raw)", ImVec2(-FLT_MIN, 28.0f));
+    ImGui::Button("Drop Heightmap Texture", ImVec2(-FLT_MIN, 28.0f));
     if (ImGui::BeginDragDropTarget())
     {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
@@ -2040,7 +2296,7 @@ void DrawSettingsTab(Scene& scene, TerrainComponent& comp, const Ref<TerrainAsse
         ? ProjectManager::GetAssetDirectory()
         : std::filesystem::current_path();
 
-    if (ImGui::Button("Import Heightmap (PNG / RAW 16-bit)...", ImVec2(-FLT_MIN, 24.0f)))
+    if (ImGui::Button("Import Heightmap...", ImVec2(-FLT_MIN, 24.0f)))
     {
         AssetUUID uuid = asset.GetUUID();
         bool flipY = s_FlipHeightmapY;
@@ -2326,7 +2582,6 @@ void TerrainInspectors::Draw(Scene& scene, entt::entity selectedEntity)
         {
         case TerrainToolTab::None:
             ImGui::Spacing();
-            ImGui::TextDisabled("Standard Viewport Transform mode active.");
             ImGui::TextDisabled("Select Sculpt, Paint, Grass, or Props above to brush in the Viewport.");
             break;
         case TerrainToolTab::Sculpt:
@@ -2370,93 +2625,6 @@ void TerrainInspectors::Draw(Scene& scene, entt::entity selectedEntity)
         if (changed)
             col.SetDirty();
     });
-}
-
-void TerrainInspectors::DrawViewportModeBar(Engine* engine,
-                                            const ImVec2& displayPos,
-                                            const ImVec2& displaySize,
-                                            bool& outMouseOverBar)
-{
-    outMouseOverBar = false;
-    if (!engine)
-        return;
-
-    Scene& scene = engine->GetActiveScene();
-    if (scene.GetState() != SceneState::EDIT)
-        return;
-
-    entt::entity selected = EditorSelection::Get().GetPrimary();
-    auto& reg = scene.GetRegistry();
-    if (selected == entt::null || !reg.valid(selected) || !reg.any_of<TerrainComponent>(selected))
-        return;
-
-    auto& tc = reg.get<TerrainComponent>(selected);
-    auto asset = tc.GetTerrainAsset();
-    if (!asset || !asset->IsValid())
-        return;
-
-    const float barW = 356.0f;
-    const float barH = 32.0f;
-    ImVec2 barPos(displayPos.x + (displaySize.x - barW) * 0.5f, displayPos.y + 10.0f);
-    ImVec2 barMax(barPos.x + barW, barPos.y + barH);
-
-    ImVec2 mousePos = ImGui::GetIO().MousePos;
-    outMouseOverBar = (mousePos.x >= barPos.x && mousePos.x <= barMax.x &&
-                       mousePos.y >= barPos.y && mousePos.y <= barMax.y);
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(barPos, barMax, IM_COL32(24, 26, 30, 232), 6.0f);
-    dl->AddRect(barPos, barMax, IM_COL32(55, 62, 72, 255), 6.0f, 0, 1.0f);
-
-    ImGui::PushID("TerrainViewportBar");
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
-    ImGui::SetCursorScreenPos(ImVec2(barPos.x + 4.0f, barPos.y + 4.0f));
-
-    auto DrawBarBtn = [&](const char* label, TerrainToolTab tab, float width) {
-        bool active = (s_ToolState.activeTab == tab);
-        if (active)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.52f, 0.88f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.16f, 0.40f, 0.75f, 1.0f));
-        }
-        else
-        {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.16f, 0.18f, 0.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.30f, 0.35f, 0.85f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.20f, 0.22f, 0.25f, 1.0f));
-        }
-        if (ImGui::Button(label, ImVec2(width, 24.0f)))
-            s_ToolState.activeTab = tab;
-        ImGui::PopStyleColor(3);
-    };
-
-    DrawBarBtn("Gizmo", TerrainToolTab::None, 52.0f);
-    ImGui::SameLine();
-    DrawBarBtn("Sculpt", TerrainToolTab::Sculpt, 56.0f);
-    ImGui::SameLine();
-    DrawBarBtn("Paint", TerrainToolTab::Paint, 50.0f);
-    ImGui::SameLine();
-    DrawBarBtn("Grass", TerrainToolTab::Grass, 50.0f);
-    ImGui::SameLine();
-    DrawBarBtn("Props", TerrainToolTab::Trees, 50.0f);
-    ImGui::SameLine();
-    DrawBarBtn("Cfg", TerrainToolTab::Settings, 36.0f);
-    ImGui::SameLine();
-
-    bool dirty = asset->IsAssetDirty();
-    if (dirty)
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.30f, 0.95f));
-    else
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.20f, 0.24f, 0.65f));
-
-    if (ImGui::Button(dirty ? "Save*" : "Save", ImVec2(44.0f, 24.0f)))
-        SaveSingleTerrainAsset(asset);
-    ImGui::PopStyleColor();
-
-    ImGui::PopStyleVar(2);
-    ImGui::PopID();
 }
 
 void TerrainInspectors::HandleViewportBrush(Engine* engine,

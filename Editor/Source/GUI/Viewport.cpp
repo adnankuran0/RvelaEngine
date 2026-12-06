@@ -2105,11 +2105,9 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                 m_InitialRectTransforms.clear();
             }
         }
-        bool isOverTerrainBar = false;
         if(engine->GetActiveScene().GetState() == SceneState::EDIT)
         {
             DrawToolbar(engine, displayPos, displaySize);
-            TerrainInspectors::DrawViewportModeBar(engine, displayPos, displaySize, isOverTerrainBar);
             DrawOrientationGizmo(engine, displayPos, displaySize);
             DrawPrefabBanner(engine, displayPos, displaySize);
         }
@@ -2133,12 +2131,12 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
             float rightX = displayPos.x + displaySize.x - margin - gizmoSize - 8.0f - 206.0f;
             bool overRight = mousePos.x >= rightX && mousePos.x <= (rightX + 206.0f) &&
                 mousePos.y >= (displayPos.y + margin) && mousePos.y <= (displayPos.y + margin + 32.0f);
-            TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, overOrient || overLeft || overRight || isOverTerrainBar);
+            TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, overOrient || overLeft || overRight);
         }
         else
         {
             TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, true);
-            if (!suppressViewportEditing && !isOverTerrainBar)
+            if (!suppressViewportEditing)
                 HandleSelection(engine, displayPos, displaySize);
         }
         DrawOverlayStats(engine, displayPos, displaySize);

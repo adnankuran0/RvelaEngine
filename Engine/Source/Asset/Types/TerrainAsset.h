@@ -2,6 +2,7 @@
 #include "Asset/Asset.h"
 #include "Asset/AssetUUID.h"
 #include "Renderer/AABB.h"
+#include "Renderer/Sampler.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 #include <array>
@@ -214,6 +215,16 @@ public:
     const TerrainLayer& GetLayer(size_t index) const { return m_Layers[index % MAX_TERRAIN_LAYERS]; }
     TerrainLayer& GetLayerMutable(size_t index) { return m_Layers[index % MAX_TERRAIN_LAYERS]; }
 
+    TextureFilter GetLayerTextureFilter() const { return m_LayerTextureFilter; }
+    void SetLayerTextureFilter(TextureFilter filter)
+    {
+        if (m_LayerTextureFilter != filter)
+        {
+            m_LayerTextureFilter = filter;
+            MarkLayersDirty();
+        }
+    }
+
     const std::vector<TerrainGrassPrototype>& GetGrassPrototypes() const { return m_GrassPrototypes; }
     const std::vector<uint8_t>& GetGrassDensityMap(size_t prototypeIndex) const { return m_GrassDensityMaps[prototypeIndex]; }
     std::vector<uint8_t>& GetGrassDensityMapMutable(size_t prototypeIndex) { return m_GrassDensityMaps[prototypeIndex]; }
@@ -304,6 +315,7 @@ private:
     std::array<std::vector<uint8_t>, 2> m_SplatMaps;
 
     std::array<TerrainLayer, MAX_TERRAIN_LAYERS> m_Layers;
+    TextureFilter m_LayerTextureFilter = TextureFilter::Default;
 
     std::vector<TerrainGrassPrototype> m_GrassPrototypes;
     std::vector<std::vector<uint8_t>> m_GrassDensityMaps;

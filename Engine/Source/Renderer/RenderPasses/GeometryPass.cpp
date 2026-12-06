@@ -11,8 +11,26 @@
 #include "Scene/Scene.h"
 #include "Scene/Environment.h"
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
+#include <tuple>
+#include <type_traits>
+#include <vector>
 
 using namespace rv;
+
+namespace
+{
+    struct DrawItem
+    {
+        ShaderAsset* custom;
+        Shader* shader;
+        uintptr_t shaderKey;
+        uintptr_t materialKey;
+        uintptr_t skeletonKey;
+        uintptr_t meshKey;
+        uint32_t index;
+    };
+}
 
 void GeometryPass::Init(const RenderContext& ctx, RenderFrame& frame)
 {
@@ -60,38 +78,89 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     auto& skeletalCommands = frame.skeletalOpaqueCommands;
     auto& transparentCommands = frame.transparentCommands;
     auto& skeletalTransparentCommands = frame.skeletalTransparentCommands;
-    auto& resourceRegistry = frame.registry;
 
-    m_GBuffer.BindViewport();
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    GLuint clearEntityID = 0;
-    glClearBufferuiv(GL_COLOR, 3, &clearEntityID);
+    const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
     bool isEditMode = (ctx.profile != RenderProfile::RUNTIME && ctx.scene && ctx.scene->GetState() == SceneState::EDIT);
     bool needsGBuffer = isEditMode;
     if (!needsGBuffer && ctx.environment)
     {
-        needsGBuffer = ctx.environment->SSAO || 
-                       ctx.environment->SSR || 
-                       ctx.environment->SSGI || 
-                       ctx.environment->ContactShadows;
+        needsGBuffer = ctx.environment->SSAO ||
+            ctx.environment->SSR ||
+            ctx.environment->SSGI ||
+            ctx.environment->ContactShadows;
     }
+
+    m_GBuffer.BindViewport();
+    GLuint clearEntityID = 0;
+    if (needsGBuffer)
+    {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
+    else
+    {
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
+    glClearBufferuiv(GL_COLOR, 3, &clearEntityID);
+
     if (!needsGBuffer)
     {
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     }
 
-    auto ApplyCullMode = [](CullMode mode) {
-        if (mode == CullMode::Disabled) {
+    int cullState = -1; // -1 unknown, 0 disabled, 1 back, 2 front
+    auto SetCull = [&](CullMode mode) {
+        int v = (mode == CullMode::Disabled) ? 0 : (mode == CullMode::Back ? 1 : 2);
+        if (v == cullState) return;
+        if (v == 0) {
             glDisable(GL_CULL_FACE);
         }
         else {
-            glEnable(GL_CULL_FACE);
-            glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
+            if (cullState <= 0) glEnable(GL_CULL_FACE);
+            glCullFace(v == 1 ? GL_BACK : GL_FRONT);
+        }
+        cullState = v;
+        };
+
+    uint32_t activeSlotMask = 0;
+
+    auto BindSlot = [&](MaterialComponent* material, int slot, bool use, const auto& tex) {
+        const uint32_t bit = 1u << slot;
+        if (use)
+        {
+            TextureCache::Get().GetOrCreate(tex).Bind(slot);
+            material->GetSampler().Bind(slot);
+            activeSlotMask |= bit;
+        }
+        else if (activeSlotMask & bit)
+        {
+            glBindSampler(slot, 0);
+            glBindTextureUnit(slot, 0);
+            activeSlotMask &= ~bit;
         }
         };
 
-    auto BindMaterialGBuffer = [](Shader& shader, MaterialComponent* material) {
+    auto FlushSlots = [&]() {
+        for (int slot = 0; slot < 8; ++slot)
+        {
+            if (activeSlotMask & (1u << slot))
+            {
+                glBindSampler(slot, 0);
+                glBindTextureUnit(slot, 0);
+            }
+        }
+        activeSlotMask = 0;
+        };
+
+    auto InitGBufferSamplerUniforms = [](Shader& shader) {
+        shader.setInt("albedoMap", 0);
+        shader.setInt("roughnessMap", 1);
+        shader.setInt("metallicMap", 2);
+        shader.setInt("normalMap", 3);
+        shader.setInt("heightMap", 5);
+        };
+
+    auto BindMaterialGBuffer = [&](Shader& shader, MaterialComponent* material) {
         shader.setInt("billboardMode", static_cast<int>(material->GetBillboardMode()));
         shader.setVec2("UVScale", material->GetUVScale());
         shader.setVec2("UVOffset", material->GetUVOffset());
@@ -102,93 +171,55 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
         shader.setVec4("albedoColor", material->GetAlbedoColor());
 
-        bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
-        shader.setBool("useAlbedoMap", useAlb);
-        if (useAlb)
         {
-            shader.setInt("albedoMap", 0);
-            TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-            material->GetSampler().Bind(0);
+            auto&& tex = material->GetAlbedoTexture();
+            bool use = material->IsUsingAlbedoMap() && tex;
+            shader.setBool("useAlbedoMap", use);
+            BindSlot(material, 0, use, tex);
         }
-        else
         {
-            glBindSampler(0, 0);
-            glBindTextureUnit(0, 0);
+            auto&& tex = material->GetRoughnessTexture();
+            bool use = material->IsUsingRoughnessMap() && tex;
+            shader.setBool("useRoughnessMap", use);
+            if (!use) shader.setFloat("roughness", material->GetRoughness());
+            BindSlot(material, 1, use, tex);
         }
-
-        if (material->IsUsingRoughnessMap() && material->GetRoughnessTexture())
         {
-            shader.setBool("useRoughnessMap", true);
-            shader.setInt("roughnessMap", 1);
-            TextureCache::Get().GetOrCreate(material->GetRoughnessTexture()).Bind(1);
-            material->GetSampler().Bind(1);
+            auto&& tex = material->GetMetallicTexture();
+            bool use = material->IsUsingMetallicMap() && tex;
+            shader.setBool("useMetallicMap", use);
+            if (!use) shader.setFloat("metallic", material->GetMetallic());
+            BindSlot(material, 2, use, tex);
         }
-        else
         {
-            shader.setBool("useRoughnessMap", false);
-            shader.setFloat("roughness", material->GetRoughness());
-            glBindSampler(1, 0);
-            glBindTextureUnit(1, 0);
+            auto&& tex = material->GetNormalTexture();
+            bool use = material->IsUsingNormalMap() && tex;
+            shader.setBool("useNormalMap", use);
+            shader.setFloat("normalScale", material->GetNormalScale());
+            BindSlot(material, 3, use, tex);
         }
-
-        if (material->IsUsingMetallicMap() && material->GetMetallicTexture())
         {
-            shader.setBool("useMetallicMap", true);
-            shader.setInt("metallicMap", 2);
-            TextureCache::Get().GetOrCreate(material->GetMetallicTexture()).Bind(2);
-            material->GetSampler().Bind(2);
-        }
-        else
-        {
-            shader.setBool("useMetallicMap", false);
-            shader.setFloat("metallic", material->GetMetallic());
-            glBindSampler(2, 0);
-            glBindTextureUnit(2, 0);
-        }
-
-        bool useNorm = material->IsUsingNormalMap() && material->GetNormalTexture();
-        shader.setBool("useNormalMap", useNorm);
-        shader.setFloat("normalScale", material->GetNormalScale());
-        if (useNorm)
-        {
-            shader.setInt("normalMap", 3);
-            TextureCache::Get().GetOrCreate(material->GetNormalTexture()).Bind(3);
-            material->GetSampler().Bind(3);
-        }
-        else
-        {
-            glBindSampler(3, 0);
-            glBindTextureUnit(3, 0);
-        }
-
-        bool useHeight = material->IsUsingHeightMap() && material->GetHeightTexture();
-        shader.setBool("useHeightMap", useHeight);
-        shader.setFloat("heightScale", material->GetHeightScale());
-        shader.setBool("invertHeight", material->GetInvertHeight());
-        if (useHeight)
-        {
-            shader.setInt("heightMap", 5);
-            TextureCache::Get().GetOrCreate(material->GetHeightTexture()).Bind(5);
-            material->GetSampler().Bind(5);
-        }
-        else
-        {
-            glBindSampler(5, 0);
-            glBindTextureUnit(5, 0);
+            auto&& tex = material->GetHeightTexture();
+            bool use = material->IsUsingHeightMap() && tex;
+            shader.setBool("useHeightMap", use);
+            shader.setFloat("heightScale", material->GetHeightScale());
+            shader.setBool("invertHeight", material->GetInvertHeight());
+            BindSlot(material, 5, use, tex);
         }
         };
 
-    auto CleanupSamplers = []() {
-        glBindSampler(0, 0);
-        glBindSampler(1, 0);
-        glBindSampler(2, 0);
-        glBindSampler(3, 0);
-        glBindSampler(5, 0);
-        glBindTextureUnit(0, 0);
-        glBindTextureUnit(1, 0);
-        glBindTextureUnit(2, 0);
-        glBindTextureUnit(3, 0);
-        glBindTextureUnit(5, 0);
+    auto BindMaterialPicking = [&](Shader& shader, MaterialComponent* material) {
+        shader.setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
+        shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
+        shader.setVec4("albedoColor", material->GetAlbedoColor());
+        shader.setVec2("UVScale", material->GetUVScale());
+        shader.setVec2("UVOffset", material->GetUVOffset());
+
+        auto&& tex = material->GetAlbedoTexture();
+        bool use = material->IsUsingAlbedoMap() && tex;
+        shader.setBool("useAlbedoMap", use);
+        if (use) shader.setInt("albedoMap", 0);
+        BindSlot(material, 0, use, tex);
         };
 
     auto BindCustomShaderUniforms = [](Shader& shader, const MaterialInstance& inst, const ShaderAsset& shaderAsset) {
@@ -278,135 +309,172 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 break;
             }
         }
-    };
+        };
+
+    auto PtrKey = [](const auto& p) -> uintptr_t {
+        return p ? reinterpret_cast<uintptr_t>(&*p) : uintptr_t(0);
+        };
+
+    static std::vector<DrawItem> s_DrawItems;
+
+    auto RenderGBufferList = [&](auto& commands, Shader& defaultShader, auto skeletalTag)
+        {
+            constexpr bool kSkeletal = decltype(skeletalTag)::value;
+
+            s_DrawItems.clear();
+            s_DrawItems.reserve(commands.size());
+
+            for (uint32_t i = 0; i < static_cast<uint32_t>(commands.size()); ++i)
+            {
+                auto& command = commands[i];
+                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
+
+                if constexpr (kSkeletal)
+                {
+                    if (command.mesh->worldAABB.IsValid() && !ctx.camera->Intersects(command.mesh->worldAABB)) continue;
+                }
+                else
+                {
+                    if (!ctx.camera->Intersects(command.mesh->worldAABB)) continue;
+                }
+
+                DrawItem item{};
+                item.index = i;
+
+                auto asset = command.material->GetInstance().GetCustomShaderAsset();
+                if (asset && asset->IsValid())
+                {
+                    Shader* cs = kSkeletal ? asset->skeletalGBufferShader.get() : asset->gBufferShader.get();
+                    if (cs)
+                    {
+                        item.custom = asset.get();
+                        item.shader = cs;
+                    }
+                }
+                item.shaderKey = reinterpret_cast<uintptr_t>(item.shader);
+                item.materialKey = PtrKey(command.material);
+                item.meshKey = PtrKey(command.mesh);
+                if constexpr (kSkeletal)
+                    item.skeletonKey = PtrKey(command.skeleton);
+
+                s_DrawItems.push_back(item);
+            }
+
+            if (s_DrawItems.empty())
+                return;
+
+            std::sort(s_DrawItems.begin(), s_DrawItems.end(), [](const DrawItem& a, const DrawItem& b) {
+                return std::tie(a.shaderKey, a.materialKey, a.skeletonKey, a.meshKey)
+                    < std::tie(b.shaderKey, b.materialKey, b.skeletonKey, b.meshKey);
+                });
+
+            Shader* boundShader = nullptr;
+            uintptr_t lastMaterialKey = 0;
+            uintptr_t lastMeshKey = 0;
+            uintptr_t lastSkeletonKey = 0;
+            GLint boneLoc = -1;
+            bool haveFade = false;
+            float lastFade = 0.0f;
+            bool haveEntity = false;
+            uint32_t lastEntity = 0;
+
+            for (const DrawItem& item : s_DrawItems)
+            {
+                auto& command = commands[item.index];
+                ShaderAsset* custom = item.custom;
+                Shader* shader = item.shader ? item.shader : &defaultShader;
+
+                if (shader != boundShader)
+                {
+                    shader->use();
+                    boundShader = shader;
+                    lastMaterialKey = 0;
+                    lastSkeletonKey = 0;
+                    haveFade = false;
+                    haveEntity = false;
+
+                    if (needsGBuffer)
+                    {
+                        if (custom) shader->setFloat("u_Time", currentTime);
+                        else        InitGBufferSamplerUniforms(*shader);
+                    }
+                    if constexpr (kSkeletal)
+                        boneLoc = glGetUniformLocation(shader->ID, "u_BoneMatrices");
+                }
+
+                SetCull((custom && custom->renderModes.hasCullMode) ? custom->renderModes.cullMode
+                    : command.material->GetCullMode());
+
+                shader->setMat4("model", command.transform->GetWorldMatrix());
+
+                if (!haveFade || command.visibilityFade != lastFade)
+                {
+                    shader->setFloat("u_VisibilityFade", command.visibilityFade);
+                    lastFade = command.visibilityFade;
+                    haveFade = true;
+                }
+
+                const uint32_t entity = static_cast<uint32_t>(command.entityID);
+                if (!haveEntity || entity != lastEntity)
+                {
+                    shader->setUInt("u_EntityID", entity);
+                    lastEntity = entity;
+                    haveEntity = true;
+                }
+
+                if constexpr (kSkeletal)
+                {
+                    if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty()
+                        && item.skeletonKey != lastSkeletonKey)
+                    {
+                        GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
+                        glUniformMatrix4fv(boneLoc, uploadCount, GL_FALSE,
+                            glm::value_ptr(command.skeleton->skinningPalette[0]));
+                        lastSkeletonKey = item.skeletonKey;
+                    }
+                }
+
+                if (needsGBuffer)
+                {
+                    shader->setMat3("normalMatrix", command.transform->GetNormalMatrix());
+
+                    if (item.materialKey != lastMaterialKey)
+                    {
+                        if (custom)
+                        {
+                            shader->setVec2("UVScale", command.material->GetUVScale());
+                            shader->setVec2("UVOffset", command.material->GetUVOffset());
+                            BindCustomShaderUniforms(*shader, command.material->GetInstance(), *custom);
+                        }
+                        else
+                        {
+                            BindMaterialGBuffer(*shader, command.material);
+                        }
+                        lastMaterialKey = item.materialKey;
+                    }
+                }
+
+                if (item.meshKey != lastMeshKey)
+                {
+                    command.mesh->Bind();
+                    lastMeshKey = item.meshKey;
+                }
+
+                if constexpr (kSkeletal)
+                    glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
+                else
+                    glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
+                        (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
+            }
+
+            FlushSlots();
+        };
 
     if (!staticCommands.empty())
-    {
-        Shader& defaultGeometryShader = ShaderManager::Get("Geometry");
-        Shader* activeShader = nullptr;
-
-        for (auto& command : staticCommands) {
-            if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-            if (!ctx.camera->Intersects(command.mesh->worldAABB)) continue;
-
-            auto& material = command.material;
-            auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
-            bool hasCustomGBuffer = (customShaderAsset && customShaderAsset->IsValid() && customShaderAsset->gBufferShader);
-
-            Shader* targetShader = hasCustomGBuffer ? customShaderAsset->gBufferShader.get() : &defaultGeometryShader;
-            if (activeShader != targetShader)
-            {
-                targetShader->use();
-                activeShader = targetShader;
-            }
-
-            if (hasCustomGBuffer && customShaderAsset->renderModes.hasCullMode)
-                ApplyCullMode(customShaderAsset->renderModes.cullMode);
-            else
-                ApplyCullMode(material->GetCullMode());
-
-            glm::mat4 model = command.transform->GetWorldMatrix();
-            targetShader->setMat4("model", model);
-            targetShader->setFloat("u_VisibilityFade", command.visibilityFade);
-            targetShader->setUInt("u_EntityID", static_cast<uint32_t>(command.entityID));
-
-            if (!needsGBuffer)
-            {
-                command.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-                continue;
-            }
-
-            targetShader->setMat3("normalMatrix", command.transform->GetNormalMatrix());
-
-            if (hasCustomGBuffer)
-            {
-                targetShader->setFloat("u_Time", static_cast<float>(Time::GetCurrentTime()));
-                targetShader->setVec2("UVScale", material->GetUVScale());
-                targetShader->setVec2("UVOffset", material->GetUVOffset());
-                BindCustomShaderUniforms(*targetShader, material->GetInstance(), *customShaderAsset);
-            }
-            else
-            {
-                BindMaterialGBuffer(*targetShader, material);
-            }
-
-            command.mesh->Bind();
-            glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-
-            CleanupSamplers();
-        }
-    }
+        RenderGBufferList(staticCommands, ShaderManager::Get("Geometry"), std::false_type{});
 
     if (!skeletalCommands.empty())
-    {
-        Shader& defaultSkeletalGeometryShader = ShaderManager::Get("Geometry_Skeletal");
-        Shader* activeShader = nullptr;
-
-        for (auto& command : skeletalCommands) {
-            if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-            if (command.mesh->worldAABB.IsValid() && !ctx.camera->Intersects(command.mesh->worldAABB)) continue;
-
-            auto& material = command.material;
-            auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
-            bool hasCustomGBuffer = (customShaderAsset && customShaderAsset->IsValid() && customShaderAsset->skeletalGBufferShader);
-
-            Shader* targetShader = hasCustomGBuffer ? customShaderAsset->skeletalGBufferShader.get() : &defaultSkeletalGeometryShader;
-            if (activeShader != targetShader)
-            {
-                targetShader->use();
-                activeShader = targetShader;
-            }
-
-            if (hasCustomGBuffer && customShaderAsset->renderModes.hasCullMode)
-                ApplyCullMode(customShaderAsset->renderModes.cullMode);
-            else
-                ApplyCullMode(material->GetCullMode());
-
-            glm::mat4 model = command.transform->GetWorldMatrix();
-            targetShader->setMat4("model", model);
-            targetShader->setFloat("u_VisibilityFade", command.visibilityFade);
-            targetShader->setUInt("u_EntityID", static_cast<uint32_t>(command.entityID));
-
-            GLint boneLoc = glGetUniformLocation(targetShader->ID, "u_BoneMatrices");
-            if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
-            {
-                GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
-                glUniformMatrix4fv(
-                    boneLoc,
-                    uploadCount,
-                    GL_FALSE,
-                    glm::value_ptr(command.skeleton->skinningPalette[0])
-                );
-            }
-
-            if (!needsGBuffer)
-            {
-                command.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-                continue;
-            }
-
-            targetShader->setMat3("normalMatrix", command.transform->GetNormalMatrix());
-
-            if (hasCustomGBuffer)
-            {
-                targetShader->setFloat("u_Time", static_cast<float>(Time::GetCurrentTime()));
-                targetShader->setVec2("UVScale", material->GetUVScale());
-                targetShader->setVec2("UVOffset", material->GetUVOffset());
-                BindCustomShaderUniforms(*targetShader, material->GetInstance(), *customShaderAsset);
-            }
-            else
-            {
-                BindMaterialGBuffer(*targetShader, material);
-            }
-
-            command.mesh->Bind();
-            glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-            CleanupSamplers();
-        }
-    }
+        RenderGBufferList(skeletalCommands, ShaderManager::Get("Geometry_Skeletal"), std::true_type{});
 
     if (!frame.terrainCommands.empty() && ctx.camera)
     {
@@ -414,6 +482,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         terrainShader.use();
         glEnable(GL_CULL_FACE);
         glCullFace(GL_BACK);
+        cullState = 1;
 
         std::vector<TerrainCDLODInstance> instances;
         instances.reserve(256);
@@ -468,6 +537,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             TerrainCache::Get().RenderTreesGeometry(*gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, command.entityID, needsGBuffer);
             TerrainCache::Get().RenderGrassGeometry(*gpu, *command.asset, *command.terrain, command.entityID, needsGBuffer);
         }
+        cullState = -1;
     }
 
     if (isEditMode && (!transparentCommands.empty() || !skeletalTransparentCommands.empty()))
@@ -480,139 +550,104 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glDepthMask(GL_FALSE);
         glDisable(GL_BLEND);
 
-        auto BindMaterialPicking = [](Shader& shader, MaterialComponent* material) {
-            shader.setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
-            shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-            shader.setVec4("albedoColor", material->GetAlbedoColor());
-            shader.setVec2("UVScale", material->GetUVScale());
-            shader.setVec2("UVOffset", material->GetUVOffset());
+        auto RenderPickingList = [&](auto& commands, Shader& defaultShader, auto skeletalTag)
+            {
+                constexpr bool kSkeletal = decltype(skeletalTag)::value;
 
-            bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
-            shader.setBool("useAlbedoMap", useAlb);
-            if (useAlb) {
-                shader.setInt("albedoMap", 0);
-                TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-                material->GetSampler().Bind(0);
-            }
-            else {
-                glBindSampler(0, 0);
-                glBindTextureUnit(0, 0);
-            }
-            return useAlb;
-        };
+                Shader* boundShader = nullptr;
+                uintptr_t lastMaterialKey = 0;
+                uintptr_t lastMeshKey = 0;
+                GLint boneLoc = -1;
+
+                for (const auto& command : commands)
+                {
+                    if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
+                    if constexpr (kSkeletal)
+                    {
+                        if (command.mesh->worldAABB.IsValid() && !ctx.camera->Intersects(command.mesh->worldAABB)) continue;
+                    }
+                    else
+                    {
+                        if (!ctx.camera->Intersects(command.mesh->worldAABB)) continue;
+                    }
+
+                    auto& material = command.material;
+                    auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
+                    Shader* customShader = nullptr;
+                    if (customShaderAsset && customShaderAsset->IsValid())
+                        customShader = kSkeletal ? customShaderAsset->skeletalEntityBufferShader.get()
+                        : customShaderAsset->entityBufferShader.get();
+                    const bool hasCustom = customShader != nullptr;
+
+                    Shader* targetShader = hasCustom ? customShader : &defaultShader;
+                    if (targetShader != boundShader)
+                    {
+                        targetShader->use();
+                        boundShader = targetShader;
+                        lastMaterialKey = 0;
+                        if (hasCustom) targetShader->setFloat("u_Time", currentTime);
+                        if constexpr (kSkeletal)
+                            boneLoc = glGetUniformLocation(targetShader->ID, "u_BoneMatrices");
+                    }
+
+                    if (hasCustom && customShaderAsset->renderModes.hasCullMode)
+                        SetCull(customShaderAsset->renderModes.cullMode);
+                    else
+                        SetCull(material->GetCullMode());
+
+                    targetShader->setMat4("model", command.transform->GetWorldMatrix());
+                    targetShader->setUInt("u_EntityID", static_cast<uint32_t>(command.entityID));
+
+                    if constexpr (kSkeletal)
+                    {
+                        if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
+                        {
+                            GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
+                            glUniformMatrix4fv(boneLoc, uploadCount, GL_FALSE,
+                                glm::value_ptr(command.skeleton->skinningPalette[0]));
+                        }
+                    }
+
+                    const uintptr_t matKey = PtrKey(material);
+                    if (matKey != lastMaterialKey)
+                    {
+                        if (hasCustom)
+                        {
+                            targetShader->setVec2("UVScale", material->GetUVScale());
+                            targetShader->setVec2("UVOffset", material->GetUVOffset());
+                            BindCustomShaderUniforms(*targetShader, material->GetInstance(), *customShaderAsset);
+                        }
+                        else
+                        {
+                            if constexpr (!kSkeletal)
+                                targetShader->setInt("billboardMode", static_cast<int>(material->GetBillboardMode()));
+                            BindMaterialPicking(*targetShader, material);
+                        }
+                        lastMaterialKey = matKey;
+                    }
+
+                    const uintptr_t meshKey = PtrKey(command.mesh);
+                    if (meshKey != lastMeshKey)
+                    {
+                        command.mesh->Bind();
+                        lastMeshKey = meshKey;
+                    }
+
+                    if constexpr (kSkeletal)
+                        glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
+                    else
+                        glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
+                            (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
+                }
+
+                FlushSlots();
+            };
 
         if (!transparentCommands.empty())
-        {
-            Shader& defaultShader = ShaderManager::Get("EntityBuffer");
-            Shader* activeShader = nullptr;
-
-            for (const auto& command : transparentCommands)
-            {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                if (!ctx.camera->Intersects(command.mesh->worldAABB)) continue;
-
-                auto& material = command.material;
-                auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
-                bool hasCustom = (customShaderAsset && customShaderAsset->IsValid() && customShaderAsset->entityBufferShader);
-
-                Shader* targetShader = hasCustom ? customShaderAsset->entityBufferShader.get() : &defaultShader;
-                if (activeShader != targetShader)
-                {
-                    targetShader->use();
-                    activeShader = targetShader;
-                }
-
-                if (hasCustom && customShaderAsset->renderModes.hasCullMode)
-                    ApplyCullMode(customShaderAsset->renderModes.cullMode);
-                else
-                    ApplyCullMode(material->GetCullMode());
-
-                glm::mat4 model = command.transform->GetWorldMatrix();
-                targetShader->setMat4("model", model);
-                targetShader->setUInt("u_EntityID", static_cast<uint32_t>(command.entityID));
-
-                bool useAlb = false;
-                if (hasCustom)
-                {
-                    targetShader->setFloat("u_Time", static_cast<float>(Time::GetCurrentTime()));
-                    targetShader->setVec2("UVScale", material->GetUVScale());
-                    targetShader->setVec2("UVOffset", material->GetUVOffset());
-                    BindCustomShaderUniforms(*targetShader, material->GetInstance(), *customShaderAsset);
-                }
-                else
-                {
-                    targetShader->setInt("billboardMode", static_cast<int>(material->GetBillboardMode()));
-                    useAlb = BindMaterialPicking(*targetShader, material);
-                }
-
-                command.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-
-                if (useAlb) glBindSampler(0, 0);
-            }
-        }
+            RenderPickingList(transparentCommands, ShaderManager::Get("EntityBuffer"), std::false_type{});
 
         if (!skeletalTransparentCommands.empty())
-        {
-            Shader& defaultSkeletalShader = ShaderManager::Get("EntityBuffer_Skeletal");
-            Shader* activeShader = nullptr;
-
-            for (const auto& command : skeletalTransparentCommands)
-            {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-                if (command.mesh->worldAABB.IsValid() && !ctx.camera->Intersects(command.mesh->worldAABB)) continue;
-
-                auto& material = command.material;
-                auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
-                bool hasCustom = (customShaderAsset && customShaderAsset->IsValid() && customShaderAsset->skeletalEntityBufferShader);
-
-                Shader* targetShader = hasCustom ? customShaderAsset->skeletalEntityBufferShader.get() : &defaultSkeletalShader;
-                if (activeShader != targetShader)
-                {
-                    targetShader->use();
-                    activeShader = targetShader;
-                }
-
-                if (hasCustom && customShaderAsset->renderModes.hasCullMode)
-                    ApplyCullMode(customShaderAsset->renderModes.cullMode);
-                else
-                    ApplyCullMode(material->GetCullMode());
-
-                glm::mat4 model = command.transform->GetWorldMatrix();
-                targetShader->setMat4("model", model);
-                targetShader->setUInt("u_EntityID", static_cast<uint32_t>(command.entityID));
-
-                GLint boneLoc = glGetUniformLocation(targetShader->ID, "u_BoneMatrices");
-                if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
-                {
-                    GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
-                    glUniformMatrix4fv(
-                        boneLoc,
-                        uploadCount,
-                        GL_FALSE,
-                        glm::value_ptr(command.skeleton->skinningPalette[0])
-                    );
-                }
-
-                bool useAlb = false;
-                if (hasCustom)
-                {
-                    targetShader->setFloat("u_Time", static_cast<float>(Time::GetCurrentTime()));
-                    targetShader->setVec2("UVScale", material->GetUVScale());
-                    targetShader->setVec2("UVOffset", material->GetUVOffset());
-                    BindCustomShaderUniforms(*targetShader, material->GetInstance(), *customShaderAsset);
-                }
-                else
-                {
-                    useAlb = BindMaterialPicking(*targetShader, material);
-                }
-
-                command.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-                if (useAlb) glBindSampler(0, 0);
-            }
-        }
+            RenderPickingList(skeletalTransparentCommands, ShaderManager::Get("EntityBuffer_Skeletal"), std::true_type{});
 
         glDepthMask(GL_TRUE);
         GLenum allBuffers[4] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3 };

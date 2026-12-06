@@ -74,6 +74,7 @@ struct TerrainTreeRenderPart
     std::shared_ptr<GPUMesh> gpuMesh;
     std::shared_ptr<MaterialInstance> materialInstance;
     glm::mat4 localTransform{ 1.0f };
+    bool isIdentityTransform = true;
     bool castShadows = true;
 };
 
@@ -111,6 +112,7 @@ struct TerrainGPUData
     uint64_t uploadedGrassRevision = 0;
     uint64_t uploadedTreeRevision = 0;
     uint64_t uploadedTreeHeightRevision = 0;
+    bool bakedLayerNearest = false;
 
     uint32_t leavesPerSide = 1;
     uint32_t maxTreeLOD = 0;
@@ -158,6 +160,7 @@ public:
 
     void Init();
     void Shutdown();
+    void BeginFrame();
 
     TerrainGPUData* PrepareTerrain(const Ref<TerrainAsset>& asset);
     void Remove(const AssetUUID& uuid);
@@ -266,6 +269,20 @@ private:
         uint32_t instanceCount = 0;
     };
 
+    struct TreeBucketMeta
+    {
+        size_t protoIndex = 0;
+        size_t partIndex = 0;
+        uint32_t lodIndex = 0;
+    };
+
+    struct VisibleTreeRecord
+    {
+        const CachedTreeInstance* instance = nullptr;
+        float normDist = 0.0f;
+        float fade = 1.0f;
+    };
+
     void InitSharedGrid();
     void InitLayerPackFBO();
     void InitDefaultGrassMesh();
@@ -275,7 +292,7 @@ private:
     void RebuildSplatTextures(TerrainGPUData& gpu, TerrainAsset& asset, bool fullRecreate);
     void BakeLayerTextureArrays(TerrainGPUData& gpu, const TerrainAsset& asset);
     void RebuildGrassDensityTexture(TerrainGPUData& gpu, const TerrainAsset& asset, bool fullRecreate);
-    void RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset);
+    void RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset, bool rebuildProtos);
 
     void BuildQuadtreeFull(TerrainGPUData& gpu, const TerrainAsset& asset);
     void UpdateQuadtreeRegion(TerrainGPUData& gpu, const TerrainAsset& asset, const TerrainDirtyRect& rect);
@@ -296,7 +313,8 @@ private:
         const TransformComponent& transform,
         Camera& camera);
 
-    void UploadTreeInstancesToSSBO(const std::vector<TreeInstanceGPU>& instances);
+    uint32_t UploadTreeInstancesToSSBO(const std::vector<TreeInstanceGPU>& instances);
+    void UploadCameraTreeInstancesToSSBO(const std::vector<TreeInstanceGPU>& instances);
 
     bool m_Initialized = false;
     GLuint m_GridVAO = 0;
@@ -304,6 +322,7 @@ private:
     GLuint m_GridEBO = 0;
     GLuint m_InstanceVBO = 0;
     size_t m_InstanceVBOCapacity = 0;
+    size_t m_InstanceVBOCursor = 0;
     uint32_t m_PatchIndexCount = 0;
 
     GLuint m_LayerPackFBO = 0;
@@ -311,6 +330,9 @@ private:
     std::shared_ptr<GPUMesh> m_DefaultGrassMesh;
     GLuint m_TreeInstanceSSBO = 0;
     size_t m_TreeInstanceSSBOCapacity = 0;
+    size_t m_TreeSSBOCursor = 0;
+    GLuint m_CameraTreeInstanceSSBO = 0;
+    size_t m_CameraTreeInstanceSSBOCapacity = 0;
 
     tsl::robin_map<AssetUUID, TerrainGPUData> m_Cache;
     TerrainBrushPreview m_BrushPreview;
@@ -318,6 +340,12 @@ private:
 
     mutable std::vector<TreeInstanceGPU> m_ScratchTreeInstances;
     mutable std::vector<TreeDrawBatch> m_ScratchTreeBatches;
+    mutable std::vector<size_t> m_ScratchProtoPartOffset;
+    mutable std::vector<size_t> m_ScratchPartBaseBucket;
+    mutable std::vector<TreeBucketMeta> m_ScratchBucketMeta;
+    mutable std::vector<uint32_t> m_ScratchBucketCounts;
+    mutable std::vector<uint32_t> m_ScratchBucketWriteCursor;
+    mutable std::vector<VisibleTreeRecord> m_ScratchVisibleTrees;
 
     AssetUUID m_CachedTreeCamTerrainUUID = AssetUUID::Invalid();
     uint64_t m_CachedTreeCamTreeRev = 0;

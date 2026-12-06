@@ -1,4 +1,5 @@
 #pragma once
+#include "Asset/AssetUUID.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "ImGui/imgui.h"
@@ -37,6 +38,9 @@ struct TerrainEditorToolState
     float brushFalloff = 0.55f;
     float brushStrength = 0.45f;
     float brushSpacing = 0.20f;
+    float brushRotationDeg = 0.0f;
+    bool brushRandomRotation = false;
+    AssetUUID customBrushMaskUUID = AssetUUID::Invalid();
 
     float flattenTargetNormHeight = 0.15f;
     bool rampHasStart = false;
@@ -83,11 +87,6 @@ public:
 
     static TerrainEditorToolState& GetToolState();
     static bool IsBrushModeActive(Scene& scene, entt::entity selectedEntity);
-
-    static void DrawViewportModeBar(Engine* engine,
-                                    const ImVec2& displayPos,
-                                    const ImVec2& displaySize,
-                                    bool& outMouseOverBar);
 
     static void HandleViewportBrush(Engine* engine,
                                     const ImVec2& displayPos,

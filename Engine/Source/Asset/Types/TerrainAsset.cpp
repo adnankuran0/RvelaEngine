@@ -830,6 +830,7 @@ json TerrainAsset::SerializeMetadataJson() const
     for (const auto& layer : m_Layers)
         layersArr.push_back(layer.Serialize());
     j["layers"] = std::move(layersArr);
+    j["layerTextureFilter"] = static_cast<int>(m_LayerTextureFilter);
 
     json grassArr = json::array();
     for (const auto& proto : m_GrassPrototypes)
@@ -854,6 +855,10 @@ void TerrainAsset::DeserializeMetadataJson(const json& j)
             m_Layers[i].Deserialize(arr[i]);
         }
     }
+
+    int filterInt = j.value("layerTextureFilter", static_cast<int>(TextureFilter::Default));
+    filterInt = std::clamp(filterInt, static_cast<int>(TextureFilter::Default), static_cast<int>(TextureFilter::LinearMipmap));
+    m_LayerTextureFilter = static_cast<TextureFilter>(filterInt);
 
     m_GrassPrototypes.clear();
     if (j.contains("grassPrototypes") && j["grassPrototypes"].is_array())
@@ -930,6 +935,7 @@ void TerrainAsset::CopyFrom(const TerrainAsset& other)
     m_HoleMask = other.m_HoleMask;
     m_SplatMaps = other.m_SplatMaps;
     m_Layers = other.m_Layers;
+    m_LayerTextureFilter = other.m_LayerTextureFilter;
     m_GrassPrototypes = other.m_GrassPrototypes;
     m_GrassDensityMaps = other.m_GrassDensityMaps;
     m_TreePrototypes = other.m_TreePrototypes;
