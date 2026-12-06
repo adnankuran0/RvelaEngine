@@ -506,6 +506,10 @@ void rv::LuaBindings::RegisterPhysicsAPI(sol::state& lua)
 			[=](CharacterBodyHandle& h) { return h.Get() ? GetPW().GetCharacterMaxSlopeAngle(h.Get()) : 0.0f; },
 			[=](CharacterBodyHandle& h, float angle) { if (auto* c = h.Get()) GetPW().SetCharacterMaxSlopeAngle(c, angle); }
 		),
+		"stopOnSlopes", sol::property(
+			[](CharacterBodyHandle& h) { return h.Get() ? h.Get()->stopOnSlopes : false; },
+			[](CharacterBodyHandle& h, bool v) { if (auto* c = h.Get()) c->stopOnSlopes = v; }
+		),
 		"isGrounded", sol::property([=](CharacterBodyHandle& h) { return h.Get() ? GetPW().IsCharacterGrounded(h.Get()) : false; }),
 		"isOnSteepGround", sol::property([=](CharacterBodyHandle& h) { return h.Get() ? GetPW().IsCharacterOnSteepGround(h.Get()) : false; }),
 		"isInAir", sol::property([=](CharacterBodyHandle& h) { return h.Get() ? GetPW().IsCharacterInAir(h.Get()) : false; }),

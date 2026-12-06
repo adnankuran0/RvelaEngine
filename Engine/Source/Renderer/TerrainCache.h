@@ -243,6 +243,19 @@ public:
         const glm::mat4& lightSpaceMatrix,
         bool reverseCull);
 
+    void RenderTreesPointShadow(
+        const TerrainGPUData& gpu,
+        const TerrainAsset& asset,
+        const TransformComponent& transform,
+        const TerrainComponent& terrain,
+        const glm::vec3& lightPos,
+        const Frustum& faceFrustum,
+        const glm::mat4& shadowMatrix,
+        int baseLayer,
+        int currentFace,
+        float farPlane,
+        bool reverseCull);
+
     uint32_t GetPatchIndexCount() const { return m_PatchIndexCount; }
 
     void SetBrushPreview(const TerrainBrushPreview& preview) { m_BrushPreview = preview; }
@@ -250,6 +263,7 @@ public:
 
 private:
     TerrainCache() = default;
+    void DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, bool reverseCull);
 
     struct TreeInstanceGPU
     {

@@ -608,13 +608,31 @@ void rv::PhysicsSystem::UpdateCharacters(float dt)
 
 		cb.character->UpdateGroundVelocity();
 
+		JPH::Vec3 up = cb.character->GetUp();
+		JPH::Vec3 gravity = -up * m_PhysicsSystem.GetGravity().Length();
+
+		if (cb.stopOnSlopes && cb.character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround)
+		{
+			JPH::Vec3 vel = cb.character->GetLinearVelocity();
+			float vertVel = vel.Dot(up);
+			if (vertVel <= 0.01f)
+			{
+				if (vertVel < 0.0f)
+				{
+					vel -= up * vertVel;
+					cb.character->SetLinearVelocity(vel);
+				}
+				gravity = JPH::Vec3::sZero();
+			}
+		}
+
 		JPH::CharacterVirtual::ExtendedUpdateSettings updateSettings;
 		updateSettings.mStickToFloorStepDown = { 0.0f,-0.3,0.0 };
 		updateSettings.mWalkStairsStepUp = { 0.0f,0.2,0.0 };
 
 		cb.character->ExtendedUpdate(
 			dt,
-			-cb.character->GetUp() * m_PhysicsSystem.GetGravity().Length(),
+			gravity,
 			updateSettings,
 			m_PhysicsSystem.GetDefaultBroadPhaseLayerFilter(Physics::Layers::MOVING),
 			m_PhysicsSystem.GetDefaultLayerFilter(Physics::Layers::MOVING),

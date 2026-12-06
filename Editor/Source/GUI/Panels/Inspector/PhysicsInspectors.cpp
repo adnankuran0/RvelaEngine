@@ -172,6 +172,9 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					cb.character->SetMaxSlopeAngle(JPH::DegreesToRadians(cb.maxSlopeAngle));
 			}
 
+			UI::PropertyLabel("Stop On Slopes");
+			ImGui::Checkbox("##StopOnSlopes", &cb.stopOnSlopes);
+
 			UI::EndPropertyTable();
 		}
 

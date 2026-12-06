@@ -1,5 +1,10 @@
 #shader vertex
 #version 460 core
+#ifdef POINT_SHADOW
+#extension GL_ARB_shader_viewport_layer_array : require
+#extension GL_AMD_vertex_shader_layer : enable
+#extension GL_NV_viewport_array2 : enable
+#endif
 
 layout(location = 0) in vec3 aPos;
 layout(location = 3) in vec2 aTexCoords;
@@ -16,7 +21,14 @@ layout(std430, binding = 4) readonly buffer TreeInstanceBuffer
 };
 
 uniform uint u_InstanceOffset;
+#ifdef POINT_SHADOW
+uniform mat4 shadowMatrix;
+uniform int baseLayer;
+uniform int currentFace;
+out vec4 v_FragPos;
+#else
 uniform mat4 lightSpaceMatrix;
+#endif
 uniform vec2 UVScale;
 uniform vec2 UVOffset;
 
@@ -28,7 +40,14 @@ void main()
     TreeInstanceGPU inst = b_TreeInstances[u_InstanceOffset + uint(gl_InstanceID)];
     v_Fade = inst.fadePad.x;
     v_UV = aTexCoords * UVScale + UVOffset;
-    gl_Position = lightSpaceMatrix * (inst.model * vec4(aPos, 1.0));
+    vec4 worldPos = inst.model * vec4(aPos, 1.0);
+#ifdef POINT_SHADOW
+    v_FragPos = worldPos;
+    gl_Position = shadowMatrix * worldPos;
+    gl_Layer = baseLayer + currentFace;
+#else
+    gl_Position = lightSpaceMatrix * worldPos;
+#endif
 }
 
 #shader fragment
@@ -38,6 +57,11 @@ void main()
 
 in vec2 v_UV;
 in float v_Fade;
+#ifdef POINT_SHADOW
+in vec4 v_FragPos;
+uniform vec3 lightPos;
+uniform float far_plane;
+#endif
 
 layout(binding = 0) uniform sampler2D albedoMap;
 uniform bool useAlbedoMap;
@@ -56,4 +80,9 @@ void main()
         if (a < alphaCutoff)
             discard;
     }
+
+#ifdef POINT_SHADOW
+    float lightDistance = length(v_FragPos.xyz - lightPos);
+    gl_FragDepth = lightDistance / far_plane;
+#endif
 }

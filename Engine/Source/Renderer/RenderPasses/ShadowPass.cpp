@@ -869,6 +869,37 @@ void ShadowPass::RenderPointShadowMap(const RenderContext& ctx, RenderFrame& fra
                     TerrainCache::Get().DrawInstancedPatches(instances);
                     TerrainCache::UnbindTerrainTextures(false);
                 }
+
+                for (const auto& command : frame.terrainCommands)
+                {
+                    if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                        continue;
+                    if (command.worldAABB.IsValid())
+                    {
+                        glm::vec3 closest = glm::clamp(lightPos, command.worldAABB.min, command.worldAABB.max);
+                        glm::vec3 d = lightPos - closest;
+                        if (glm::dot(d, d) > lightRadiusSq) continue;
+                        if (!faceFrustum.Intersects(command.worldAABB)) continue;
+                    }
+
+                    TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                    if (!gpu)
+                        continue;
+
+                    TerrainCache::Get().RenderTreesPointShadow(
+                        *gpu,
+                        *command.asset,
+                        *command.transform,
+                        *command.terrain,
+                        lightPos,
+                        faceFrustum,
+                        shadowTransforms[face],
+                        baseLayer,
+                        static_cast<int>(face),
+                        far_plane,
+                        light.reverseCullFace
+                    );
+                }
             }
         }
 

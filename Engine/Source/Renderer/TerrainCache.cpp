@@ -2663,28 +2663,8 @@ void TerrainCache::RenderTreesPBR(
     glCullFace(GL_BACK);
 }
 
-void TerrainCache::RenderTreesDirectionalOrSpotShadow(
-    const TerrainGPUData& gpu,
-    const TerrainAsset& asset,
-    const TransformComponent& transform,
-    const TerrainComponent& terrain,
-    const glm::vec3& lodOrigin,
-    const Frustum& lightFrustum,
-    const glm::mat4& lightSpaceMatrix,
-    bool reverseCull)
+void TerrainCache::DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, bool reverseCull)
 {
-    if (!terrain.drawTrees || !terrain.castShadows || gpu.treeChunks.empty())
-        return;
-
-    CollectVisibleTreeBatches(gpu, asset, transform, lodOrigin, lightFrustum, true, m_ScratchTreeInstances, m_ScratchTreeBatches);
-    if (m_ScratchTreeBatches.empty())
-        return;
-
-    const uint32_t instanceBase = UploadTreeInstancesToSSBO(m_ScratchTreeInstances);
-
-    Shader& shader = ShaderManager::Get("TreeInstancedShadow");
-    shader.use();
-    shader.setMat4("lightSpaceMatrix", lightSpaceMatrix);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_TreeInstanceSSBO);
 
     const MaterialInstance* lastMat = nullptr;
@@ -2715,6 +2695,63 @@ void TerrainCache::RenderTreesDirectionalOrSpotShadow(
     glBindSampler(0, 0);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
+}
+
+void TerrainCache::RenderTreesDirectionalOrSpotShadow(
+    const TerrainGPUData& gpu,
+    const TerrainAsset& asset,
+    const TransformComponent& transform,
+    const TerrainComponent& terrain,
+    const glm::vec3& lodOrigin,
+    const Frustum& lightFrustum,
+    const glm::mat4& lightSpaceMatrix,
+    bool reverseCull)
+{
+    if (!terrain.drawTrees || !terrain.castShadows || gpu.treeChunks.empty())
+        return;
+
+    CollectVisibleTreeBatches(gpu, asset, transform, lodOrigin, lightFrustum, true, m_ScratchTreeInstances, m_ScratchTreeBatches);
+    if (m_ScratchTreeBatches.empty())
+        return;
+
+    const uint32_t instanceBase = UploadTreeInstancesToSSBO(m_ScratchTreeInstances);
+
+    Shader& shader = ShaderManager::Get("TreeInstancedShadow");
+    shader.use();
+    shader.setMat4("lightSpaceMatrix", lightSpaceMatrix);
+    DrawTreeShadowBatches(shader, instanceBase, reverseCull);
+}
+
+void TerrainCache::RenderTreesPointShadow(
+    const TerrainGPUData& gpu,
+    const TerrainAsset& asset,
+    const TransformComponent& transform,
+    const TerrainComponent& terrain,
+    const glm::vec3& lightPos,
+    const Frustum& faceFrustum,
+    const glm::mat4& shadowMatrix,
+    int baseLayer,
+    int currentFace,
+    float farPlane,
+    bool reverseCull)
+{
+    if (!terrain.drawTrees || !terrain.castShadows || gpu.treeChunks.empty())
+        return;
+
+    CollectVisibleTreeBatches(gpu, asset, transform, lightPos, faceFrustum, true, m_ScratchTreeInstances, m_ScratchTreeBatches);
+    if (m_ScratchTreeBatches.empty())
+        return;
+
+    const uint32_t instanceBase = UploadTreeInstancesToSSBO(m_ScratchTreeInstances);
+
+    Shader& shader = ShaderManager::Get("TreeInstancedPointShadow");
+    shader.use();
+    shader.setMat4("shadowMatrix", shadowMatrix);
+    shader.setInt("baseLayer", baseLayer);
+    shader.setInt("currentFace", currentFace);
+    shader.setVec3("lightPos", lightPos);
+    shader.setFloat("far_plane", farPlane);
+    DrawTreeShadowBatches(shader, instanceBase, reverseCull);
 }
 
 }
