@@ -14,6 +14,7 @@
 #include "Renderer/RenderPasses/MaterialOutlinePass.h"
 #include "Renderer/RenderPasses/BrightPass.h"
 #include "Renderer/RenderPasses/BloomPass.h"
+#include "Renderer/RenderPasses/LensFlarePass.h"
 #include "Renderer/RenderPasses/MotionBlurPass.h"
 #include "Renderer/RenderPasses/GeometryPass.h"
 #include "Renderer/RenderPasses/SSAOPass.h"
@@ -50,6 +51,7 @@ RenderPipeline::RenderPipeline()
 	PushRenderPass(std::make_unique<VolumetricFogPass>());
 	PushRenderPass(std::make_unique<BrightPass>());
 	PushRenderPass(std::make_unique<BloomPass>());
+	PushRenderPass(std::make_unique<LensFlarePass>());
 	PushRenderPass(std::make_unique<MotionBlurPass>());
 	PushRenderPass(std::make_unique<CompositePass>());
 	PushRenderPass(std::make_unique<DebugPass>());
@@ -284,6 +286,17 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 		m_Stats.decalCount++;
 		m_Stats.triangles += 12;
 		m_Stats.vertices += 36;
+	}
+	for (const auto& cmd : m_RenderFrame.terrainCommands)
+	{
+		if (cmd.lastDrawnPatchCount == 0)
+			continue;
+
+		constexpr uint32_t patchIndices = 32 * 32 * 6;
+		m_Stats.drawCalls++;
+		m_Stats.meshCount++;
+		m_Stats.triangles += (patchIndices / 3) * cmd.lastDrawnPatchCount;
+		m_Stats.vertices += patchIndices * cmd.lastDrawnPatchCount;
 	}
 
 	Profiler::Get().SetRenderStats(m_Stats);

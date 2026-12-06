@@ -24,6 +24,7 @@ public:
 	const AssetUUID& GetUUID() const { return m_UUID; }
 	const std::vector<AssetUUID>& GetDependencies() const { return m_Dependencies; }
 	void AddDependency(const AssetUUID& uuid) { m_Dependencies.push_back(uuid); }
+	void ClearDependencies() { m_Dependencies.clear(); }
 
 
 protected:

@@ -11,6 +11,7 @@ json CharacterBodyComponent::Serialize() const
     j["predictiveContactDistance"] = predictiveContactDistance;
     j["shapeOffset"] = { shapeOffset.x, shapeOffset.y, shapeOffset.z };
     j["maxSlopeAngle"] = maxSlopeAngle;
+    j["stopOnSlopes"] = stopOnSlopes;
 
     j["collisionLayer"] = collisionFilter.layer;
     j["collisionMask"] = collisionFilter.mask;
@@ -26,6 +27,7 @@ void CharacterBodyComponent::Deserialize(const json& j)
     shapeOffset = glm::vec3(offsetData[0], offsetData[1], offsetData[2]);
     predictiveContactDistance = j["predictiveContactDistance"];
     maxSlopeAngle = j["maxSlopeAngle"];
+    stopOnSlopes = j.value("stopOnSlopes", true);
 
     collisionFilter.layer = j.value("collisionLayer", 1u);
     collisionFilter.mask = j.value("collisionMask", 0xFFFFFFFFu);

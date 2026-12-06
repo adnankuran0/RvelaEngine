@@ -89,6 +89,8 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     auto* mbRes = frame.registry.Get("MotionBlurTexture");
     auto i_ScreenTexture = (mbRes && mbRes->id != 0) ? mbRes->id : frame.registry.Get("ScreenTexture")->id;
     auto i_BloomBlurTexture = frame.registry.Get("BloomTexture")->id;
+    auto* lfRes = frame.registry.Get("LensFlareTexture");
+    auto i_LensFlareTexture = (lfRes && lfRes->id != 0) ? lfRes->id : 0;
     auto i_SsrTexture = frame.registry.Get("SSRTexture")->id;
 
     auto i_DepthTexture = frame.registry.Get("DepthTexture")->id;
@@ -148,8 +150,10 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     compositeShader.setInt("ssrTexture", 2);
     compositeShader.setInt("depthTexture", 3);
     compositeShader.setInt("lutTexture", 4);
+    compositeShader.setInt("lensFlareTexture", 5);
+    compositeShader.setBool("u_LensFlareEnabled", env.LensFlare && i_LensFlareTexture != 0);
 
-    for (int s = 0; s < 5; ++s)
+    for (int s = 0; s < 6; ++s)
         glBindSampler(s, 0);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_AutoExposureSSBO);
@@ -184,10 +188,11 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (lutTexID == 0)
         lutTexID = TextureCache::Get().GetWhiteTexture().GetID();
     glBindTextureUnit(4, lutTexID);
+    glBindTextureUnit(5, i_LensFlareTexture);
 
     Renderer::DrawFullScreenQuad();
 
-    for (int s = 0; s < 5; ++s)
+    for (int s = 0; s < 6; ++s)
         glBindTextureUnit(s, 0);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);

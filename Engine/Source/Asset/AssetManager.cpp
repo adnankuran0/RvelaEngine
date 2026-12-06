@@ -13,14 +13,17 @@
 #include "Asset/Loaders/SkeletalMeshLoader.h"
 #include "Asset/Loaders/SkeletonLoader.h"
 #include "Asset/Loaders/ShaderLoader.h"
+#include "Asset/Loaders/TerrainLoader.h"
 #include "Asset/Types/TextureAsset.h"
 #include "Asset/Types/MeshAsset.h"
 #include "Asset/Types/SkeletalMeshAsset.h"
 #include "Asset/Types/MaterialAsset.h"
 #include "Asset/Types/ShaderAsset.h"
 #include "Asset/Types/AudioClipAsset.h"
+#include "Asset/Types/TerrainAsset.h"
 #include "Renderer/TextureCache.h"
 #include "Renderer/MeshCache.h"
+#include "Renderer/TerrainCache.h"
 #include "Utils/ProjectManager.h"
 
 using namespace rv;
@@ -39,6 +42,7 @@ void AssetManager::Init(AssetRegistry& registry)
     RegisterLoader(std::make_unique<AnimationLibraryLoader>());
     RegisterLoader(std::make_unique<SkeletalMeshLoader>());
     RegisterLoader(std::make_unique<SkeletonLoader>());
+    RegisterLoader(std::make_unique<TerrainLoader>());
     if (VFS::Get().IsMounted())
     {
         m_Registry->ScanFromVFS();
@@ -173,6 +177,7 @@ void AssetManager::Unload(const AssetUUID& uuid)
     }
     TextureCache::Get().Remove(uuid);
     MeshCache::Get().Remove(uuid);
+    TerrainCache::Get().Remove(uuid);
 }
 
 void AssetManager::Reload(const AssetUUID& uuid)
@@ -284,6 +289,14 @@ void AssetManager::Reload(const AssetUUID& uuid)
             audioAsset->CopyFrom(*newAudio);
         }
     }
+    else if (auto terrainAsset = DynamicCast<TerrainAsset>(existingAsset))
+    {
+        if (auto newTerrain = DynamicCast<TerrainAsset>(reloaded))
+        {
+            terrainAsset->CopyFrom(*newTerrain);
+            TerrainCache::Get().Remove(uuid);
+        }
+    }
 }
 
 void AssetManager::UnloadAll()
@@ -315,6 +328,7 @@ void AssetManager::UnloadUnusedAssets()
     {
         TextureCache::Get().Remove(uuid);
         MeshCache::Get().Remove(uuid);
+        TerrainCache::Get().Remove(uuid);
     }
 }
 

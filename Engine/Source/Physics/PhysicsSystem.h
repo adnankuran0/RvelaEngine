@@ -23,6 +23,7 @@ class Scene;
 struct RigidbodyComponent;
 struct CharacterBodyComponent;
 struct PhysicsConstraintComponent;
+struct TerrainColliderComponent;
 
 struct PhysicsStats
 {
@@ -61,7 +62,11 @@ private:
 	void RebuildDirtyShapes();
 	void BuildRigidbodies();
 	void BuildCharacterBodies();
+	void BuildTerrainBodies();
 	void BuildConstraints();
+
+	void DestroyTerrainColliderBodies(TerrainColliderComponent& tc);
+	void RebuildTerrainTreeBodies(entt::entity e, TerrainColliderComponent& tc, const TransformComponent& transform, const class TerrainAsset& asset);
 
 	void SyncBodiesFromTransforms();
 	void SyncTransforms();
@@ -85,6 +90,8 @@ private:
 	void OnRigidbodyDestroyed(entt::registry& reg, entt::entity e);
 	void OnCharacterBodyDestroyed(entt::registry& reg, entt::entity e);
 	void OnConstraintDestroyed(entt::registry& reg, entt::entity e);
+	void OnTerrainColliderDestroyed(entt::registry& reg, entt::entity e);
+	void OnTerrainComponentDestroyed(entt::registry& reg, entt::entity e);
 	void OnShapeChanged(entt::registry& reg, entt::entity e);
 
 	void DebugDraw();

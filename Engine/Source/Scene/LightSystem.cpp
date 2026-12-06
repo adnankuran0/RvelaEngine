@@ -64,6 +64,9 @@ std::vector<PointLight> LightSystem::CollectPointLights() noexcept {
 		data.blurRadius = light.blurRadius;
 		data.staticShadow = light.staticShadow;
 		data.shadowDirty = light.shadowDirty;
+		data.lensFlare = light.lensFlare;
+		data.lensFlareIntensity = light.lensFlareIntensity;
+		data.lensFlareScale = light.lensFlareScale;
 		data.lightID = static_cast<uint32_t>(e);
 		light.shadowDirty = false;
 		lights.push_back(data);
@@ -101,6 +104,9 @@ std::vector<SpotLight> LightSystem::CollectSpotLights() noexcept {
 		data.blurRadius = light.blurRadius;
 		data.staticShadow = light.staticShadow;
 		data.shadowDirty = light.shadowDirty;
+		data.lensFlare = light.lensFlare;
+		data.lensFlareIntensity = light.lensFlareIntensity;
+		data.lensFlareScale = light.lensFlareScale;
 		data.lightID = static_cast<uint32_t>(e);
 		light.shadowDirty = false;
 
@@ -138,6 +144,9 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 		data.blurRadius = light.blurRadius;
 		data.staticShadow = light.staticShadow;
 		data.shadowDirty = light.shadowDirty;
+		data.lensFlare = light.lensFlare;
+		data.lensFlareIntensity = light.lensFlareIntensity;
+		data.lensFlareScale = light.lensFlareScale;
 		data.lightID = static_cast<uint32_t>(e);
 		light.shadowDirty = false;
 
@@ -297,7 +306,7 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 
 			glm::vec3 snappedCenter = glm::vec3(glm::inverse(tempLightView) * glm::vec4(centerLightSpace, 1.0f));
 
-			float eyeDistance = radius * 2.0f + 50.0f;
+			float eyeDistance = std::max(radius * 2.5f + 250.0f, 350.0f);
 			glm::mat4 lightView = glm::lookAt(snappedCenter - lightDir * eyeDistance, snappedCenter, up);
 
 			float minX = -radius;
@@ -306,7 +315,7 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			float maxY =  radius;
 
 			float zNear = 0.1f;
-			float zFar = eyeDistance + radius + 100.0f;
+			float zFar = eyeDistance + radius + 200.0f;
 
 			glm::mat4 lightProj = glm::ortho(minX, maxX, minY, maxY, zNear, zFar);
 

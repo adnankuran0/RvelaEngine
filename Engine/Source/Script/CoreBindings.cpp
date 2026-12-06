@@ -11,6 +11,8 @@
 #include "Scene/Components/NavMeshSurfaceComponent.h"
 #include "Scene/Components/NavMeshAgentComponent.h"
 #include "Scene/Components/NavMeshObstacleComponent.h"
+#include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TerrainColliderComponent.h"
 #include "ComponentHandle.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetUUID.h"
@@ -183,6 +185,8 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             else if (type == "UITextInput") return e.HasComponent<UITextInputComponent>();
             else if (type == "UIScrollRect") return e.HasComponent<UIScrollRectComponent>();
             else if (type == "UITabContainer") return e.HasComponent<UITabContainerComponent>();
+            else if (type == "Terrain") return e.HasComponent<TerrainComponent>();
+            else if (type == "TerrainCollider") return e.HasComponent<TerrainColliderComponent>();
             return false;
         },
         "GetComponent", [&](Entity& e, const std::string& type) -> sol::object {
@@ -285,6 +289,9 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             else if (type == "UITabContainer") {
                 return sol::make_object(lua, ComponentHandle<UITabContainerComponent>{ e });
             }
+            else if (type == "Terrain") {
+                return sol::make_object(lua, ComponentHandle<TerrainComponent>{ e });
+            }
             return sol::make_object(lua, sol::nil);
         },
         "AddComponent", [&](Entity& e, const std::string& typeName) -> sol::object {
@@ -383,6 +390,10 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             else if (typeName == "UITabContainer") {
                 if (!e.HasComponent<UITabContainerComponent>()) e.AddComponent<UITabContainerComponent>();
                 return sol::make_object(lua, ComponentHandle<UITabContainerComponent>{ e });
+            }
+            else if (typeName == "Terrain") {
+                if (!e.HasComponent<TerrainComponent>()) e.AddComponent<TerrainComponent>();
+                return sol::make_object(lua, ComponentHandle<TerrainComponent>{ e });
             }
             return sol::nil;
         }

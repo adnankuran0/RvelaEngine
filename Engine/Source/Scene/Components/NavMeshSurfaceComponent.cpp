@@ -8,6 +8,7 @@
 #include "Scene/Components/TagComponent.h"
 #include "Scene/Components/RigidbodyComponent.h"
 #include "Scene/Components/ColliderComponents.h"
+#include "Scene/Components/TerrainComponent.h"
 #include "Asset/Types/MeshAsset.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
@@ -248,6 +249,140 @@ bool NavMeshSurfaceComponent::Bake(Scene& scene)
             worldIndices.push_back(baseVertexIndex + boxIndices[i + 1]);
             worldIndices.push_back(baseVertexIndex + boxIndices[i + 2]);
             triangleAreas.push_back(triArea);
+        }
+    }
+
+    auto terrainView = scene.GetRegistry().view<TransformComponent, TerrainComponent>();
+    for (auto entity : terrainView)
+    {
+        if (!scene.IsEntityActive(entity))
+            continue;
+
+        bool isObstacle = false;
+        if (scene.HasComponent<NavMeshObstacleComponent>(entity))
+        {
+            const auto& obs = scene.GetComponent<NavMeshObstacleComponent>(entity);
+            if (!obs.affectNavMesh)
+                continue;
+            if (!obs.isWalkable)
+                isObstacle = true;
+        }
+
+        const auto& transform = scene.GetComponent<TransformComponent>(entity);
+        const auto& terrain = scene.GetComponent<TerrainComponent>(entity);
+        Ref<TerrainAsset> asset = terrain.GetTerrainAsset();
+        if (!asset || !asset->IsValid())
+            continue;
+
+        const glm::mat4 worldMatrix = transform.GetWorldMatrix();
+        const uint32_t quads = asset->GetQuadCountPerSide();
+        if (quads == 0)
+            continue;
+
+        const uint32_t stride = std::max(1u, quads / 256u);
+        const uint32_t gridQuads = std::max(1u, quads / stride);
+        const uint32_t gridVerts = gridQuads + 1u;
+
+        int baseVertexIndex = static_cast<int>(worldVertices.size() / 3);
+        const float wWidth = asset->GetWorldWidth();
+        const float wLength = asset->GetWorldLength();
+        const float maxH = asset->GetMaxHeight();
+
+        for (uint32_t gz = 0; gz < gridVerts; ++gz)
+        {
+            float v = static_cast<float>(gz) / static_cast<float>(gridQuads);
+            for (uint32_t gx = 0; gx < gridVerts; ++gx)
+            {
+                float u = static_cast<float>(gx) / static_cast<float>(gridQuads);
+                float h = asset->SampleNormalizedHeight(u, v) * maxH;
+                glm::vec3 localPos((u - 0.5f) * wWidth, h, (v - 0.5f) * wLength);
+                glm::vec4 worldPos = worldMatrix * glm::vec4(localPos, 1.0f);
+                worldVertices.push_back(worldPos.x);
+                worldVertices.push_back(worldPos.y);
+                worldVertices.push_back(worldPos.z);
+            }
+        }
+
+        const unsigned char terrainArea = isObstacle ? RC_NULL_AREA : RC_WALKABLE_AREA;
+        for (uint32_t gz = 0; gz < gridQuads; ++gz)
+        {
+            float vCenter = (static_cast<float>(gz) + 0.5f) / static_cast<float>(gridQuads);
+            for (uint32_t gx = 0; gx < gridQuads; ++gx)
+            {
+                float uCenter = (static_cast<float>(gx) + 0.5f) / static_cast<float>(gridQuads);
+                if (asset->IsHoleAtUV(uCenter, vCenter))
+                    continue;
+
+                int v00 = baseVertexIndex + static_cast<int>(gz * gridVerts + gx);
+                int v10 = v00 + 1;
+                int v01 = baseVertexIndex + static_cast<int>((gz + 1) * gridVerts + gx);
+                int v11 = v01 + 1;
+
+                worldIndices.push_back(v00);
+                worldIndices.push_back(v01);
+                worldIndices.push_back(v10);
+                triangleAreas.push_back(terrainArea);
+
+                worldIndices.push_back(v10);
+                worldIndices.push_back(v01);
+                worldIndices.push_back(v11);
+                triangleAreas.push_back(terrainArea);
+            }
+        }
+
+        const auto& treeProtos = asset->GetTreePrototypes();
+        const auto& treeInstances = asset->GetTreeInstances();
+        if (!treeProtos.empty() && !treeInstances.empty())
+        {
+            static const glm::vec3 unitCorners[8] = {
+                { -1.0f, -1.0f, -1.0f }, {  1.0f, -1.0f, -1.0f },
+                {  1.0f,  1.0f, -1.0f }, { -1.0f,  1.0f, -1.0f },
+                { -1.0f, -1.0f,  1.0f }, {  1.0f, -1.0f,  1.0f },
+                {  1.0f,  1.0f,  1.0f }, { -1.0f,  1.0f,  1.0f }
+            };
+            static const int boxIndices[36] = {
+                0, 2, 1,  0, 3, 2,  4, 5, 6,  4, 6, 7,
+                0, 1, 5,  0, 5, 4,  2, 3, 7,  2, 7, 6,
+                0, 4, 7,  0, 7, 3,  1, 2, 6,  1, 6, 5
+            };
+
+            for (const auto& inst : treeInstances)
+            {
+                if (inst.prototypeIndex >= treeProtos.size())
+                    continue;
+                const auto& proto = treeProtos[inst.prototypeIndex];
+                if (!proto.affectNavMesh)
+                    continue;
+                if (asset->IsHoleAtUV(inst.normalizedXZ.x, inst.normalizedXZ.y))
+                    continue;
+
+                glm::vec2 localXZ = asset->UVToLocalXZ(inst.normalizedXZ.x, inst.normalizedXZ.y);
+                float localY = asset->SampleNormalizedHeight(inst.normalizedXZ.x, inst.normalizedXZ.y) * maxH + inst.verticalOffset;
+                glm::vec3 treeBaseLocal(localXZ.x, localY, localXZ.y);
+
+                float r = std::max(0.1f, proto.colliderRadius * inst.scale);
+                float hh = std::max(0.2f, proto.colliderHalfHeight * inst.scale);
+                glm::vec3 centerLocal = treeBaseLocal + proto.colliderOffset * inst.scale;
+                glm::vec3 halfExtents(r, hh + r, r);
+
+                int treeBaseVtx = static_cast<int>(worldVertices.size() / 3);
+                for (int c = 0; c < 8; ++c)
+                {
+                    glm::vec3 lp = centerLocal + unitCorners[c] * halfExtents;
+                    glm::vec4 wp = worldMatrix * glm::vec4(lp, 1.0f);
+                    worldVertices.push_back(wp.x);
+                    worldVertices.push_back(wp.y);
+                    worldVertices.push_back(wp.z);
+                }
+
+                for (int idx = 0; idx < 36; idx += 3)
+                {
+                    worldIndices.push_back(treeBaseVtx + boxIndices[idx]);
+                    worldIndices.push_back(treeBaseVtx + boxIndices[idx + 1]);
+                    worldIndices.push_back(treeBaseVtx + boxIndices[idx + 2]);
+                    triangleAreas.push_back(RC_NULL_AREA);
+                }
+            }
         }
     }
 

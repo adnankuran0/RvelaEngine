@@ -41,7 +41,7 @@ void AssetRegistry::Scan(const std::filesystem::path& assetDir)
     auto cacheRoot = m_AssetDir / ".cache";
 
     static const std::unordered_set<std::string> s_TrackOnlyExtensions = {
-        ".rscene", ".lua", ".mp3", ".wav", ".rshader", ".rmat", ".ranimlib", ".rprefab"
+        ".rscene", ".lua", ".mp3", ".wav", ".rshader", ".rmat", ".ranimlib", ".rprefab", ".rterrain"
     };
 
     for (auto& entry : std::filesystem::recursive_directory_iterator(m_AssetDir, std::filesystem::directory_options::skip_permission_denied, ec))

@@ -18,6 +18,7 @@ public:
 	glm::vec3 shapeOffset{ 0.0,0.0,0.0 };
 	float predictiveContactDistance = 0.1f;
 	float maxSlopeAngle = 50.0f; // degrees
+	bool stopOnSlopes = true;
 
 	Physics::CollisionFilter collisionFilter;
 

@@ -20,6 +20,10 @@ public:
     bool staticShadow = false;
     bool shadowDirty = true;
 
+    bool lensFlare = false;
+    float lensFlareIntensity = 1.0f;
+    float lensFlareScale = 1.0f;
+
     PointLightComponent() = default;
     PointLightComponent(const glm::vec3& color, float intensity, float radius)
         : color(color), intensity(intensity), radius(radius) {}

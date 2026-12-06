@@ -5,6 +5,7 @@
 #include "glm/gtx/norm.hpp"
 #include "Asset/Types/ShaderAsset.h"
 #include "Scene/Components/VisibilityRangeComponent.h"
+#include "Renderer/TerrainCache.h"
 #include <algorithm>
 
 using namespace rv;
@@ -520,6 +521,36 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		cmd.worldAABB = decal.worldAABB;
 
 		m_RenderPipeline->m_RenderFrame.decalCommands.push_back(cmd);
+	}
+
+	auto terrainView = scene->GetRegistry().view<TransformComponent, TerrainComponent>();
+	for (auto entity : terrainView)
+	{
+		if (!scene->IsEntityActive(entity))
+			continue;
+
+		const auto& transform = scene->GetComponent<TransformComponent>(entity);
+		const auto& terrain = scene->GetComponent<TerrainComponent>(entity);
+		Ref<TerrainAsset> asset = terrain.GetTerrainAsset();
+		if (!asset || !asset->IsValid())
+			continue;
+
+		TerrainGPUData* terrainGPU = TerrainCache::Get().PrepareTerrain(asset);
+		if (!terrainGPU)
+			continue;
+
+		if (camera)
+			TerrainCache::Get().DispatchGrassForCamera(*terrainGPU, *asset, transform, terrain, *camera);
+
+		TerrainRenderCommand cmd;
+		cmd.entityID = entity;
+		cmd.transform = &transform;
+		cmd.terrain = &terrain;
+		cmd.asset = asset;
+		cmd.worldAABB = terrain.CalculateWorldAABB(transform);
+		cmd.distanceToCamera = glm::length2(camPos - transform.GetWorldPosition());
+
+		m_RenderPipeline->m_RenderFrame.terrainCommands.push_back(std::move(cmd));
 	}
 }
 

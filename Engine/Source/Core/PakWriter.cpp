@@ -37,7 +37,7 @@ static std::string SafePathToString(const std::filesystem::path& p)
 bool PakWriter::ShouldStoreUncompressed(const std::string& extension)
 {
     static const std::unordered_set<std::string> s_StoreExtensions = {
-        ".rtex", ".rmesh", ".rskmesh", ".rskeleton", ".rskel", ".ranim", ".ranimlib",
+        ".rtex", ".rmesh", ".rskmesh", ".rskeleton", ".rskel", ".ranim", ".ranimlib", ".rterrain",
         ".mp3", ".wav", ".ogg", ".flac",
         ".png", ".jpg", ".jpeg", ".dds", ".tga", ".hdr", ".bmp",
         ".fbx", ".obj", ".gltf", ".glb", ".blend",

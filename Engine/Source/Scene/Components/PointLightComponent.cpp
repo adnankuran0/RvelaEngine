@@ -15,6 +15,9 @@ json PointLightComponent::Serialize() const
     j["shadowBias"] = shadowBias;
     j["blurRadius"] = blurRadius;
     j["staticShadow"] = staticShadow;
+    j["lensFlare"] = lensFlare;
+    j["lensFlareIntensity"] = lensFlareIntensity;
+    j["lensFlareScale"] = lensFlareScale;
     return j;
 }
 
@@ -30,5 +33,8 @@ void PointLightComponent::Deserialize(const json& j)
     if (j.contains("shadowBias")) shadowBias = j.at("shadowBias").get<float>();
     if (j.contains("blurRadius")) blurRadius = j.at("blurRadius").get<float>();
     if (j.contains("staticShadow")) staticShadow = j.at("staticShadow").get<bool>();
+    if (j.contains("lensFlare")) lensFlare = j.at("lensFlare").get<bool>();
+    if (j.contains("lensFlareIntensity")) lensFlareIntensity = j.at("lensFlareIntensity").get<float>();
+    if (j.contains("lensFlareScale")) lensFlareScale = j.at("lensFlareScale").get<float>();
     shadowDirty = true;
 }

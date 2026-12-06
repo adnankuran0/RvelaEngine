@@ -274,11 +274,7 @@ void Engine::Render()
 
 	for (Layer* layer : m_LayerStack)
 		layer->OnRender();
-	
 
-
-	m_Renderer.EndFrame();
-	
 	{
 		RV_PROFILE_CPU("Swap Buffers");
 		m_Window.SwapBuffers();

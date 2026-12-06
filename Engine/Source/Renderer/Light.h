@@ -20,6 +20,9 @@ struct PointLight {
     float normalBias;
     bool staticShadow = false;
     bool shadowDirty = false;
+    bool lensFlare = false;
+    float lensFlareIntensity = 1.0f;
+    float lensFlareScale = 1.0f;
     uint32_t lightID = 0;
 };
 
@@ -40,6 +43,9 @@ struct SpotLight {
     glm::mat4 lightSpaceMatrix;
     bool staticShadow = false;
     bool shadowDirty = false;
+    bool lensFlare = false;
+    float lensFlareIntensity = 1.0f;
+    float lensFlareScale = 1.0f;
     uint32_t lightID = 0;
 };
 
@@ -58,6 +64,9 @@ struct DirectionalLight {
     float normalBias;
     bool staticShadow = false;
     bool shadowDirty = false;
+    bool lensFlare = true;
+    float lensFlareIntensity = 1.0f;
+    float lensFlareScale = 1.0f;
     uint32_t lightID = 0;
 };
 

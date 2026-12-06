@@ -199,6 +199,9 @@ void DebugBufferPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     case DebugBufferMode::MotionBlur:
         if (auto* r = frame.registry.Get("MotionBlurTexture")) tex2D = r->id;
         break;
+    case DebugBufferMode::LensFlare:
+        if (auto* r = frame.registry.Get("LensFlareTexture")) tex2D = r->id;
+        break;
     default:
         break;
     }
