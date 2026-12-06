@@ -96,6 +96,16 @@ void LightInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					pointLight.shadowDirty = true;
 			}
 
+			UI::PropertyLabel("Lens Flare");
+			ImGui::Checkbox("##PointLensFlare", &pointLight.lensFlare);
+			if (pointLight.lensFlare)
+			{
+				UI::PropertyLabel("Flare Intensity");
+				ImGui::SliderFloat("##PointFlareIntensity", &pointLight.lensFlareIntensity, 0.0f, 5.0f, "%.2f");
+				UI::PropertyLabel("Flare Scale");
+				ImGui::SliderFloat("##PointFlareScale", &pointLight.lensFlareScale, 0.1f, 3.0f, "%.2f");
+			}
+
 			UI::EndPropertyTable();
 		}
 	});
@@ -146,6 +156,16 @@ void LightInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 				UI::PropertyLabel("Contact Shadows");
 				ImGui::Checkbox("##DirContactShadows", &dirLight.contactShadows);
+			}
+
+			UI::PropertyLabel("Lens Flare");
+			ImGui::Checkbox("##DirLensFlare", &dirLight.lensFlare);
+			if (dirLight.lensFlare)
+			{
+				UI::PropertyLabel("Flare Intensity");
+				ImGui::SliderFloat("##DirFlareIntensity", &dirLight.lensFlareIntensity, 0.0f, 5.0f, "%.2f");
+				UI::PropertyLabel("Flare Scale");
+				ImGui::SliderFloat("##DirFlareScale", &dirLight.lensFlareScale, 0.1f, 3.0f, "%.2f");
 			}
 
 			UI::EndPropertyTable();
@@ -213,6 +233,16 @@ void LightInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				UI::PropertyLabel("Reverse Cull Face");
 				if (ImGui::Checkbox("##SpotReverseCullFace", &spotLight.reverseCullFace))
 					spotLight.shadowDirty = true;
+			}
+
+			UI::PropertyLabel("Lens Flare");
+			ImGui::Checkbox("##SpotLensFlare", &spotLight.lensFlare);
+			if (spotLight.lensFlare)
+			{
+				UI::PropertyLabel("Flare Intensity");
+				ImGui::SliderFloat("##SpotFlareIntensity", &spotLight.lensFlareIntensity, 0.0f, 5.0f, "%.2f");
+				UI::PropertyLabel("Flare Scale");
+				ImGui::SliderFloat("##SpotFlareScale", &spotLight.lensFlareScale, 0.1f, 3.0f, "%.2f");
 			}
 
 			UI::EndPropertyTable();

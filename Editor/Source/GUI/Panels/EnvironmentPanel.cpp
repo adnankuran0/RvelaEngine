@@ -222,6 +222,83 @@ void EnvironmentPanel::Draw(Engine* engine)
         ImGui::SliderFloat("Knee##Bloom", &env.Bloom_Knee, 0.0f, 1.0f);
     }
 
+    if (ImGui::CollapsingHeader("Lens Flare"))
+    {
+        ImGui::Checkbox("Enable Lens Flare", &env.LensFlare);
+        if (env.LensFlare)
+        {
+            ImGui::SliderFloat("Intensity##LensFlare", &env.LensFlare_Intensity, 0.0f, 5.0f, "%.2f");
+            ImGui::SliderFloat("Starburst Intensity##LensFlare", &env.LensFlare_StarburstIntensity, 0.0f, 3.0f, "%.2f");
+            ImGui::SliderFloat("Anamorphic Intensity##LensFlare", &env.LensFlare_AnamorphicIntensity, 0.0f, 3.0f, "%.2f");
+            ImGui::SliderFloat("Ghost Intensity##LensFlare", &env.LensFlare_GhostIntensity, 0.0f, 3.0f, "%.2f");
+            ImGui::SliderInt("Ghost Count##LensFlare", &env.LensFlare_GhostCount, 0, 10);
+            ImGui::SliderFloat("Ghost Spacing##LensFlare", &env.LensFlare_GhostSpacing, 0.1f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Halo Intensity##LensFlare", &env.LensFlare_HaloIntensity, 0.0f, 3.0f, "%.2f");
+            ImGui::SliderFloat("Halo Radius##LensFlare", &env.LensFlare_HaloRadius, 0.1f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Chromatic Dispersion##LensFlare", &env.LensFlare_ChromaticDispersion, 0.0f, 0.05f, "%.4f");
+            ImGui::SliderFloat("Fade Speed##LensFlare", &env.LensFlare_FadeSpeed, 1.0f, 30.0f, "%.1f");
+
+            ImGui::Separator();
+            ImGui::Checkbox("Enable Lens Dirt", &env.LensFlare_DirtEnabled);
+            if (env.LensFlare_DirtEnabled)
+            {
+                ImGui::SliderFloat("Dirt Intensity##LensFlare", &env.LensFlare_DirtIntensity, 0.0f, 5.0f, "%.2f");
+
+                std::string dirtDisplayName = "Dirt Texture";
+                if (env.LensFlare_DirtUUID.IsValid())
+                {
+                    std::string fileName = EditorUtils::GetAssetFileName(env.LensFlare_DirtUUID);
+                    if (!fileName.empty())
+                        dirtDisplayName = "Dirt: " + fileName;
+                    else
+                        dirtDisplayName = "Dirt: " + env.LensFlare_DirtUUID.ToString().substr(0, 8);
+                }
+
+                bool hasDirt = env.LensFlare_DirtUUID.IsValid();
+                float clearBtnWidth = 24.0f;
+                float slotWidth = hasDirt ? (ImGui::GetContentRegionAvail().x - clearBtnWidth - 6.0f) : -FLT_MIN;
+
+                ImGui::Button(dirtDisplayName.c_str(), ImVec2(slotWidth, 24.0f));
+                if (ImGui::BeginDragDropTarget())
+                {
+                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
+                    {
+                        std::string pathStr((const char*)payload->Data);
+                        AssetUUID uuid = AssetUUID::Invalid();
+
+                        if (pathStr.ends_with(".rtex"))
+                        {
+                            uuid = AssetUUID::FromString(std::filesystem::path(pathStr).stem().string());
+                        }
+                        else
+                        {
+                            uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
+                            if (!uuid.IsValid())
+                                uuid = AssetManager::Get().GetRegistry().GetUUID(pathStr);
+                        }
+
+                        if (uuid.IsValid())
+                        {
+                            env.LensFlare_DirtUUID = uuid;
+                            engine->GetActiveScene().SetDirty(true);
+                        }
+                    }
+                    ImGui::EndDragDropTarget();
+                }
+
+                if (hasDirt)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::Button("X##lensDirtClear", ImVec2(clearBtnWidth, 24.0f)))
+                    {
+                        env.ClearLensFlareDirt();
+                        engine->GetActiveScene().SetDirty(true);
+                    }
+                }
+            }
+        }
+    }
+
     if (ImGui::CollapsingHeader("Motion Blur"))
     {
         ImGui::Checkbox("Use Motion Blur", &env.MotionBlur);

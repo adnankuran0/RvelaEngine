@@ -18,6 +18,9 @@ json SpotLightComponent::Serialize() const
     j["blurRadius"] = blurRadius;
     j["reverseCullFace"] = reverseCullFace;
     j["staticShadow"] = staticShadow;
+    j["lensFlare"] = lensFlare;
+    j["lensFlareIntensity"] = lensFlareIntensity;
+    j["lensFlareScale"] = lensFlareScale;
     return j;
 }
 
@@ -55,5 +58,8 @@ void SpotLightComponent::Deserialize(const json& j)
     blurRadius = src.value("blurRadius", 1.0f);
     reverseCullFace = src.value("reverseCullFace", false);
     staticShadow = src.value("staticShadow", false);
+    lensFlare = src.value("lensFlare", false);
+    lensFlareIntensity = src.value("lensFlareIntensity", 1.0f);
+    lensFlareScale = src.value("lensFlareScale", 1.0f);
     shadowDirty = true;
 }

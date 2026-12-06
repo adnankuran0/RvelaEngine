@@ -209,8 +209,13 @@ void main()
 
         float num = clamp(1.0 - (dist2 / radius2) * (dist2 / radius2), 0.0, 1.0);
         float attenuation = (num * num) / (dist2 + 1.0);
+
+        float shadow = (light.shadowIndex >= 0 && receiveShadows) ?
+            calculatePointLightShadow(pointShadowMap, light.shadowIndex, v_WorldPos, light.position.xyz, light.radius, Nmap, light.shadowBias, light.blurRadius) : 0.0;
+        shadow *= 0.80;
+
         vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * attenuation;
-        Lo += (albedo / PI) * radiance * wrapDiffuse;
+        Lo += (1.0 - shadow) * (albedo / PI) * radiance * wrapDiffuse;
     }
 
     vec3 ambient;

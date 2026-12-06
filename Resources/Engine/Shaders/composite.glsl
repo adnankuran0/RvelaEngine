@@ -26,6 +26,7 @@ layout(binding = 1) uniform sampler2D bloomTexture;
 layout(binding = 2) uniform sampler2D ssrTexture;
 layout(binding = 3) uniform sampler2D depthTexture;
 layout(binding = 4) uniform sampler2D lutTexture;
+layout(binding = 5) uniform sampler2D lensFlareTexture;
 
 layout(std430, binding = 0) readonly buffer AutoExposureBuffer {
     float b_Exposure;
@@ -46,6 +47,7 @@ uniform float vignetteSmoothness;
 
 uniform bool u_LUTEnabled;
 uniform float u_LUTIntensity;
+uniform bool u_LensFlareEnabled;
 
 uniform bool u_FogEnabled;
 uniform vec3 u_FogColor;
@@ -90,6 +92,10 @@ void main()
     }
 
     vec3 combined = hdrColor + bloomColor * bloomIntensity;
+    if (u_LensFlareEnabled)
+    {
+        combined += texture(lensFlareTexture, TexCoords).rgb;
+    }
 
     float finalExposure = exposure;
     if (u_AutoExposure)

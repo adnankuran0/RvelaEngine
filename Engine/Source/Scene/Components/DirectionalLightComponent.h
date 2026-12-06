@@ -25,6 +25,10 @@ public:
     bool staticShadow = false;
     bool shadowDirty = true;
 
+    bool lensFlare = true;
+    float lensFlareIntensity = 1.0f;
+    float lensFlareScale = 1.0f;
+
     bool hasBakedShadow = false;
     glm::vec3 bakedLightDir{ 0.0f };
     glm::mat4 bakedCascadeMatrices[NUM_SHADOW_CASCADES]{};

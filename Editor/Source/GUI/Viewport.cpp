@@ -987,6 +987,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         case DebugBufferMode::ContactShadows: bufBtnLabel = "ContactShad"; bufBtnWidth = 84.0f; break;
         case DebugBufferMode::PointShadow: bufBtnLabel = "PointShad"; bufBtnWidth = 74.0f; break;
         case DebugBufferMode::MotionBlur: bufBtnLabel = "MotionBlur"; bufBtnWidth = 80.0f; break;
+        case DebugBufferMode::LensFlare: bufBtnLabel = "LensFlare"; bufBtnWidth = 74.0f; break;
         default: break;
         }
     }
@@ -1121,6 +1122,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         ModeItem("Bloom Buffer", DebugBufferMode::Bloom);
         ModeItem("Bright Pass", DebugBufferMode::BrightPass);
         ModeItem("Motion Blur Buffer", DebugBufferMode::MotionBlur);
+        ModeItem("Lens Flare Buffer", DebugBufferMode::LensFlare);
         ModeItem("Screen Color", DebugBufferMode::ScreenColor);
         ModeItem("Entity ID Buffer", DebugBufferMode::EntityID);
 
@@ -1560,6 +1562,7 @@ void Viewport::DrawDebugBufferBadge(Engine* engine, ImVec2& displayPos, ImVec2& 
     case DebugBufferMode::ContactShadows: modeName = "Contact Shadows"; break;
     case DebugBufferMode::PointShadow: modeName = "Point Shadow Map"; break;
     case DebugBufferMode::MotionBlur: modeName = "Motion Blur Buffer"; break;
+    case DebugBufferMode::LensFlare: modeName = "Lens Flare Buffer"; break;
     default: break;
     }
 
@@ -1575,6 +1578,11 @@ void Viewport::DrawDebugBufferBadge(Engine* engine, ImVec2& displayPos, ImVec2& 
     {
         isEffectDisabled = true;
         disableWarning = " [Motion Blur is OFF in Environment]";
+    }
+    else if (mode == DebugBufferMode::LensFlare && !env.LensFlare)
+    {
+        isEffectDisabled = true;
+        disableWarning = " [Lens Flare is OFF in Environment]";
     }
     else if (mode == DebugBufferMode::ContactShadows && !env.ContactShadows)
     {

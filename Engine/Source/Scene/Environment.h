@@ -46,6 +46,25 @@ public:
 	float Bloom_Treshold = 1.0f;
 	float Bloom_Knee = 0.5f;
 
+	bool LensFlare = true;
+	float LensFlare_Intensity = 1.0f;
+	float LensFlare_StarburstIntensity = 1.0f;
+	float LensFlare_GhostIntensity = 0.6f;
+	int LensFlare_GhostCount = 5;
+	float LensFlare_GhostSpacing = 0.35f;
+	float LensFlare_HaloIntensity = 0.5f;
+	float LensFlare_HaloRadius = 0.45f;
+	float LensFlare_AnamorphicIntensity = 0.35f;
+	float LensFlare_ChromaticDispersion = 0.015f;
+	float LensFlare_FadeSpeed = 10.0f;
+	bool LensFlare_DirtEnabled = false;
+	float LensFlare_DirtIntensity = 1.0f;
+	AssetUUID LensFlare_DirtUUID = AssetUUID::Invalid();
+
+	void SetLensFlareDirt(const AssetUUID& uuid) { LensFlare_DirtUUID = uuid; }
+	void ClearLensFlareDirt() { LensFlare_DirtUUID = AssetUUID::Invalid(); }
+	const AssetUUID& GetLensFlareDirtUUID() const { return LensFlare_DirtUUID; }
+
 	bool MotionBlur = true;
 	float MotionBlur_Intensity = 1.0f;
 	int MotionBlur_Samples = 16;
@@ -132,6 +151,21 @@ public:
 		Bloom_Intensity = other.Bloom_Intensity;
 		Bloom_Treshold = other.Bloom_Treshold;
 		Bloom_Knee = other.Bloom_Knee;
+
+		LensFlare = other.LensFlare;
+		LensFlare_Intensity = other.LensFlare_Intensity;
+		LensFlare_StarburstIntensity = other.LensFlare_StarburstIntensity;
+		LensFlare_GhostIntensity = other.LensFlare_GhostIntensity;
+		LensFlare_GhostCount = other.LensFlare_GhostCount;
+		LensFlare_GhostSpacing = other.LensFlare_GhostSpacing;
+		LensFlare_HaloIntensity = other.LensFlare_HaloIntensity;
+		LensFlare_HaloRadius = other.LensFlare_HaloRadius;
+		LensFlare_AnamorphicIntensity = other.LensFlare_AnamorphicIntensity;
+		LensFlare_ChromaticDispersion = other.LensFlare_ChromaticDispersion;
+		LensFlare_FadeSpeed = other.LensFlare_FadeSpeed;
+		LensFlare_DirtEnabled = other.LensFlare_DirtEnabled;
+		LensFlare_DirtIntensity = other.LensFlare_DirtIntensity;
+		LensFlare_DirtUUID = other.LensFlare_DirtUUID;
 
 		MotionBlur = other.MotionBlur;
 		MotionBlur_Intensity = other.MotionBlur_Intensity;

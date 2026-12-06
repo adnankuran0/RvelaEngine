@@ -50,6 +50,21 @@ json Environment::Serialize()
     j["Bloom_Treshold"] = Bloom_Treshold;
     j["Bloom_Knee"] = Bloom_Knee;
 
+    j["LensFlare"] = LensFlare;
+    j["LensFlare_Intensity"] = LensFlare_Intensity;
+    j["LensFlare_StarburstIntensity"] = LensFlare_StarburstIntensity;
+    j["LensFlare_GhostIntensity"] = LensFlare_GhostIntensity;
+    j["LensFlare_GhostCount"] = LensFlare_GhostCount;
+    j["LensFlare_GhostSpacing"] = LensFlare_GhostSpacing;
+    j["LensFlare_HaloIntensity"] = LensFlare_HaloIntensity;
+    j["LensFlare_HaloRadius"] = LensFlare_HaloRadius;
+    j["LensFlare_AnamorphicIntensity"] = LensFlare_AnamorphicIntensity;
+    j["LensFlare_ChromaticDispersion"] = LensFlare_ChromaticDispersion;
+    j["LensFlare_FadeSpeed"] = LensFlare_FadeSpeed;
+    j["LensFlare_DirtEnabled"] = LensFlare_DirtEnabled;
+    j["LensFlare_DirtIntensity"] = LensFlare_DirtIntensity;
+    j["LensFlare_DirtUUID"] = LensFlare_DirtUUID.IsValid() ? LensFlare_DirtUUID.ToString() : "";
+
     j["MotionBlur"] = MotionBlur;
     j["MotionBlur_Intensity"] = MotionBlur_Intensity;
     j["MotionBlur_Samples"] = MotionBlur_Samples;
@@ -182,6 +197,35 @@ void Environment::Deserialize(const json& j)
 
     if (j.contains("Bloom_Knee"))
         Bloom_Knee = j["Bloom_Knee"];
+
+    if (j.contains("LensFlare"))
+        LensFlare = j["LensFlare"];
+    if (j.contains("LensFlare_Intensity"))
+        LensFlare_Intensity = j["LensFlare_Intensity"];
+    if (j.contains("LensFlare_StarburstIntensity"))
+        LensFlare_StarburstIntensity = j["LensFlare_StarburstIntensity"];
+    if (j.contains("LensFlare_GhostIntensity"))
+        LensFlare_GhostIntensity = j["LensFlare_GhostIntensity"];
+    if (j.contains("LensFlare_GhostCount"))
+        LensFlare_GhostCount = j["LensFlare_GhostCount"];
+    if (j.contains("LensFlare_GhostSpacing"))
+        LensFlare_GhostSpacing = j["LensFlare_GhostSpacing"];
+    if (j.contains("LensFlare_HaloIntensity"))
+        LensFlare_HaloIntensity = j["LensFlare_HaloIntensity"];
+    if (j.contains("LensFlare_HaloRadius"))
+        LensFlare_HaloRadius = j["LensFlare_HaloRadius"];
+    if (j.contains("LensFlare_AnamorphicIntensity"))
+        LensFlare_AnamorphicIntensity = j["LensFlare_AnamorphicIntensity"];
+    if (j.contains("LensFlare_ChromaticDispersion"))
+        LensFlare_ChromaticDispersion = j["LensFlare_ChromaticDispersion"];
+    if (j.contains("LensFlare_FadeSpeed"))
+        LensFlare_FadeSpeed = j["LensFlare_FadeSpeed"];
+    if (j.contains("LensFlare_DirtEnabled"))
+        LensFlare_DirtEnabled = j["LensFlare_DirtEnabled"];
+    if (j.contains("LensFlare_DirtIntensity"))
+        LensFlare_DirtIntensity = j["LensFlare_DirtIntensity"];
+    if (j.contains("LensFlare_DirtUUID") && !j["LensFlare_DirtUUID"].get<std::string>().empty())
+        LensFlare_DirtUUID = AssetUUID::FromString(j["LensFlare_DirtUUID"].get<std::string>());
 
     if (j.contains("MotionBlur"))
         MotionBlur = j["MotionBlur"];

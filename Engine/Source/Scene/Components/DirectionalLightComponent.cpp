@@ -15,6 +15,9 @@ json DirectionalLightComponent::Serialize() const
     j["normalBias"] = normalBias;
     j["blurRadius"] = blurRadius;
     j["staticShadow"] = staticShadow;
+    j["lensFlare"] = lensFlare;
+    j["lensFlareIntensity"] = lensFlareIntensity;
+    j["lensFlareScale"] = lensFlareScale;
     return j;
 }
 
@@ -30,5 +33,8 @@ void DirectionalLightComponent::Deserialize(const json& j)
     if (j.contains("normalBias")) normalBias = j["normalBias"];
     if (j.contains("blurRadius")) blurRadius = j["blurRadius"];
     if (j.contains("staticShadow")) staticShadow = j["staticShadow"];
+    if (j.contains("lensFlare")) lensFlare = j["lensFlare"];
+    if (j.contains("lensFlareIntensity")) lensFlareIntensity = j["lensFlareIntensity"];
+    if (j.contains("lensFlareScale")) lensFlareScale = j["lensFlareScale"];
     shadowDirty = true;
 }

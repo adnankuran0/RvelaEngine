@@ -25,7 +25,8 @@ enum class DebugBufferMode : uint8_t
     ScreenColor,
     ContactShadows,
     PointShadow,
-    MotionBlur
+    MotionBlur,
+    LensFlare
 };
 
 enum class ShadingMode : uint8_t

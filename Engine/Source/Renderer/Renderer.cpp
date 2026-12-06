@@ -57,6 +57,8 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("VolumetricFog", ENGINE_PATH("Shaders\\volumetricFog.glsl")));
     ShaderManager::Add(Shader("VolumetricFogBlend", ENGINE_PATH("Shaders\\volumetricFogBlend.glsl")));
     ShaderManager::Add(Shader("MotionBlur", ENGINE_PATH("Shaders\\motionBlur.glsl")));
+    ShaderManager::Add(Shader("LensFlareOcclusion", ENGINE_PATH("Shaders\\lensFlareOcclusion.glsl")));
+    ShaderManager::Add(Shader("LensFlare", ENGINE_PATH("Shaders\\lensFlare.glsl")));
     ShaderManager::Add(Shader("AutoExposure", ENGINE_PATH("Shaders\\autoExposure.glsl")));
     ShaderManager::Add(Shader("Composite", ENGINE_PATH("Shaders\\composite.glsl")));
     ShaderManager::Add(Shader("FXAA", ENGINE_PATH("Shaders\\fxaa.glsl")));
@@ -88,6 +90,7 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("TreeInstancedGeometry", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl")));
     ShaderManager::Add(Shader("TreeInstancedPBR", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl")));
     ShaderManager::Add(Shader("TreeInstancedShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedPointShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl"), { "POINT_SHADOW" }));
     ReflectionProbeManager::Get().Init();
 
     m_ScreenQuad.Init();

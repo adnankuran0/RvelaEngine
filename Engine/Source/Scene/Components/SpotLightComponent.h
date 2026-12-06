@@ -29,6 +29,10 @@ public:
     bool staticShadow = false;
     bool shadowDirty = true;
 
+    bool lensFlare = false;
+    float lensFlareIntensity = 1.0f;
+    float lensFlareScale = 1.0f;
+
     json Serialize() const;
     void Deserialize(const json& j);
 

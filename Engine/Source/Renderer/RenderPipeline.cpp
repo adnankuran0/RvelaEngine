@@ -14,6 +14,7 @@
 #include "Renderer/RenderPasses/MaterialOutlinePass.h"
 #include "Renderer/RenderPasses/BrightPass.h"
 #include "Renderer/RenderPasses/BloomPass.h"
+#include "Renderer/RenderPasses/LensFlarePass.h"
 #include "Renderer/RenderPasses/MotionBlurPass.h"
 #include "Renderer/RenderPasses/GeometryPass.h"
 #include "Renderer/RenderPasses/SSAOPass.h"
@@ -50,6 +51,7 @@ RenderPipeline::RenderPipeline()
 	PushRenderPass(std::make_unique<VolumetricFogPass>());
 	PushRenderPass(std::make_unique<BrightPass>());
 	PushRenderPass(std::make_unique<BloomPass>());
+	PushRenderPass(std::make_unique<LensFlarePass>());
 	PushRenderPass(std::make_unique<MotionBlurPass>());
 	PushRenderPass(std::make_unique<CompositePass>());
 	PushRenderPass(std::make_unique<DebugPass>());

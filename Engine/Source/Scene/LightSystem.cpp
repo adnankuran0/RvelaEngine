@@ -64,6 +64,9 @@ std::vector<PointLight> LightSystem::CollectPointLights() noexcept {
 		data.blurRadius = light.blurRadius;
 		data.staticShadow = light.staticShadow;
 		data.shadowDirty = light.shadowDirty;
+		data.lensFlare = light.lensFlare;
+		data.lensFlareIntensity = light.lensFlareIntensity;
+		data.lensFlareScale = light.lensFlareScale;
 		data.lightID = static_cast<uint32_t>(e);
 		light.shadowDirty = false;
 		lights.push_back(data);
@@ -101,6 +104,9 @@ std::vector<SpotLight> LightSystem::CollectSpotLights() noexcept {
 		data.blurRadius = light.blurRadius;
 		data.staticShadow = light.staticShadow;
 		data.shadowDirty = light.shadowDirty;
+		data.lensFlare = light.lensFlare;
+		data.lensFlareIntensity = light.lensFlareIntensity;
+		data.lensFlareScale = light.lensFlareScale;
 		data.lightID = static_cast<uint32_t>(e);
 		light.shadowDirty = false;
 
@@ -138,6 +144,9 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 		data.blurRadius = light.blurRadius;
 		data.staticShadow = light.staticShadow;
 		data.shadowDirty = light.shadowDirty;
+		data.lensFlare = light.lensFlare;
+		data.lensFlareIntensity = light.lensFlareIntensity;
+		data.lensFlareScale = light.lensFlareScale;
 		data.lightID = static_cast<uint32_t>(e);
 		light.shadowDirty = false;
 
