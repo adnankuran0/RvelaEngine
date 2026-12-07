@@ -457,7 +457,6 @@ void AnimationSequenceAdapter::DrawTrackKeyframes(TrackType& track, ImU32 outlin
                             entt::entity target = ResolvePathStatic(*registry, entity, pTrack->targetPath);
 
                             if (target != entt::null && registry->valid(target)) {
-                                Animation::PropertyBindingRegistry::Get().Init();
                                 auto& regBinding = Animation::PropertyBindingRegistry::Get();
 
                                 initialValue = regBinding.GetCurrentValue<ValueType>(*registry, target, pTrack->propertyName, initialValue);

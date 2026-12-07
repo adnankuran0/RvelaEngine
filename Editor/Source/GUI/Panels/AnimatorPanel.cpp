@@ -173,16 +173,16 @@ void AnimatorPanel::Draw(Engine* engine)
             tc.SetDirty();
         }
 
-        Animation::PropertyBindingRegistry::Get().Init();
-
         bool touchedSkeleton = false;
 
         for (const auto& propTrack : clip->propertyTracks) {
             auto type = propTrack->GetType();
 
             if (type == Animation::PropertyType::BoneVec3 || type == Animation::PropertyType::BoneQuat) {
-                propTrack->Apply(registry, selectedEntity, animator.currentTime);
-                touchedSkeleton = true;
+                if (registry.all_of<SkeletonComponent>(selectedEntity)) {
+                    AnimationSystem::ApplyBoneTrack(*propTrack, registry.get<SkeletonComponent>(selectedEntity), animator.currentTime);
+                    touchedSkeleton = true;
+                }
                 continue;
             }
 
@@ -371,7 +371,6 @@ void AnimatorPanel::Draw(Engine* engine)
         ImGui::TextDisabled("Select Entity -> Component -> Property");
         ImGui::Separator();
 
-        Animation::PropertyBindingRegistry::Get().Init();
         auto& regBinding = Animation::PropertyBindingRegistry::Get();
 
         std::vector<std::pair<std::string, entt::entity>> reachableEntities;

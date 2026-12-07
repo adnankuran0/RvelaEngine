@@ -12,6 +12,8 @@ void AnimatorComponent::SetLibrary(AssetUUID uuid)
         library = nullptr;
         currentClip = nullptr;
         currentClipName = "";
+        previousClip = nullptr;
+        isBlending = false;
         return;
     }
 
@@ -44,6 +46,7 @@ void AnimatorComponent::SetClip(const std::string& clipName)
         currentClip = clip;
         currentClipName = clipName;
         currentTime = 0.0f;
+        playbackDirection = 1.0f;
     }
 
     isStarted = false;
@@ -59,21 +62,30 @@ void AnimatorComponent::Play(const std::string& clipName, float blendTime)
 
     bool wantsBlend = blendTime > 0.0f && currentClip != nullptr;
 
-    SetClip(clipName);
-    isPlaying = true;
-    isStarted = false;
-
     if (wantsBlend)
     {
+        previousClip = currentClip;
+        previousTime = currentTime;
+        previousPlaybackDirection = playbackDirection;
+        previousIsPlaying = isPlaying;
         isBlending = true;
         blendDuration = blendTime;
         blendElapsed = 0.0f;
-        blendSnapshotTaken = false;
     }
     else
     {
+        previousClip = nullptr;
+        previousTime = 0.0f;
+        previousPlaybackDirection = 1.0f;
+        previousIsPlaying = false;
         isBlending = false;
+        blendDuration = 0.0f;
+        blendElapsed = 0.0f;
     }
+
+    SetClip(clipName);
+    isPlaying = true;
+    isStarted = false;
 }
 
 json AnimatorComponent::Serialize() const

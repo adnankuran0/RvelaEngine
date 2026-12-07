@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "Core/Layer.h"
 #include "Renderer/EditorCamera.h"
 #include "Scene/SelectionManager.h"
