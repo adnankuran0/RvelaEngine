@@ -2,6 +2,7 @@
 #include "sol/sol.hpp"
 #include "AudioBindings.h"
 #include "Audio/AudioManager.h"
+#include "Audio/AudioSystem.h"
 #include "Audio/AudioBus.h"
 #include "Audio/AudioEffects.h"
 #include "Scene/Components/AudioEmitterComponent.h"
@@ -154,62 +155,62 @@ void rv::LuaBindings::RegisterAudioAPI(sol::state& lua)
 
         "volume", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->volume : 0.0f; },
-            [](AudioEmitterHandle& h, float v) { if (auto* c = h.Get()) AudioManager::Get().SetVolume(c, v); }),
+            [](AudioEmitterHandle& h, float v) { if (auto* c = h.Get()) { c->volume = v; AudioManager::Get().SetVolume(c->instanceID, v); } }),
 
         "pitch", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->pitch : 1.0f; },
-            [](AudioEmitterHandle& h, float p) { if (auto* c = h.Get()) AudioManager::Get().SetPitch(c, p); }),
+            [](AudioEmitterHandle& h, float p) { if (auto* c = h.Get()) { c->pitch = p; AudioManager::Get().SetPitch(c->instanceID, p); } }),
 
         "loop", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->loop : false; },
-            [](AudioEmitterHandle& h, bool l) { if (auto* c = h.Get()) AudioManager::Get().SetLoop(c, l); }),
+            [](AudioEmitterHandle& h, bool l) { if (auto* c = h.Get()) { c->loop = l; AudioManager::Get().SetLoop(c->instanceID, l); } }),
 
         "spatial", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->spatial : false; },
-            [](AudioEmitterHandle& h, bool s) { if (auto* c = h.Get()) AudioManager::Get().SetSpatial(c, s); }),
+            [](AudioEmitterHandle& h, bool s) { if (auto* c = h.Get()) { c->spatial = s; AudioManager::Get().SetSpatial(c->instanceID, s); } }),
 
         "attenuationModel", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->attenuationModel : AttenuationModel::None; },
-            [](AudioEmitterHandle& h, AttenuationModel m) { if (auto* c = h.Get()) AudioManager::Get().SetAttenuationModel(c, m); }),
+            [](AudioEmitterHandle& h, AttenuationModel m) { if (auto* c = h.Get()) { c->attenuationModel = m; AudioManager::Get().SetAttenuationModel(c->instanceID, m); } }),
 
         "minDistance", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->minDistance : 0.0f; },
-            [](AudioEmitterHandle& h, float d) { if (auto* c = h.Get()) AudioManager::Get().SetMinDistance(c, d); }),
+            [](AudioEmitterHandle& h, float d) { if (auto* c = h.Get()) { c->minDistance = d; AudioManager::Get().SetMinDistance(c->instanceID, d); } }),
 
         "maxDistance", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->maxDistance : 0.0f; },
-            [](AudioEmitterHandle& h, float d) { if (auto* c = h.Get()) AudioManager::Get().SetMaxDistance(c, d); }),
+            [](AudioEmitterHandle& h, float d) { if (auto* c = h.Get()) { c->maxDistance = d; AudioManager::Get().SetMaxDistance(c->instanceID, d); } }),
 
         "rolloff", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->rolloff : 0.0f; },
-            [](AudioEmitterHandle& h, float r) { if (auto* c = h.Get()) AudioManager::Get().SetRolloff(c, r); }),
+            [](AudioEmitterHandle& h, float r) { if (auto* c = h.Get()) { c->rolloff = r; AudioManager::Get().SetRolloff(c->instanceID, r); } }),
 
         "dopplerFactor", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->dopplerFactor : 0.0f; },
-            [](AudioEmitterHandle& h, float f) { if (auto* c = h.Get()) AudioManager::Get().SetDopplerFactor(c, f); }),
+            [](AudioEmitterHandle& h, float f) { if (auto* c = h.Get()) { c->dopplerFactor = f; AudioManager::Get().SetDopplerFactor(c->instanceID, c->doppler ? f : 0.0f); } }),
 
         "busID", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->busID : 0; },
-            [](AudioEmitterHandle& h, uint32_t id) { if (auto* c = h.Get()) AudioManager::Get().SetBus(c, id); }),
+            [](AudioEmitterHandle& h, uint32_t id) { if (auto* c = h.Get()) { c->busID = id; AudioManager::Get().SetBus(c->instanceID, id); } }),
 
         "playOnCreate", sol::property(
             [](AudioEmitterHandle& h) { return h.Get() ? h.Get()->playOnCreate : false; },
             [](AudioEmitterHandle& h, bool b) { if (auto* c = h.Get()) c->playOnCreate = b; }),
 
-        "Play", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Play(c); },
-        "Stop", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Stop(c); },
-        "Pause", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Pause(c); },
-        "Resume", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Resume(c); },
+        "Play", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioSystem::PlayEmitter(*c); },
+        "Stop", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Stop(c->instanceID); },
+        "Pause", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Pause(c->instanceID); },
+        "Resume", [](AudioEmitterHandle& h) { if (auto* c = h.Get()) AudioManager::Get().Resume(c->instanceID); },
 
-        "IsPlaying", [](AudioEmitterHandle& h) { return h.Get() ? AudioManager::Get().IsPlaying(h.Get()) : false; },
-        "IsPaused", [](AudioEmitterHandle& h) { return h.Get() ? AudioManager::Get().IsPaused(h.Get()) : false; },
+        "IsPlaying", [](AudioEmitterHandle& h) { return h.Get() ? AudioManager::Get().IsPlaying(h.Get()->instanceID) : false; },
+        "IsPaused", [](AudioEmitterHandle& h) { return h.Get() ? AudioManager::Get().IsPaused(h.Get()->instanceID) : false; },
 
-        "Seek", [](AudioEmitterHandle& h, float seconds) { if (auto* c = h.Get()) AudioManager::Get().Seek(c, seconds); },
-        "GetPlaybackPosition", [](AudioEmitterHandle& h) { return h.Get() ? AudioManager::Get().GetPlaybackPosition(h.Get()) : 0.0f; },
+        "Seek", [](AudioEmitterHandle& h, float seconds) { if (auto* c = h.Get()) AudioManager::Get().Seek(c->instanceID, seconds); },
+        "GetPlaybackPosition", [](AudioEmitterHandle& h) { return h.Get() ? AudioManager::Get().GetPlaybackPosition(h.Get()->instanceID) : 0.0f; },
 
         "SetClip", [](AudioEmitterHandle& h, const AssetUUID& uuid) {
             if (auto* c = h.Get()) {
-                AudioManager::Get().SetClip(c, AssetManager::Get().GetAsset<AudioClipAsset>(uuid));
+                AudioSystem::SetEmitterClip(*c, AssetManager::Get().GetAsset<AudioClipAsset>(uuid));
             }
         },
 
@@ -217,7 +218,8 @@ void rv::LuaBindings::RegisterAudioAPI(sol::state& lua)
             if (auto* c = h.Get()) {
                 auto fx = CreateAudioEffect(type);
                 if (fx) {
-                    AudioManager::Get().AddEmitterEffect(c, fx);
+                    c->AddEffect(fx);
+                    AudioManager::Get().AddEmitterEffect(c->instanceID, fx);
                     return ToLuaEffect(s, fx);
                 }
             }
@@ -275,13 +277,15 @@ void rv::LuaBindings::RegisterAudioAPI(sol::state& lua)
 
         "RemoveEffect", [](AudioEmitterHandle& h, size_t index) {
             if (auto* c = h.Get()) {
-                AudioManager::Get().RemoveEmitterEffect(c, index);
+                c->RemoveEffect(index);
+                AudioManager::Get().RemoveEmitterEffect(c->instanceID, index);
             }
         },
 
         "ClearEffects", [](AudioEmitterHandle& h) {
             if (auto* c = h.Get()) {
                 c->effects.clear();
+                AudioManager::Get().ClearEmitterEffects(c->instanceID);
             }
         }
     );

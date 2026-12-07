@@ -3,6 +3,7 @@
 #include "Core/VFS.h"
 #include "Core/Log.h"
 #include "Renderer/RenderLayer.h"
+#include "Renderer/Camera.h"
 #include "Input/Input.h"
 #include "Event/EventManager.h"
 #include "Time.h"
@@ -169,7 +170,10 @@ void Engine::Update()
 	}
 
 	m_SceneManager.Update();
-	AudioManager::Get().Update(GetCamera());
+	if (Camera* cam = GetCamera())
+	{
+		AudioManager::Get().UpdateListener({ cam->Position, cam->Front, cam->Up, cam->Velocity });
+	}
 }
 
 void Engine::FixedUpdate()

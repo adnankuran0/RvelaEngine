@@ -4,6 +4,7 @@
 #include "ImGui/imgui.h"
 #include "EditorUtils.h"
 #include "Audio/AudioManager.h"
+#include "Audio/AudioSystem.h"
 #include "GUI/AudioEffectUI.h"
 #include "Scene/Entity.h"
 #include <algorithm>
@@ -39,7 +40,8 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			AudioBus* currentBus = audio.GetBus(emitter.busID);
 			if (!currentBus)
 			{
-				audio.SetBus(&emitter, 0);
+				emitter.busID = 0;
+				audio.SetBus(emitter.instanceID, 0);
 				currentBus = audio.GetBus(emitter.busID);
 			}
 
@@ -60,7 +62,10 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				{
 					bool isSelected = (emitter.busID == bus->GetID());
 					if (ImGui::Selectable(bus->GetName().c_str(), isSelected))
-						audio.SetBus(&emitter, bus->GetID());
+					{
+						emitter.busID = bus->GetID();
+						audio.SetBus(emitter.instanceID, bus->GetID());
+					}
 					if (isSelected)
 						ImGui::SetItemDefaultFocus();
 				}
@@ -69,30 +74,46 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 			UI::PropertyLabel("Playback");
 			float playbackBtnWidth = (ImGui::GetContentRegionAvail().x - (2.0f * 4.0f)) / 3.0f;
-			if (ImGui::Button("Play", ImVec2(playbackBtnWidth, 22))) audio.Play(&emitter);
+			if (ImGui::Button("Play", ImVec2(playbackBtnWidth, 22))) AudioSystem::PlayEmitter(emitter);
 			ImGui::SameLine(0, 4.0f);
-			if (ImGui::Button("Pause", ImVec2(playbackBtnWidth, 22))) audio.Pause(&emitter);
+			if (ImGui::Button("Pause", ImVec2(playbackBtnWidth, 22))) audio.Pause(emitter.instanceID);
 			ImGui::SameLine(0, 4.0f);
-			if (ImGui::Button("Stop", ImVec2(playbackBtnWidth, 22))) audio.Stop(&emitter);
+			if (ImGui::Button("Stop", ImVec2(playbackBtnWidth, 22))) audio.Stop(emitter.instanceID);
 
 			UI::PropertyLabel("Volume");
 			float volume = emitter.volume;
-			if (ImGui::SliderFloat("##Volume", &volume, 0.0f, 2.0f, "%.2f")) audio.SetVolume(&emitter, volume);
+			if (ImGui::SliderFloat("##Volume", &volume, 0.0f, 2.0f, "%.2f"))
+			{
+				emitter.volume = volume;
+				audio.SetVolume(emitter.instanceID, volume);
+			}
 
 			UI::PropertyLabel("Pitch");
 			float pitch = emitter.pitch;
-			if (ImGui::SliderFloat("##Pitch", &pitch, 0.01f, 4.0f, "%.2f")) audio.SetPitch(&emitter, pitch);
+			if (ImGui::SliderFloat("##Pitch", &pitch, 0.01f, 4.0f, "%.2f"))
+			{
+				emitter.pitch = pitch;
+				audio.SetPitch(emitter.instanceID, pitch);
+			}
 
 			UI::PropertyLabel("Loop");
 			bool loop = emitter.loop;
-			if (ImGui::Checkbox("##Loop", &loop)) audio.SetLoop(&emitter, loop);
+			if (ImGui::Checkbox("##Loop", &loop))
+			{
+				emitter.loop = loop;
+				audio.SetLoop(emitter.instanceID, loop);
+			}
 
 			UI::PropertyLabel("Play On Create");
 			ImGui::Checkbox("##PlayOnCreate", &emitter.playOnCreate);
 
 			UI::PropertyLabel("Spatial Audio");
 			bool spatial = emitter.spatial;
-			if (ImGui::Checkbox("##Spatial", &spatial)) audio.SetSpatial(&emitter, spatial);
+			if (ImGui::Checkbox("##Spatial", &spatial))
+			{
+				emitter.spatial = spatial;
+				audio.SetSpatial(emitter.instanceID, spatial);
+			}
 
 			UI::EndPropertyTable();
 		}
@@ -107,26 +128,38 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					const char* attenuationModels[] = { "None", "Inverse", "Linear", "Exponential" };
 					int currentModel = static_cast<int>(emitter.attenuationModel);
 					if (ImGui::Combo("##AttModel", &currentModel, attenuationModels, 4))
-						audio.SetAttenuationModel(&emitter, static_cast<AttenuationModel>(currentModel));
+					{
+						emitter.attenuationModel = static_cast<AttenuationModel>(currentModel);
+						audio.SetAttenuationModel(emitter.instanceID, emitter.attenuationModel);
+					}
 
 					if (emitter.attenuationModel != AttenuationModel::None)
 					{
 						UI::PropertyLabel("Min Distance");
 						float minDist = emitter.minDistance;
 						if (ImGui::DragFloat("##MinDist", &minDist, 0.1f, 0.01f, emitter.maxDistance - 0.01f, "%.2f"))
-							audio.SetMinDistance(&emitter, minDist);
+						{
+							emitter.minDistance = minDist;
+							audio.SetMinDistance(emitter.instanceID, minDist);
+						}
 
 						UI::PropertyLabel("Max Distance");
 						float maxDist = emitter.maxDistance;
 						if (ImGui::DragFloat("##MaxDist", &maxDist, 0.5f, emitter.minDistance + 0.01f, 10000.0f, "%.2f"))
-							audio.SetMaxDistance(&emitter, maxDist);
+						{
+							emitter.maxDistance = maxDist;
+							audio.SetMaxDistance(emitter.instanceID, maxDist);
+						}
 
 						if (emitter.attenuationModel == AttenuationModel::Inverse || emitter.attenuationModel == AttenuationModel::Exponential)
 						{
 							UI::PropertyLabel("Rolloff");
 							float rolloff = emitter.rolloff;
 							if (ImGui::SliderFloat("##Rolloff", &rolloff, 0.0f, 10.0f, "%.2f"))
-								audio.SetRolloff(&emitter, rolloff);
+							{
+								emitter.rolloff = rolloff;
+								audio.SetRolloff(emitter.instanceID, rolloff);
+							}
 						}
 					}
 					UI::EndPropertyTable();
@@ -142,7 +175,7 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (ImGui::Checkbox("##DopplerEnabled", &dopplerEnabled))
 					{
 						emitter.doppler = dopplerEnabled;
-						audio.SetDopplerFactor(&emitter, dopplerEnabled ? emitter.dopplerFactor : 0.0f);
+						audio.SetDopplerFactor(emitter.instanceID, dopplerEnabled ? emitter.dopplerFactor : 0.0f);
 					}
 
 					if (emitter.doppler)
@@ -150,7 +183,10 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 						UI::PropertyLabel("Factor");
 						float dopplerFactor = emitter.dopplerFactor;
 						if (ImGui::SliderFloat("##DopplerFactor", &dopplerFactor, 0.0f, 5.0f, "%.2f"))
-							audio.SetDopplerFactor(&emitter, dopplerFactor);
+						{
+							emitter.dopplerFactor = dopplerFactor;
+							audio.SetDopplerFactor(emitter.instanceID, dopplerFactor);
+						}
 					}
 					UI::EndPropertyTable();
 				}
@@ -161,10 +197,12 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		{
 			UI::DrawAudioEffectsList("EmitterFX", emitter.effects,
 				[&](std::shared_ptr<AudioEffect> fx) {
-					audio.AddEmitterEffect(&emitter, fx);
+					emitter.AddEffect(fx);
+					audio.AddEmitterEffect(emitter.instanceID, fx);
 				},
 				[&](size_t index) {
-					audio.RemoveEmitterEffect(&emitter, index);
+					emitter.RemoveEffect(index);
+					audio.RemoveEmitterEffect(emitter.instanceID, index);
 				}
 			);
 		}

@@ -3,20 +3,13 @@
 #include "Asset/Types/AudioClipAsset.h"
 #include "Core/Ref.h"
 #include "Audio/AudioEffects.h"
+#include "Audio/AudioInstance.h"
 #include <vector>
 #include <memory>
 
 namespace rv {
 
 using json = nlohmann::json;
-
-enum class AttenuationModel
-{
-    None = 0,
-    Inverse = 1,
-    Linear = 2,
-    Exponential = 3
-};
 
 struct AudioEmitterComponent
 {

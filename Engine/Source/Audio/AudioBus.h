@@ -1,10 +1,10 @@
 #pragma once
 #include "miniaudio/miniaudio.h"
 #include "Audio/AudioEffects.h"
+#include "Audio/AudioEffectChain.h"
 #include <string>
 #include <vector>
 #include <memory>
-#include <mutex>
 
 namespace rv {
 
@@ -35,8 +35,8 @@ public:
     ma_node* GetOutputNode();
     ma_engine* GetEngine() const { return m_Engine; }
 
-    std::vector<std::shared_ptr<AudioEffect>>& GetEffects() { return m_Effects; }
-    const std::vector<std::shared_ptr<AudioEffect>>& GetEffects() const { return m_Effects; }
+    std::vector<std::shared_ptr<AudioEffect>>& GetEffects() { return m_EffectChain.GetEffects(); }
+    const std::vector<std::shared_ptr<AudioEffect>>& GetEffects() const { return m_EffectChain.GetEffects(); }
 
     void AddEffect(std::shared_ptr<AudioEffect> effect);
     void RemoveEffect(size_t index);
@@ -56,9 +56,7 @@ private:
     bool m_EffectNodeInitialized = false;
     ma_engine* m_Engine = nullptr;
 
-    std::vector<std::shared_ptr<AudioEffect>> m_Effects;
-    mutable std::mutex m_EffectMutex;
-    std::vector<float> m_IntermediateBuffer;
+    AudioEffectChain m_EffectChain;
 };
 
 } // namespace rv

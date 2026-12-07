@@ -454,7 +454,7 @@ void Scene::Update()
     m_TransformSystem.Update();
     m_PhysicsSystem.Update();
     m_CameraSystem.Update();
-    m_AudioSystem.Update();
+    m_AudioSystem.Update(Time::GetDeltaTime());
     m_ParticleSystem.Update(Time::GetDeltaTime());
     m_AnimationSystem.Update(Time::GetDeltaTime());
     m_NavigationSystem.Update(Time::GetDeltaTime());

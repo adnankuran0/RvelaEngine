@@ -1,64 +1,9 @@
 #include "rvelapch.h"
 #define MINIAUDIO_IMPLEMENTATION
 #include "AudioManager.h"
-#include <Renderer/Camera.h>
-#include "Asset/AssetManager.h"
 #include "json.hpp"
 
 using namespace rv;
-
-void AudioInstance::ProcessEffects(const float* in, float* out, uint32_t frameCount, uint32_t channels, uint32_t sampleRate)
-{
-    std::unique_lock<std::mutex> lock(effectMutex, std::try_to_lock);
-    if (!lock.owns_lock() || !emitterComp || emitterComp->effects.empty())
-    {
-        std::memcpy(out, in, frameCount * channels * sizeof(float));
-        return;
-    }
-
-    bool anyEnabled = false;
-    for (const auto& fx : emitterComp->effects)
-    {
-        if (fx && fx->enabled)
-        {
-            anyEnabled = true;
-            break;
-        }
-    }
-
-    if (!anyEnabled)
-    {
-        std::memcpy(out, in, frameCount * channels * sizeof(float));
-        return;
-    }
-
-    size_t sampleCount = static_cast<size_t>(frameCount) * channels;
-    if (intermediateBuffer.size() < sampleCount)
-        intermediateBuffer.resize(sampleCount);
-
-    float* bufA = intermediateBuffer.data();
-    float* bufB = out;
-
-    bool first = true;
-    for (size_t i = 0; i < emitterComp->effects.size(); ++i)
-    {
-        auto& fx = emitterComp->effects[i];
-        if (!fx || !fx->enabled) continue;
-
-        const float* src = first ? in : bufA;
-        float* dst = bufB;
-
-        fx->Process(src, dst, frameCount, channels, sampleRate);
-
-        first = false;
-        std::swap(bufA, bufB);
-    }
-
-    if (bufA != out)
-    {
-        std::memcpy(out, intermediateBuffer.data(), sampleCount * sizeof(float));
-    }
-}
 
 static void EmitterEffectNodeProcess(
     ma_node* pNode,
@@ -118,21 +63,33 @@ AudioManager::~AudioManager()
     ma_engine_uninit(&m_Engine);
 }
 
-AudioInstance* AudioManager::GetInstance(AudioEmitterComponent* comp)
+AudioInstance* AudioManager::GetInstance(uint32_t instanceID)
 {
-    if (!comp || comp->instanceID == UINT32_MAX) return nullptr;
-
-    auto it = m_Instances.find(comp->instanceID);
-    if (it == m_Instances.end()) return nullptr;
-
-    return &it->second;
+    if (instanceID == UINT32_MAX) return nullptr;
+    auto it = m_Instances.find(instanceID);
+    return (it != m_Instances.end()) ? &it->second : nullptr;
 }
 
-const AudioInstance* AudioManager::GetInstance(AudioEmitterComponent* comp) const
+const AudioInstance* AudioManager::GetInstance(uint32_t instanceID) const
 {
-    if (!comp || comp->instanceID == UINT32_MAX) return nullptr;
-    auto it = m_Instances.find(comp->instanceID);
+    if (instanceID == UINT32_MAX) return nullptr;
+    auto it = m_Instances.find(instanceID);
     return (it != m_Instances.end()) ? &it->second : nullptr;
+}
+
+void AudioManager::UninitInstance(AudioInstance& inst)
+{
+    if (inst.effectNodeInitialized)
+    {
+        ma_node_uninit(&inst.effectNode.base, nullptr);
+        inst.effectNodeInitialized = false;
+    }
+    ma_sound_uninit(&inst.sound);
+    if (inst.usesDecoder)
+    {
+        ma_decoder_uninit(&inst.decoder);
+        inst.usesDecoder = false;
+    }
 }
 
 ma_attenuation_model AudioManager::ToMA(AttenuationModel model)
@@ -156,27 +113,24 @@ void AudioManager::CreateMasterBus()
     m_Busses.push_back(std::move(master));
 }
 
-void AudioManager::CreateInstance(AudioEmitterComponent* comp)
+uint32_t AudioManager::CreateInstance(const AudioEmitterDesc& desc)
 {
-    if (!comp) return;
-
-    comp->audioClip = AssetManager::Get().GetAsset<AudioClipAsset>(comp->audioClipUUID);
-    if (!comp->audioClip || !comp->audioClip->IsValid()) return;
-
-    DestroyInstance(comp);
+    if (!desc.clip || !desc.clip->IsValid())
+        return UINT32_MAX;
 
     uint32_t id = m_NextInstanceID++;
     AudioInstance& instance = m_Instances[id];
+    instance.clip = desc.clip;
 
-    AudioBus* bus = GetBus(comp->busID);
+    AudioBus* bus = GetBus(desc.busID);
     if (!bus)
         bus = m_MasterBus;
     instance.busID = bus->GetID();
 
-    if (comp->audioClip->InitBufferRef(&instance.bufferRef) != MA_SUCCESS)
+    if (desc.clip->InitDataSource(&instance.bufferRef, &instance.decoder, &instance.usesDecoder) != MA_SUCCESS)
     {
         m_Instances.erase(id);
-        return;
+        return UINT32_MAX;
     }
 
     ma_node_graph* nodeGraph = ma_engine_get_node_graph(&m_Engine);
@@ -190,25 +144,31 @@ void AudioManager::CreateInstance(AudioEmitterComponent* comp)
     ma_result result = ma_node_init(nodeGraph, &nodeConfig, nullptr, &instance.effectNode.base);
     if (result != MA_SUCCESS)
     {
+        if (instance.usesDecoder) ma_decoder_uninit(&instance.decoder);
         m_Instances.erase(id);
-        return;
+        return UINT32_MAX;
     }
     instance.effectNode.instance = &instance;
     instance.effectNodeInitialized = true;
-    instance.emitterComp = comp;
+    instance.effectChain.SetEffects(desc.effects);
 
     result = ma_node_attach_output_bus(&instance.effectNode.base, 0, bus->GetGroup(), 0);
     if (result != MA_SUCCESS)
     {
         ma_node_uninit(&instance.effectNode.base, nullptr);
         instance.effectNodeInitialized = false;
+        if (instance.usesDecoder) ma_decoder_uninit(&instance.decoder);
         m_Instances.erase(id);
-        return;
+        return UINT32_MAX;
     }
+
+    ma_data_source* dataSource = instance.usesDecoder
+        ? reinterpret_cast<ma_data_source*>(&instance.decoder)
+        : reinterpret_cast<ma_data_source*>(&instance.bufferRef);
 
     result = ma_sound_init_from_data_source(
         &m_Engine,
-        (ma_data_source*)&instance.bufferRef,
+        dataSource,
         0,
         nullptr,
         &instance.sound
@@ -218,75 +178,51 @@ void AudioManager::CreateInstance(AudioEmitterComponent* comp)
     {
         ma_node_uninit(&instance.effectNode.base, nullptr);
         instance.effectNodeInitialized = false;
+        if (instance.usesDecoder) ma_decoder_uninit(&instance.decoder);
         m_Instances.erase(id);
-        return;
+        return UINT32_MAX;
     }
 
     ma_node_attach_output_bus(&instance.sound, 0, &instance.effectNode.base, 0);
 
-    comp->instanceID = id;
+    ma_sound_set_volume(&instance.sound, desc.volume);
+    ma_sound_set_pitch(&instance.sound, desc.pitch);
+    ma_sound_set_looping(&instance.sound, desc.loop ? MA_TRUE : MA_FALSE);
+    ma_sound_set_spatialization_enabled(&instance.sound, desc.spatial ? MA_TRUE : MA_FALSE);
+    ma_sound_set_attenuation_model(&instance.sound, ToMA(desc.attenuationModel));
+    ma_sound_set_min_distance(&instance.sound, desc.minDistance);
+    ma_sound_set_max_distance(&instance.sound, desc.maxDistance);
+    ma_sound_set_rolloff(&instance.sound, desc.rolloff);
+    ma_sound_set_doppler_factor(&instance.sound, desc.doppler ? desc.dopplerFactor : 0.0f);
 
-    SetVolume(comp, comp->volume);
-    SetPitch(comp, comp->pitch);
-    SetLoop(comp, comp->loop);
-    SetSpatial(comp, comp->spatial);
-    SetAttenuationModel(comp, comp->attenuationModel);
-    SetMinDistance(comp, comp->minDistance);
-    SetMaxDistance(comp, comp->maxDistance);
-    SetRolloff(comp, comp->rolloff);
-    SetDopplerFactor(comp, comp->dopplerFactor);
+    return id;
 }
 
-void AudioManager::DestroyInstance(AudioEmitterComponent* comp)
+void AudioManager::DestroyInstance(uint32_t instanceID)
 {
-    if (!comp || comp->instanceID == UINT32_MAX) return;
+    if (instanceID == UINT32_MAX) return;
 
-    auto it = m_Instances.find(comp->instanceID);
+    auto it = m_Instances.find(instanceID);
     if (it != m_Instances.end())
     {
-        if (it->second.effectNodeInitialized)
-        {
-            ma_node_uninit(&it->second.effectNode.base, nullptr);
-            it->second.effectNodeInitialized = false;
-        }
-        ma_sound_uninit(&it->second.sound);
+        UninitInstance(it->second);
         m_Instances.erase(it);
     }
-
-    comp->instanceID = UINT32_MAX;
 }
 
 void AudioManager::StopAllInstances()
 {
     for (auto& [id, inst] : m_Instances)
     {
-        if (inst.effectNodeInitialized)
-        {
-            ma_node_uninit(&inst.effectNode.base, nullptr);
-            inst.effectNodeInitialized = false;
-        }
-        ma_sound_uninit(&inst.sound);
+        UninitInstance(inst);
     }
     m_Instances.clear();
     m_NextInstanceID = 0;
 }
 
-void AudioManager::SetClip(AudioEmitterComponent* comp, Ref<AudioClipAsset> clip)
+void AudioManager::Play(uint32_t instanceID)
 {
-    if (!comp || !clip || !clip->IsValid()) return;
-    DestroyInstance(comp);
-    comp->audioClipUUID = clip ? clip->GetUUID() : AssetUUID::Invalid();
-    CreateInstance(comp);
-}
-
-void AudioManager::Play(AudioEmitterComponent* comp)
-{
-    if (!comp) return;
-
-    if (comp->instanceID == UINT32_MAX)
-        CreateInstance(comp);
-
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
     {
         ma_sound_stop(&inst->sound);
         ma_sound_seek_to_pcm_frame(&inst->sound, 0);
@@ -295,9 +231,9 @@ void AudioManager::Play(AudioEmitterComponent* comp)
     }
 }
 
-void AudioManager::Stop(AudioEmitterComponent* comp)
+void AudioManager::Stop(uint32_t instanceID)
 {
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
     {
         ma_sound_stop(&inst->sound);
         ma_sound_seek_to_pcm_frame(&inst->sound, 0);
@@ -305,9 +241,9 @@ void AudioManager::Stop(AudioEmitterComponent* comp)
     }
 }
 
-void AudioManager::Pause(AudioEmitterComponent* comp)
+void AudioManager::Pause(uint32_t instanceID)
 {
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
     {
         if (inst->state == PlaybackState::Playing)
         {
@@ -317,9 +253,9 @@ void AudioManager::Pause(AudioEmitterComponent* comp)
     }
 }
 
-void AudioManager::Resume(AudioEmitterComponent* comp)
+void AudioManager::Resume(uint32_t instanceID)
 {
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
     {
         if (inst->state == PlaybackState::Paused)
         {
@@ -329,23 +265,23 @@ void AudioManager::Resume(AudioEmitterComponent* comp)
     }
 }
 
-bool AudioManager::IsPlaying(AudioEmitterComponent* comp) const
+bool AudioManager::IsPlaying(uint32_t instanceID) const
 {
-    if (const auto* inst = GetInstance(comp))
+    if (const auto* inst = GetInstance(instanceID))
         return inst->state == PlaybackState::Playing && ma_sound_is_playing(&inst->sound) == MA_TRUE;
     return false;
 }
 
-bool AudioManager::IsPaused(AudioEmitterComponent* comp) const
+bool AudioManager::IsPaused(uint32_t instanceID) const
 {
-    if (const auto* inst = GetInstance(comp))
+    if (const auto* inst = GetInstance(instanceID))
         return inst->state == PlaybackState::Paused;
     return false;
 }
 
-void AudioManager::Seek(AudioEmitterComponent* comp, float seconds)
+void AudioManager::Seek(uint32_t instanceID, float seconds)
 {
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
     {
         ma_uint32 sampleRate = 0;
         ma_sound_get_data_format(&inst->sound, nullptr, nullptr, &sampleRate, nullptr, 0);
@@ -357,9 +293,9 @@ void AudioManager::Seek(AudioEmitterComponent* comp, float seconds)
     }
 }
 
-float AudioManager::GetPlaybackPosition(AudioEmitterComponent* comp) const
+float AudioManager::GetPlaybackPosition(uint32_t instanceID) const
 {
-    if (const auto* inst = GetInstance(comp))
+    if (const auto* inst = GetInstance(instanceID))
     {
         float cursor = 0.0f;
         ma_sound_get_cursor_in_seconds(&inst->sound, &cursor);
@@ -368,57 +304,45 @@ float AudioManager::GetPlaybackPosition(AudioEmitterComponent* comp) const
     return 0.0f;
 }
 
-void AudioManager::SetVolume(AudioEmitterComponent* comp, float volume)
+void AudioManager::SetVolume(uint32_t instanceID, float volume)
 {
-    if (!comp) return;
-    comp->volume = volume;
-
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_volume(&inst->sound, volume);
 }
 
-void AudioManager::SetPitch(AudioEmitterComponent* comp, float pitch)
+void AudioManager::SetPitch(uint32_t instanceID, float pitch)
 {
-    if (!comp) return;
-    comp->pitch = pitch;
-
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_pitch(&inst->sound, pitch);
 }
 
-void AudioManager::SetLoop(AudioEmitterComponent* comp, bool loop)
+void AudioManager::SetLoop(uint32_t instanceID, bool loop)
 {
-    if (!comp) return;
-    comp->loop = loop;
-
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_looping(&inst->sound, loop ? MA_TRUE : MA_FALSE);
 }
 
-void AudioManager::SetSpatial(AudioEmitterComponent* comp, bool spatial)
+void AudioManager::SetSpatial(uint32_t instanceID, bool spatial)
 {
-    if (!comp) return;
-    comp->spatial = spatial;
-
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_spatialization_enabled(&inst->sound, spatial ? MA_TRUE : MA_FALSE);
 }
 
-void AudioManager::SetPosition(AudioEmitterComponent* comp, const glm::vec3& pos)
+void AudioManager::SetPosition(uint32_t instanceID, const glm::vec3& pos)
 {
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_position(&inst->sound, pos.x, pos.y, pos.z);
 }
 
-void AudioManager::SetVelocity(AudioEmitterComponent* comp, const glm::vec3& vel)
+void AudioManager::SetVelocity(uint32_t instanceID, const glm::vec3& vel)
 {
-    if (!comp) return;
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_velocity(&inst->sound, vel.x, vel.y, vel.z);
 }
 
 void AudioManager::SetListenerPosition(const glm::vec3& pos)
 {
+    m_ListenerPosition = pos;
     ma_engine_listener_set_position(&m_Engine, 0, pos.x, pos.y, pos.z);
 }
 
@@ -433,44 +357,34 @@ void AudioManager::SetListenerVelocity(const glm::vec3& vel)
     ma_engine_listener_set_velocity(&m_Engine, 0, vel.x, vel.y, vel.z);
 }
 
-void AudioManager::SetAttenuationModel(AudioEmitterComponent* comp, AttenuationModel model)
+void AudioManager::SetAttenuationModel(uint32_t instanceID, AttenuationModel model)
 {
-    if (!comp) return;
-    comp->attenuationModel = model;
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_attenuation_model(&inst->sound, ToMA(model));
 }
 
-void AudioManager::SetMinDistance(AudioEmitterComponent* comp, float minDist)
+void AudioManager::SetMinDistance(uint32_t instanceID, float minDist)
 {
-    if (!comp) return;
-    comp->minDistance = minDist;
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_min_distance(&inst->sound, minDist);
 }
 
-void AudioManager::SetMaxDistance(AudioEmitterComponent* comp, float maxDist)
+void AudioManager::SetMaxDistance(uint32_t instanceID, float maxDist)
 {
-    if (!comp) return;
-    comp->maxDistance = maxDist;
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_max_distance(&inst->sound, maxDist);
 }
 
-void AudioManager::SetRolloff(AudioEmitterComponent* comp, float rolloff)
+void AudioManager::SetRolloff(uint32_t instanceID, float rolloff)
 {
-    if (!comp) return;
-    comp->rolloff = rolloff;
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
         ma_sound_set_rolloff(&inst->sound, rolloff);
 }
 
-void AudioManager::SetDopplerFactor(AudioEmitterComponent* comp, float factor)
+void AudioManager::SetDopplerFactor(uint32_t instanceID, float factor)
 {
-    if (!comp) return;
-    comp->dopplerFactor = factor;
-    if (auto* inst = GetInstance(comp))
-        ma_sound_set_doppler_factor(&inst->sound, comp->doppler ? factor : 0.0f);
+    if (auto* inst = GetInstance(instanceID))
+        ma_sound_set_doppler_factor(&inst->sound, factor);
 }
 
 AudioBus* AudioManager::CreateBus()
@@ -518,12 +432,9 @@ bool AudioManager::SetParentBus(uint32_t busID, uint32_t parentBusID)
     return true;
 }
 
-void AudioManager::SetBus(AudioEmitterComponent* comp, uint32_t busID)
+void AudioManager::SetBus(uint32_t instanceID, uint32_t busID)
 {
-    if (!comp)
-        return;
-
-    AudioInstance* instance = GetInstance(comp);
+    AudioInstance* instance = GetInstance(instanceID);
     AudioBus* bus = GetBus(busID);
 
     if (!instance || !bus)
@@ -556,7 +467,6 @@ void AudioManager::SetBus(AudioEmitterComponent* comp, uint32_t busID)
         );
     }
 
-    comp->busID = busID;
     instance->busID = busID;
 }
 
@@ -572,16 +482,23 @@ void AudioManager::RemoveBusEffect(uint32_t busID, size_t index)
         bus->RemoveEffect(index);
 }
 
-void AudioManager::AddEmitterEffect(AudioEmitterComponent* comp, std::shared_ptr<AudioEffect> effect)
+void AudioManager::AddEmitterEffect(uint32_t instanceID, std::shared_ptr<AudioEffect> effect)
 {
-    if (!comp || !effect) return;
-    comp->AddEffect(effect);
+    if (!effect) return;
+    if (auto* inst = GetInstance(instanceID))
+        inst->effectChain.Add(std::move(effect));
 }
 
-void AudioManager::RemoveEmitterEffect(AudioEmitterComponent* comp, size_t index)
+void AudioManager::RemoveEmitterEffect(uint32_t instanceID, size_t index)
 {
-    if (!comp) return;
-    comp->RemoveEffect(index);
+    if (auto* inst = GetInstance(instanceID))
+        inst->effectChain.Remove(index);
+}
+
+void AudioManager::ClearEmitterEffects(uint32_t instanceID)
+{
+    if (auto* inst = GetInstance(instanceID))
+        inst->effectChain.Clear();
 }
 
 json AudioManager::SaveBusLayout()
@@ -733,16 +650,16 @@ float AudioManager::GetBusVolume(uint32_t busID)
     return ma_sound_group_get_volume(bus->GetGroup());
 }
 
-PlaybackState AudioManager::GetPlaybackState(AudioEmitterComponent* comp) const
+PlaybackState AudioManager::GetPlaybackState(uint32_t instanceID) const
 {
-    if (const auto* inst = GetInstance(comp))
+    if (const auto* inst = GetInstance(instanceID))
         return inst->state;
     return PlaybackState::Stopped;
 }
 
-void AudioManager::SyncState(AudioEmitterComponent* comp)
+void AudioManager::SyncState(uint32_t instanceID)
 {
-    if (auto* inst = GetInstance(comp))
+    if (auto* inst = GetInstance(instanceID))
     {
         if (inst->state == PlaybackState::Playing &&
             ma_sound_at_end(&inst->sound) == MA_TRUE)
@@ -752,12 +669,9 @@ void AudioManager::SyncState(AudioEmitterComponent* comp)
     }
 }
 
-void AudioManager::Update(Camera* camera)
+void AudioManager::UpdateListener(const AudioListenerData& listener)
 {
-    if (camera)
-    {
-        AudioManager::Get().SetListenerPosition(camera->Position);
-        AudioManager::Get().SetListenerDirection(camera->Front, camera->Up);
-        AudioManager::Get().SetListenerVelocity(camera->Velocity);
-    }
+    SetListenerPosition(listener.position);
+    SetListenerDirection(listener.forward, listener.up);
+    SetListenerVelocity(listener.velocity);
 }

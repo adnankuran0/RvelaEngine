@@ -7,6 +7,14 @@
 
 using namespace rv;
 
+static Ref<AudioClipAsset> CreateStreamingClip(ma_decoder& decoder, const AssetUUID& uuid, ma_uint64 frameCount)
+{
+    auto asset = CreateRef<AudioClipAsset>(uuid);
+    asset->SetStreamingMetadata(decoder.outputFormat, decoder.outputChannels, decoder.outputSampleRate, frameCount);
+    ma_decoder_uninit(&decoder);
+    return asset;
+}
+
 Ref<Asset> AudioClipLoader::DecodeAudio(ma_decoder& decoder, const AssetUUID& uuid)
 {
     ma_uint64 frameCount = 0;
@@ -50,6 +58,18 @@ Ref<Asset> AudioClipLoader::Load(const std::filesystem::path& assetPath, const A
         return nullptr;
     }
 
+    ma_uint64 frameCount = 0;
+    if (ma_decoder_get_length_in_pcm_frames(&decoder, &frameCount) == MA_SUCCESS && frameCount > 0 && decoder.outputSampleRate > 0)
+    {
+        float duration = static_cast<float>(frameCount) / static_cast<float>(decoder.outputSampleRate);
+        if (duration > AudioClipAsset::STREAMING_DURATION_THRESHOLD)
+        {
+            auto asset = CreateStreamingClip(decoder, meta.uuid, frameCount);
+            asset->m_FilePath = assetPath.string();
+            return asset;
+        }
+    }
+
     return DecodeAudio(decoder, meta.uuid);
 }
 
@@ -67,6 +87,18 @@ Ref<Asset> AudioClipLoader::LoadFromMemory(const uint8_t* data, size_t size, con
     {
         LOG_ERROR("Audio clip memory decoding failed for UUID: {}", meta.uuid.ToString());
         return nullptr;
+    }
+
+    ma_uint64 frameCount = 0;
+    if (ma_decoder_get_length_in_pcm_frames(&decoder, &frameCount) == MA_SUCCESS && frameCount > 0 && decoder.outputSampleRate > 0)
+    {
+        float duration = static_cast<float>(frameCount) / static_cast<float>(decoder.outputSampleRate);
+        if (duration > AudioClipAsset::STREAMING_DURATION_THRESHOLD)
+        {
+            auto asset = CreateStreamingClip(decoder, meta.uuid, frameCount);
+            asset->m_EncodedData.assign(data, data + size);
+            return asset;
+        }
     }
 
     return DecodeAudio(decoder, meta.uuid);

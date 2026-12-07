@@ -104,34 +104,24 @@ ma_node* AudioBus::GetOutputNode()
 
 void AudioBus::AddEffect(std::shared_ptr<AudioEffect> effect)
 {
-    if (!effect) return;
-    std::lock_guard<std::mutex> lock(m_EffectMutex);
-    m_Effects.push_back(effect);
+    m_EffectChain.Add(std::move(effect));
 }
 
 void AudioBus::RemoveEffect(size_t index)
 {
-    std::lock_guard<std::mutex> lock(m_EffectMutex);
-    if (index < m_Effects.size())
-        m_Effects.erase(m_Effects.begin() + index);
+    m_EffectChain.Remove(index);
 }
 
 void AudioBus::MoveEffect(size_t fromIndex, size_t toIndex)
 {
-    std::lock_guard<std::mutex> lock(m_EffectMutex);
-    if (fromIndex >= m_Effects.size() || toIndex >= m_Effects.size() || fromIndex == toIndex)
-        return;
-
-    auto elem = m_Effects[fromIndex];
-    m_Effects.erase(m_Effects.begin() + fromIndex);
-    m_Effects.insert(m_Effects.begin() + toIndex, elem);
+    m_EffectChain.Move(fromIndex, toIndex);
 }
 
 json AudioBus::SerializeEffects() const
 {
-    std::lock_guard<std::mutex> lock(m_EffectMutex);
+    std::lock_guard<std::mutex> lock(m_EffectChain.GetMutex());
     json arr = json::array();
-    for (const auto& fx : m_Effects)
+    for (const auto& fx : m_EffectChain.GetEffects())
     {
         if (fx)
             arr.push_back(fx->Serialize());
@@ -141,75 +131,27 @@ json AudioBus::SerializeEffects() const
 
 void AudioBus::DeserializeEffects(const json& j)
 {
-    std::lock_guard<std::mutex> lock(m_EffectMutex);
-    m_Effects.clear();
-
-    if (!j.is_array()) return;
-
-    for (const auto& fxJson : j)
+    std::vector<std::shared_ptr<AudioEffect>> loaded;
+    if (j.is_array())
     {
-        if (!fxJson.contains("type")) continue;
-        auto type = static_cast<AudioEffectType>(fxJson["type"].get<int>());
-        auto fx = CreateAudioEffect(type);
-        if (fx)
+        for (const auto& fxJson : j)
         {
-            fx->Deserialize(fxJson);
-            m_Effects.push_back(fx);
+            if (!fxJson.contains("type")) continue;
+            auto type = static_cast<AudioEffectType>(fxJson["type"].get<int>());
+            auto fx = CreateAudioEffect(type);
+            if (fx)
+            {
+                fx->Deserialize(fxJson);
+                loaded.push_back(std::move(fx));
+            }
         }
     }
+    m_EffectChain.SetEffects(loaded);
 }
 
 void AudioBus::ProcessEffects(const float* in, float* out, uint32_t frameCount, uint32_t channels, uint32_t sampleRate)
 {
-    std::unique_lock<std::mutex> lock(m_EffectMutex, std::try_to_lock);
-    if (!lock.owns_lock() || m_Effects.empty())
-    {
-        std::memcpy(out, in, frameCount * channels * sizeof(float));
-        return;
-    }
-
-    bool anyEnabled = false;
-    for (const auto& fx : m_Effects)
-    {
-        if (fx && fx->enabled)
-        {
-            anyEnabled = true;
-            break;
-        }
-    }
-
-    if (!anyEnabled)
-    {
-        std::memcpy(out, in, frameCount * channels * sizeof(float));
-        return;
-    }
-
-    size_t sampleCount = static_cast<size_t>(frameCount) * channels;
-    if (m_IntermediateBuffer.size() < sampleCount)
-        m_IntermediateBuffer.resize(sampleCount);
-
-    float* bufA = m_IntermediateBuffer.data();
-    float* bufB = out;
-
-    bool first = true;
-    for (size_t i = 0; i < m_Effects.size(); ++i)
-    {
-        auto& fx = m_Effects[i];
-        if (!fx || !fx->enabled) continue;
-
-        const float* src = first ? in : bufA;
-        float* dst = bufB;
-
-        fx->Process(src, dst, frameCount, channels, sampleRate);
-
-        first = false;
-        std::swap(bufA, bufB);
-    }
-
-    if (bufA != out)
-    {
-        std::memcpy(out, m_IntermediateBuffer.data(), sampleCount * sizeof(float));
-    }
+    m_EffectChain.Process(in, out, frameCount, channels, sampleRate);
 }
 
 }
