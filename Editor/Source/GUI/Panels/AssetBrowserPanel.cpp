@@ -1091,7 +1091,7 @@ static void OpenBrowserItem(const BrowserItem& item, Engine* engine)
         if (uuid.IsValid() && engine)
         {
             glm::vec3 spawnPos(0.0f);
-            if (auto* cam = engine->GetEditorCamera())
+            if (auto* cam = engine->GetCameraOverride())
                 spawnPos = cam->Position + cam->Front * 5.0f;
             Entity e = engine->GetActiveScene().CreateEntity(item.stem);
             e.GetComponent<TransformComponent>().SetPosition(spawnPos);
@@ -1123,7 +1123,7 @@ static void OpenBrowserItem(const BrowserItem& item, Engine* engine)
         if (uuid.IsValid() && engine)
         {
             glm::vec3 spawnPos(0.0f);
-            if (auto* cam = engine->GetEditorCamera())
+            if (auto* cam = engine->GetCameraOverride())
                 spawnPos = cam->Position + cam->Front * 5.0f;
             Entity inst = engine->GetActiveScene().Instantiate(uuid, spawnPos);
             if (inst.GetHandle() != entt::null)
@@ -1312,7 +1312,7 @@ static void DrawItemContextMenu(const std::filesystem::path& itemPath, AssetImpo
                     if (uuid.IsValid() && Engine::Get())
                     {
                         glm::vec3 spawnPos(0.0f);
-                        if (auto* cam = Engine::Get()->GetEditorCamera())
+                        if (auto* cam = Engine::Get()->GetCameraOverride())
                             spawnPos = cam->Position + cam->Front * 5.0f;
                         Entity inst = Engine::Get()->GetActiveScene().Instantiate(uuid, spawnPos);
                         if (inst.GetHandle() != entt::null)

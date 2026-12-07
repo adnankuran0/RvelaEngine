@@ -658,7 +658,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     {
         GLenum drawBuffer = GL_COLOR_ATTACHMENT3;
         glDrawBuffers(1, &drawBuffer);
-        ctx.scene->GetUISystem().RenderEntityIDs(ctx.scene, static_cast<float>(ctx.viewportWidth), static_cast<float>(ctx.viewportHeight));
+        ctx.scene->GetUISystem().RenderEntityIDs(ctx.scene, static_cast<float>(ctx.viewportWidth), static_cast<float>(ctx.viewportHeight), ctx.camera);
         GLenum allBuffers[4] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3 };
         glDrawBuffers(4, allBuffers);
     }

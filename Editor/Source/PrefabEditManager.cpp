@@ -79,7 +79,7 @@ bool PrefabEditManager::OpenPrefab(Engine& engine, const AssetUUID& prefabUUID)
     m_PrefabPath = path;
     m_PrefabName = path.stem().string();
 
-    if (auto* cam = engine.GetEditorCamera())
+    if (auto* cam = dynamic_cast<EditorCamera*>(engine.GetCameraOverride()))
     {
         m_SavedMainSceneCamera.position = cam->Position;
         m_SavedMainSceneCamera.targetPosition = cam->targetPosition;
@@ -247,7 +247,7 @@ void PrefabEditManager::ExitPrefabMode(Engine& engine, bool save)
     EditorSelection::Get().Clear();
     CommandHistory::Get().Clear();
 
-    if (auto* cam = engine.GetEditorCamera())
+    if (auto* cam = dynamic_cast<EditorCamera*>(engine.GetCameraOverride()))
     {
         SavedEditorCameraState state;
         state.position = cam->Position;
@@ -273,7 +273,7 @@ void PrefabEditManager::ExitPrefabMode(Engine& engine, bool save)
 
     if (m_HasSavedCamState)
     {
-        if (auto* cam = engine.GetEditorCamera())
+        if (auto* cam = dynamic_cast<EditorCamera*>(engine.GetCameraOverride()))
         {
             cam->Position = m_SavedMainSceneCamera.position;
             cam->targetPosition = m_SavedMainSceneCamera.targetPosition;

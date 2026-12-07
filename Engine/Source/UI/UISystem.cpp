@@ -26,19 +26,19 @@ void UISystem::Update(Scene* scene, float dt, const glm::vec2& viewportSize, con
     UIInteraction::UpdateInteractions(scene, dt, viewportSize, mousePos, mousePressed, mouseHeld, mouseReleased);
 }
 
-void UISystem::Render(Scene* scene, float viewportWidth, float viewportHeight)
+void UISystem::Render(Scene* scene, float viewportWidth, float viewportHeight, Camera* camera)
 {
-    UIRenderPass::Render(scene, viewportWidth, viewportHeight);
+    UIRenderPass::Render(scene, viewportWidth, viewportHeight, camera);
 }
 
-void UISystem::RenderEntityIDs(Scene* scene, float viewportWidth, float viewportHeight)
+void UISystem::RenderEntityIDs(Scene* scene, float viewportWidth, float viewportHeight, Camera* camera)
 {
-    UIRenderPass::RenderEntityIDs(scene, viewportWidth, viewportHeight);
+    UIRenderPass::RenderEntityIDs(scene, viewportWidth, viewportHeight, camera);
 }
 
-void UISystem::RenderSelectionMask(Scene* scene, entt::entity selectedEntity, float viewportWidth, float viewportHeight)
+void UISystem::RenderSelectionMask(Scene* scene, entt::entity selectedEntity, float viewportWidth, float viewportHeight, Camera* camera)
 {
-    UIRenderPass::RenderSelectionMask(scene, selectedEntity, viewportWidth, viewportHeight);
+    UIRenderPass::RenderSelectionMask(scene, selectedEntity, viewportWidth, viewportHeight, camera);
 }
 
 void UISystem::UpdateLayoutRecursively(Scene* scene, entt::entity entity, const glm::vec2& parentPos, const glm::vec2& parentSize, const glm::vec2& parentCenter, float parentRotation)

@@ -82,7 +82,7 @@ void NavigationSystem::Update(float dt)
 {
     auto surface = GetActiveSurface();
 
-    const bool isRuntime = (!Engine::Get() || Engine::Get()->GetEditorCamera() == nullptr);
+    const bool isRuntime = (!Engine::Get() || !Engine::Get()->IsEditorMode());
     const bool debugEnabled = !isRuntime && surface && surface->drawDebugMesh;
 
     if (debugEnabled && surface->IsBaked())

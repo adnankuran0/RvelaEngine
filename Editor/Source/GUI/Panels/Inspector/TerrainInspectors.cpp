@@ -2658,7 +2658,7 @@ void TerrainInspectors::HandleViewportBrush(Engine* engine,
     auto& tc = reg.get<TerrainComponent>(selected);
     auto& tr = reg.get<TransformComponent>(selected);
     Ref<TerrainAsset> asset = tc.GetTerrainAsset();
-    EditorCamera* cam = engine->GetEditorCamera();
+    EditorCamera* cam = dynamic_cast<EditorCamera*>(engine->GetCameraOverride());
     if (!asset || !asset->IsValid() || !cam || displaySize.x <= 1.0f || displaySize.y <= 1.0f)
     {
         if (s_ActiveStroke.active)

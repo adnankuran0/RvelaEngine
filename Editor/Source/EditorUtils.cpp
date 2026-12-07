@@ -257,7 +257,7 @@ bool EditorUtils::SaveScene(Engine& engine)
     {
         TerrainInspectors::SaveDirtyTerrainAssets(activeScene);
         engine.GetSceneManager().SaveScene(activeScene.GetPath());
-        if (auto* cam = engine.GetEditorCamera())
+        if (auto* cam = dynamic_cast<EditorCamera*>(engine.GetCameraOverride()))
         {
             EditorSettings::Get().SaveCameraForScene(activeScene.GetPath(), *cam);
             EditorSettings::Get().Save();
@@ -306,7 +306,7 @@ bool EditorUtils::SaveSceneAs(Engine& engine)
                 TerrainInspectors::SaveDirtyTerrainAssets(scene);
                 scene.SetName(chosen.stem().string());
                 engine.GetSceneManager().SaveScene(file);
-                if (auto* cam = engine.GetEditorCamera())
+                if (auto* cam = dynamic_cast<EditorCamera*>(engine.GetCameraOverride()))
                 {
                     EditorSettings::Get().SaveCameraForScene(file, *cam);
                     EditorSettings::Get().Save();
@@ -574,7 +574,7 @@ bool EditorUtils::HasTransformSelection(Engine& engine)
 
 void EditorUtils::AlignSelectedWithView(Engine& engine)
 {
-    EditorCamera* cam = engine.GetEditorCamera();
+    EditorCamera* cam = dynamic_cast<EditorCamera*>(engine.GetCameraOverride());
     if (!cam)
         return;
 

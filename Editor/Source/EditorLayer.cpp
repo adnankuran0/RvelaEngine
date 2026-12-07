@@ -109,6 +109,10 @@ void EditorLayer::OnAttach()
     m_SelectedEntityMaskPass = m_Engine->GetRenderLayer().PushRenderPass(std::make_unique<SelectedEntityMaskPass>());
     m_OutlinePass = m_Engine->GetRenderLayer().PushRenderPass(std::make_unique<OutlinePass>());
 
+    m_SelectionManager = SelectionManager(&m_Engine->GetRenderLayer());
+    m_Viewport.SetEditorCamera(&m_EditorCamera);
+    m_Viewport.SetSelectionManager(&m_SelectionManager);
+
     m_AssetImportPipeline.RegisterImporter(std::make_unique<ModelImporter>());
     m_AssetImportPipeline.RegisterImporter(std::make_unique<TextureImporter>());
 

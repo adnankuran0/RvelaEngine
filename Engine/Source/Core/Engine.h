@@ -3,7 +3,6 @@
 #include "Renderer/Renderer.h"
 #include "Scene/SceneManager.h"
 #include "Utils/ProjectManager.h"
-#include "Scene/SelectionManager.h"
 #include "Physics/PhysicsEngine.h"
 #include "LayerStack.h"
 #include "Asset/AssetRegistry.h"
@@ -11,8 +10,15 @@
 
 namespace rv {
 
-class EditorCamera;
+class Camera;
 class ICamera;
+class RenderLayer;
+
+enum class EngineMode
+{
+	RUNTIME,
+	EDITOR
+};
 
 class Engine
 {
@@ -43,14 +49,15 @@ public:
 	bool LoadStartScene();
 	bool OpenProject(const std::string& projectFilePath);
 
-	EditorCamera* GetEditorCamera() const noexcept { return m_EditorCamera; }
+	void SetCameraOverride(Camera* camera) noexcept { m_CameraOverride = camera; }
+	Camera* GetCameraOverride() const noexcept { return m_CameraOverride; }
 	Camera* GetCamera() noexcept;
 
+	void SetMode(EngineMode mode) noexcept { m_Mode = mode; }
+	EngineMode GetMode() const noexcept { return m_Mode; }
+	bool IsEditorMode() const noexcept { return m_Mode == EngineMode::EDITOR; }
+
 	RenderLayer& GetRenderLayer() noexcept { return *m_RenderLayer; }
-
-	inline void SetEditorCamera(EditorCamera* editorCam) { m_EditorCamera = editorCam; }
-
-	SelectionManager Selection;
 
 private:
 
@@ -64,7 +71,8 @@ private:
 	bool m_IsRunning = true;
 
 	static Engine* s_Instance;
-	EditorCamera* m_EditorCamera = nullptr;
+	Camera* m_CameraOverride = nullptr;
+	EngineMode m_Mode = EngineMode::RUNTIME;
 	Window m_Window;
 	Renderer m_Renderer;
 	ProjectManager m_ProjectManager;

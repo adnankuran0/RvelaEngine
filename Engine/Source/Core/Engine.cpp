@@ -7,7 +7,6 @@
 #include "Event/EventManager.h"
 #include "Time.h"
 #include "Profiler.h"
-#include <Renderer/EditorCamera.h>
 #include <Event/MouseEvents.h>
 #include "Renderer/DebugRenderer.h"
 #include "Asset/AssetManager.h"
@@ -46,7 +45,6 @@ Engine::Engine(const WindowData& windowData)
 	m_SceneManager.Init();
 	m_RenderLayer = new RenderLayer(this);
 	PushLayer(m_RenderLayer);
-	Selection = SelectionManager(m_RenderLayer);
 }
 
 bool Engine::LoadProject(const std::string& projectFilePath)
@@ -263,9 +261,9 @@ Camera* Engine::GetCamera() noexcept
 	Scene& scene = m_SceneManager.GetActiveScene();
 	Camera* sceneCamera = scene.GetCameraSystem().GetActiveCamera();
 
-	bool useEditorCamera = scene.GetState() == SceneState::EDIT || !sceneCamera;
+	bool useOverride = (m_CameraOverride != nullptr) && (scene.GetState() == SceneState::EDIT || !sceneCamera);
 
-	return useEditorCamera ? m_EditorCamera : sceneCamera;
+	return useOverride ? m_CameraOverride : sceneCamera;
 }
 
 void Engine::Render()

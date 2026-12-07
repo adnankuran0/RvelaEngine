@@ -15,7 +15,7 @@
 
 namespace rv {
 
-void UIRenderPass::Render(Scene* scene, float viewportWidth, float viewportHeight)
+void UIRenderPass::Render(Scene* scene, float viewportWidth, float viewportHeight, Camera* camera)
 {
     if (!scene) return;
 
@@ -28,7 +28,8 @@ void UIRenderPass::Render(Scene* scene, float viewportWidth, float viewportHeigh
     GLboolean cullFaceWasEnabled = glIsEnabled(GL_CULL_FACE);
     GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
 
-    Camera* camera = Engine::Get() ? Engine::Get()->GetCamera() : nullptr;
+    if (!camera && Engine::Get())
+        camera = Engine::Get()->GetCamera();
 
     struct CanvasEntry {
         entt::entity entity;
@@ -111,7 +112,7 @@ void UIRenderPass::Render(Scene* scene, float viewportWidth, float viewportHeigh
     if (blendWasEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
 }
 
-void UIRenderPass::RenderEntityIDs(Scene* scene, float viewportWidth, float viewportHeight)
+void UIRenderPass::RenderEntityIDs(Scene* scene, float viewportWidth, float viewportHeight, Camera* camera)
 {
     if (!scene) return;
 
@@ -122,7 +123,8 @@ void UIRenderPass::RenderEntityIDs(Scene* scene, float viewportWidth, float view
         s_UIEntityShader = std::make_shared<Shader>("UI_EntityBuffer", ENGINE_PATH("Shaders\\ui_entitybuffer.glsl"));
     }
 
-    Camera* camera = Engine::Get() ? Engine::Get()->GetCamera() : nullptr;
+    if (!camera && Engine::Get())
+        camera = Engine::Get()->GetCamera();
 
     GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
     GLboolean depthTestWasEnabled = glIsEnabled(GL_DEPTH_TEST);
@@ -211,7 +213,7 @@ void UIRenderPass::RenderEntityIDs(Scene* scene, float viewportWidth, float view
     if (cullFaceWasEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
 }
 
-void UIRenderPass::RenderSelectionMask(Scene* scene, entt::entity selectedEntity, float viewportWidth, float viewportHeight)
+void UIRenderPass::RenderSelectionMask(Scene* scene, entt::entity selectedEntity, float viewportWidth, float viewportHeight, Camera* camera)
 {
     if (!scene || !scene->GetRegistry().valid(selectedEntity)) return;
 
@@ -219,7 +221,8 @@ void UIRenderPass::RenderSelectionMask(Scene* scene, entt::entity selectedEntity
 
     if (!scene->HasComponent<RectTransformComponent>(selectedEntity)) return;
 
-    Camera* camera = Engine::Get() ? Engine::Get()->GetCamera() : nullptr;
+    if (!camera && Engine::Get())
+        camera = Engine::Get()->GetCamera();
 
     entt::entity canvasEntity = selectedEntity;
     while (canvasEntity != entt::null && !scene->HasComponent<UICanvasComponent>(canvasEntity))

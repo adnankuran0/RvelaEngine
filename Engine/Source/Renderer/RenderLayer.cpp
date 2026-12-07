@@ -188,7 +188,7 @@ void RenderLayer::OnRender()
 		}
 	}
 
-	scene.GetUISystem().Render(&scene, (float)m_Context.viewportWidth, (float)m_Context.viewportHeight);
+	scene.GetUISystem().Render(&scene, (float)m_Context.viewportWidth, (float)m_Context.viewportHeight, m_Context.camera);
 
 	if (finalFB != 0)
 	{
@@ -203,7 +203,7 @@ void RenderLayer::OnRender()
 void RenderLayer::CollectRenderCommands(Scene* scene)
 {
 
-	Camera* camera = Engine::Get()->GetCamera();
+	Camera* camera = m_Context.camera;
 	glm::vec3 camPos = camera->Position;
 
 	auto view = scene->GetRegistry().view<TransformComponent, MeshComponent, MeshRendererComponent, MaterialComponent> (entt::exclude<ParticleEmitterComponent>);

@@ -14,6 +14,8 @@
 namespace rv {
 
 class Engine;
+class EditorCamera;
+class SelectionManager;
 
 class Viewport : public EditorPanel
 {
@@ -21,6 +23,8 @@ public:
 	Viewport() : EditorPanel("Viewport", true) {}
 public:
 	void Draw(Engine* engine, bool orbitDragActive = false);
+	void SetEditorCamera(EditorCamera* camera) noexcept { m_EditorCamera = camera; }
+	void SetSelectionManager(SelectionManager* selectionManager) noexcept { m_SelectionManager = selectionManager; }
 
 	bool ContainsPoint(const glm::vec2& point) const;
 	void OpenContextMenu(const ImVec2& mousePos) { m_PendingContextMenu = true; m_ContextMenuMousePos = mousePos; }
@@ -109,6 +113,9 @@ private:
 	ImVec2 m_ContextMenuMousePos{ 0.0f, 0.0f };
 	glm::vec3 m_ContextSpawnPos{ 0.0f };
 	std::optional<glm::vec3> m_ContextSpawnNormal;
+
+	EditorCamera* m_EditorCamera = nullptr;
+	SelectionManager* m_SelectionManager = nullptr;
 };
 
 }

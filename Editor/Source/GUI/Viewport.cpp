@@ -11,6 +11,7 @@
 #include "Renderer/DebugRenderer.h"
 #include "Input/Input.h"
 #include "Renderer/EditorCamera.h"
+#include "Scene/SelectionManager.h"
 #include "Render/GizmoPass.h"
 #include "EditorSettings.h"
 #include "EditorSelection.h"
@@ -1252,7 +1253,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         ImGui::EndPopup();
     }
 
-    EditorCamera* cam = engine->GetEditorCamera();
+    EditorCamera* cam = m_EditorCamera;
     if (cam && ImGui::BeginPopup("CameraSettingsPopup"))
     {
         ImGui::TextDisabled("Camera Settings");
@@ -1642,7 +1643,7 @@ void Viewport::DrawDebugBufferBadge(Engine* engine, ImVec2& displayPos, ImVec2& 
 
 void Viewport::DrawOrientationGizmo(Engine* engine, ImVec2& displayPos, ImVec2& displaySize)
 {
-    EditorCamera* cam = engine->GetEditorCamera();
+    EditorCamera* cam = m_EditorCamera;
     if (!cam) return;
 
     const float gizmoSize = 96.0f;
@@ -1830,7 +1831,7 @@ void Viewport::HandleSelection(Engine* engine, ImVec2& displayPos, ImVec2& displ
                 uint32_t rectW = (fboMaxX >= fboMinX) ? (fboMaxX - fboMinX + 1) : 1;
                 uint32_t rectH = (fboMaxY >= fboMinY) ? (fboMaxY - fboMinY + 1) : 1;
 
-                auto pickedIDs = engine->Selection.PickRect(fboMinX, fboMinY, rectW, rectH);
+                auto pickedIDs = m_SelectionManager ? m_SelectionManager->PickRect(fboMinX, fboMinY, rectW, rectH) : std::vector<uint32_t>{};
 
                 std::unordered_set<entt::entity> resolvedSet;
                 auto& scene = engine->GetActiveScene();
@@ -1845,7 +1846,7 @@ void Viewport::HandleSelection(Engine* engine, ImVec2& displayPos, ImVec2& displ
                     }
                 }
 
-                if (auto* cam = engine->GetEditorCamera())
+                if (auto* cam = m_EditorCamera)
                 {
                     glm::mat4 viewProj = cam->GetProjectionMatrix() * cam->GetViewMatrix();
                     auto view = reg.view<TransformComponent>();
@@ -1899,7 +1900,7 @@ void Viewport::HandleSelection(Engine* engine, ImVec2& displayPos, ImVec2& displ
                 uint32_t fboX = static_cast<uint32_t>(normX * (fboWidth - 1));
                 uint32_t fboY = static_cast<uint32_t>((1.0f - normY) * (fboHeight - 1));
 
-                uint32_t pickedID = engine->Selection.Pick(fboX, fboY);
+                uint32_t pickedID = m_SelectionManager ? m_SelectionManager->Pick(fboX, fboY) : 0;
 
                 if (pickedID != 0)
                 {
@@ -2221,7 +2222,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                                 uint32_t fboX = static_cast<uint32_t>(normX * (fboWidth - 1));
                                 uint32_t fboY = static_cast<uint32_t>((1.0f - normY) * (fboHeight - 1));
 
-                                uint32_t pickedID = engine->Selection.Pick(fboX, fboY);
+                                uint32_t pickedID = m_SelectionManager ? m_SelectionManager->Pick(fboX, fboY) : 0;
                                 if (pickedID != 0)
                                 {
                                     entt::entity e = static_cast<entt::entity>(pickedID);
@@ -2515,7 +2516,7 @@ glm::vec3 Viewport::CalculateSpawnPosition(Engine* engine, const ImVec2& mousePo
 {
     m_ContextSpawnNormal = std::nullopt;
 
-    auto* cam = engine->GetEditorCamera();
+    auto* cam = m_EditorCamera;
     if (!cam)
         return glm::vec3(0.0f);
 
@@ -2557,7 +2558,7 @@ glm::vec3 Viewport::CalculateSpawnPosition(Engine* engine, const ImVec2& mousePo
     float normY = std::clamp(mouseY / displaySize.y, 0.0f, 1.0f);
     uint32_t fboX = static_cast<uint32_t>(normX * (fboWidth - 1));
     uint32_t fboY = static_cast<uint32_t>((1.0f - normY) * (fboHeight - 1));
-    uint32_t pickedID = engine->Selection.Pick(fboX, fboY);
+    uint32_t pickedID = m_SelectionManager ? m_SelectionManager->Pick(fboX, fboY) : 0;
 
     if (pickedID != 0)
     {

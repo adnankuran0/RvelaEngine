@@ -2,6 +2,7 @@
 
 #include "Core/Layer.h"
 #include "Renderer/EditorCamera.h"
+#include "Scene/SelectionManager.h"
 #include "Asset/AssetImportPipeline.h"
 #include "GUI/Style.h"
 #include "GUI/MenuBar.h"
@@ -43,6 +44,7 @@ public:
     void Render();
 
     EditorCamera& GetEditorCamera() { return m_EditorCamera; }
+    SelectionManager& GetSelectionManager() noexcept { return m_SelectionManager; }
     void ResetLayout();
 
     bool OpenProject(const std::string& projectFilePath);
@@ -77,6 +79,7 @@ private:
 
     AssetImportPipeline m_AssetImportPipeline;
     EditorCamera m_EditorCamera;
+    SelectionManager m_SelectionManager;
     rv::Engine* m_Engine;
     bool m_ShowUI = true;
     bool m_ShowGrid = true;
