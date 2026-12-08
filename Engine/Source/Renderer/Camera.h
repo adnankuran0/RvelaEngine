@@ -1,7 +1,7 @@
 #pragma once
 #include <glm/gtc/matrix_transform.hpp>
-#include "AABB.h"
-#include <Renderer/Frustum.h>
+#include "Math/AABB.h"
+#include "Math/Frustum.h"
 
 namespace rv {
 

@@ -4,7 +4,7 @@
 #include "Asset/AssetMeta.h"
 #include "Asset/AssetRegistry.h"
 #include "Asset/AssetManager.h"
-#include "Renderer/AABB.h"
+#include "Math/AABB.h"
 #include "Core/Log.h"
 #include <fstream>
 #include <algorithm>

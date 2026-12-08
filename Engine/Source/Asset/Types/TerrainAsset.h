@@ -1,7 +1,7 @@
 #pragma once
 #include "Asset/Asset.h"
 #include "Asset/AssetUUID.h"
-#include "Renderer/AABB.h"
+#include "Math/AABB.h"
 #include "Renderer/Sampler.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>

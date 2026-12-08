@@ -3,7 +3,7 @@
 #include "VertexBuffer.h"
 #include "ElementBuffer.h"
 #include "BufferLayout.h"
-#include "AABB.h"
+#include "Math/AABB.h"
 #include <vector>
 
 namespace rv {

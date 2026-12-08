@@ -2,7 +2,7 @@
 #include "CharacterContactListener.h"
 #include "UserData.h"
 #include "CollisionFilter.h"
-#include "Math/RvelaMath.h"
+#include "Math/JoltMath.h"
 #include "Jolt/Physics/PhysicsSystem.h"
 
 using namespace rv::Physics;

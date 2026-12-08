@@ -1,6 +1,6 @@
 #pragma once
 #include "Renderer/GPUMesh.h"
-#include <Renderer/AABB.h>
+#include "Math/AABB.h"
 #include "Asset/Types/MeshAsset.h"
 #include "Core/Ref.h"
 #include <memory>

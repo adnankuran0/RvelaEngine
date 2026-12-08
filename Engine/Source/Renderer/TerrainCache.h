@@ -10,7 +10,7 @@
 #include "Renderer/MaterialInstance.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TransformComponent.h"
-#include "Renderer/Frustum.h"
+#include "Math/Frustum.h"
 #include "Renderer/Camera.h"
 #include "Renderer/Shader.h"
 #include "Renderer/GPUMesh.h"

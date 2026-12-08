@@ -3,7 +3,7 @@
 #include "Asset/Types/TerrainAsset.h"
 #include "Asset/AssetManager.h"
 #include "Scene/Components/TransformComponent.h"
-#include "Renderer/AABB.h"
+#include "Math/AABB.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 

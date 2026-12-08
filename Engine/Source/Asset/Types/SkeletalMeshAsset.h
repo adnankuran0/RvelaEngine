@@ -1,6 +1,6 @@
 #pragma once
 #include "Asset/Asset.h"
-#include "Renderer/AABB.h"
+#include "Math/AABB.h"
 #include <span>
 #include <glm/glm.hpp>
 

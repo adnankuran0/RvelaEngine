@@ -49,6 +49,7 @@
 #include "Asset/AssetManager.h"
 #include "Asset/AssetMeta.h"
 #include "Math/RvelaMath.h"
+#include "Math/Intersection.h"
 #include "Physics/PhysicsSystem.h"
 #include "Physics/PhysicsWorld.h"
 #include "Style.h"
@@ -226,8 +227,7 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
         {
             m_InitialTransforms.clear();
             m_InitialGizmoMatrix = preManipulateMatrix;
-            glm::vec3 sk; glm::vec4 p;
-            glm::decompose(m_InitialGizmoMatrix, m_InitialGizmoScale, m_InitialGizmoRot, m_InitialGizmoPos, sk, p);
+            rv::math::DecomposeToQuat(m_InitialGizmoMatrix, m_InitialGizmoScale, m_InitialGizmoRot, m_InitialGizmoPos);
 
             for (auto e : selectedEntities)
             {
@@ -236,7 +236,7 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
                     auto& eTc = reg.get<TransformComponent>(e);
                     InitialTransform initTr;
                     initTr.worldMatrix = eTc.GetWorldMatrix();
-                    glm::decompose(initTr.worldMatrix, initTr.worldScale, initTr.worldRot, initTr.worldPos, sk, p);
+                    rv::math::DecomposeToQuat(initTr.worldMatrix, initTr.worldScale, initTr.worldRot, initTr.worldPos);
                     initTr.localPos = eTc.GetPosition();
                     initTr.localRot = eTc.GetRotation();
                     initTr.localScale = eTc.GetScale();
@@ -263,10 +263,9 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
             }
 
             glm::mat4 localM = glm::inverse(parentWorld) * targetWorld;
-            glm::vec3 lPos, lScale, skew;
+            glm::vec3 lPos, lScale;
             glm::quat lRot;
-            glm::vec4 persp;
-            glm::decompose(localM, lScale, lRot, lPos, skew, persp);
+            rv::math::DecomposeToQuat(localM, lScale, lRot, lPos);
 
             auto& targetTc = reg.get<TransformComponent>(target);
             targetTc.SetPosition(lPos);
@@ -276,10 +275,9 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
             targetTc.SetDirty(true);
         };
 
-        glm::vec3 curGizmoPos, curGizmoScale, sk;
+        glm::vec3 curGizmoPos, curGizmoScale;
         glm::quat curGizmoRot;
-        glm::vec4 persp;
-        glm::decompose(m_ActiveGizmoMatrix, curGizmoScale, curGizmoRot, curGizmoPos, sk, persp);
+        rv::math::DecomposeToQuat(m_ActiveGizmoMatrix, curGizmoScale, curGizmoRot, curGizmoPos);
 
         if (!isMultiSelect)
         {
@@ -583,8 +581,7 @@ void Viewport::DrawUIGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displayS
             m_InitialTransforms.clear();
             m_InitialRectTransforms.clear();
             m_InitialGizmoMatrix = preManipulateMatrix;
-            glm::vec3 sk; glm::vec4 p;
-            glm::decompose(m_InitialGizmoMatrix, m_InitialGizmoScale, m_InitialGizmoRot, m_InitialGizmoPos, sk, p);
+            rv::math::DecomposeToQuat(m_InitialGizmoMatrix, m_InitialGizmoScale, m_InitialGizmoRot, m_InitialGizmoPos);
 
             for (auto e : selectedEntities)
             {
@@ -608,10 +605,9 @@ void Viewport::DrawUIGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displayS
             engine->GetActiveScene().SetDirty(true);
         }
 
-        glm::vec3 curGizmoPos, curGizmoScale, sk;
+        glm::vec3 curGizmoPos, curGizmoScale;
         glm::quat curGizmoRot;
-        glm::vec4 persp;
-        glm::decompose(m_ActiveGizmoMatrix, curGizmoScale, curGizmoRot, curGizmoPos, sk, persp);
+        rv::math::DecomposeToQuat(m_ActiveGizmoMatrix, curGizmoScale, curGizmoRot, curGizmoPos);
 
         auto getParentRotation = [&](entt::entity target) -> float {
             if (scene.HasComponent<SceneTreeComponent>(target))

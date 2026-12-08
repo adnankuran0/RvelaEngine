@@ -5,7 +5,9 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
 
-void rv::math::DecomposeToQuat(const glm::mat4& transform,
+namespace rv::math {
+
+void DecomposeToQuat(const glm::mat4& transform,
     glm::vec3& outScale, glm::quat& outRotation, glm::vec3& outTranslation)
 {
     outTranslation = glm::vec3(transform[3]);
@@ -14,64 +16,27 @@ void rv::math::DecomposeToQuat(const glm::mat4& transform,
     glm::vec3 col1(transform[1]);
     glm::vec3 col2(transform[2]);
 
-    outScale.x = glm::length(col0);
-    outScale.y = glm::length(col1);
-    outScale.z = glm::length(col2);
+    float sx = glm::length(col0);
+    float sy = glm::length(col1);
+    float sz = glm::length(col2);
 
-    if (glm::determinant(glm::mat3(transform)) < 0.0f)
-        outScale.x = -outScale.x;
+    glm::mat3 rotMat(1.0f);
+    if (sx > 1e-6f) rotMat[0] = col0 / sx;
+    if (sy > 1e-6f) rotMat[1] = col1 / sy;
+    if (sz > 1e-6f) rotMat[2] = col2 / sz;
 
-    glm::mat3 rotMat(
-        col0 / (outScale.x != 0.0f ? outScale.x : 1.0f),
-        col1 / (outScale.y != 0.0f ? outScale.y : 1.0f),
-        col2 / (outScale.z != 0.0f ? outScale.z : 1.0f));
+    if (glm::determinant(rotMat) < 0.0f)
+    {
+        rotMat[0] = -rotMat[0];
+        sx = -sx;
+    }
 
+    outScale = glm::vec3(sx, sy, sz);
     outRotation = glm::normalize(glm::quat_cast(rotMat));
 }
 
-bool rv::math::RayIntersectsTriangle(const glm::vec3& rayOrigin, const glm::vec3& rayDir,
-        const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2,
-        float& t)
-{
-    const float EPSILON = 1e-8f;
-    glm::vec3 edge1 = v1 - v0;
-    glm::vec3 edge2 = v2 - v0;
-
-    glm::vec3 h = cross(rayDir, edge2);
-    float a = dot(edge1, h);
-    if (a > -EPSILON && a < EPSILON)
-        return false;
-
-    float f = 1.0f / a;
-    glm::vec3 s = rayOrigin - v0;
-    float u = f * dot(s, h);
-    if (u < 0.0f || u > 1.0f)
-        return false;
-
-    glm::vec3 q = cross(s, edge1);
-    float v = f * dot(rayDir, q);
-    if (v < 0.0f || u + v > 1.0f)
-        return false;
-
-    t = f * dot(edge2, q);
-    return t > EPSILON;
-}
-
-glm::vec3 rv::math::ScreenPosToWorldRay(const glm::vec2& mousePos, const glm::vec2& viewportSize,
-    const glm::mat4& projectionMatrix, const glm::mat4& viewMatrix)
-{
-    float x = (2.0f * mousePos.x) / viewportSize.x - 1.0f;
-    float y = 1.0f - (2.0f * mousePos.y) / viewportSize.y;
-
-    glm::vec4 rayClip = glm::vec4(x, y, -1.0f, 1.0f);
-    glm::vec4 rayEye = glm::inverse(projectionMatrix) * rayClip;
-    rayEye = glm::vec4(rayEye.x, rayEye.y, -1.0f, 0.0f);
-
-    glm::vec4 rayWorld = glm::inverse(viewMatrix) * rayEye;
-    return glm::normalize(glm::vec3(rayWorld));
-}
-
-void rv::math::DecomposeToEulerAngles(const glm::mat4& worldMatrix, glm::vec3& scale, glm::vec3& rotationDegrees, glm::vec3& translation)
+void DecomposeToEulerAngles(const glm::mat4& worldMatrix,
+    glm::vec3& scale, glm::vec3& rotationDegrees, glm::vec3& translation)
 {
     glm::vec3 skew;
     glm::vec4 perspective;
@@ -80,12 +45,15 @@ void rv::math::DecomposeToEulerAngles(const glm::mat4& worldMatrix, glm::vec3& s
     rotationDegrees = glm::degrees(glm::eulerAngles(orientation));
 }
 
-glm::quat rv::math::EulerToQuat(const glm::vec3& eulerDegrees) {
+glm::quat EulerToQuat(const glm::vec3& eulerDegrees)
+{
     glm::vec3 radians = glm::radians(eulerDegrees);
     return glm::quat(radians);
 }
 
-glm::vec3 rv::math::QuatToEuler(const glm::quat& q) {
+glm::vec3 QuatToEuler(const glm::quat& q)
+{
     return glm::degrees(glm::eulerAngles(q));
 }
 
+}

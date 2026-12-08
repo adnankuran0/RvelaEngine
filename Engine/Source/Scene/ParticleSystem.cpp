@@ -3,16 +3,9 @@
 #include "Scene/Scene.h"
 #include <glm/gtc/random.hpp>
 #include <glm/gtx/quaternion.hpp>
-#include "Math/RvelaMath.h"
+#include "Math/Random.h"
 
 using namespace rv;
-
-// TODO: move to rv::math
-static float RandomFloat(float min, float max)
-{
-	if (min >= max) return min;
-	return min + static_cast<float>(rand()) / (static_cast<float>(RAND_MAX / (max - min)));
-}
 
 void EmitterParticlePool::Resize(uint32_t newCapacity)
 {
@@ -137,20 +130,20 @@ void ParticleSystem::SpawnParticles(ParticleEmitterComponent& emitter, EmitterPa
 		pool.position[idx] = CalculateSpawnPosition(emitter, transform);
 		pool.velocity[idx] = CalculateInitialVelocity(emitter, transform);
 
-		float accelVal = RandomFloat(emitter.linearAccelMin, emitter.linearAccelMax);
+		float accelVal = rv::math::RandomFloat(emitter.linearAccelMin, emitter.linearAccelMax);
 		pool.acceleration[idx] = (glm::length2(pool.velocity[idx]) > 0.0001f) ? glm::normalize(pool.velocity[idx]) * accelVal : glm::vec3(0.0f);
 
-		pool.damping[idx] = RandomFloat(emitter.dampingMin, emitter.dampingMax);
+		pool.damping[idx] = rv::math::RandomFloat(emitter.dampingMin, emitter.dampingMax);
 		pool.currentLife[idx] = 0.0f;
 
-		float randLifetimeFactor = 1.0f - RandomFloat(0.0f, emitter.lifetimeRandomness);
+		float randLifetimeFactor = 1.0f - rv::math::RandomFloat(0.0f, emitter.lifetimeRandomness);
 		pool.maxLife[idx] = std::max(0.01f, emitter.lifetime * randLifetimeFactor);
 
-		pool.startScale[idx] = RandomFloat(emitter.scaleMin, emitter.scaleMax);
+		pool.startScale[idx] = rv::math::RandomFloat(emitter.scaleMin, emitter.scaleMax);
 		pool.endScale[idx] = emitter.scaleEnd;
 
-		pool.rotation[idx] = glm::radians(RandomFloat(emitter.rotationMin, emitter.rotationMax));
-		pool.rotationSpeed[idx] = glm::radians(RandomFloat(emitter.angularVelocityMin, emitter.angularVelocityMax));
+		pool.rotation[idx] = glm::radians(rv::math::RandomFloat(emitter.rotationMin, emitter.rotationMax));
+		pool.rotationSpeed[idx] = glm::radians(rv::math::RandomFloat(emitter.angularVelocityMin, emitter.angularVelocityMax));
 
 		pool.startColor[idx] = emitter.startColor;
 		pool.endColor[idx] = emitter.endColor;
@@ -174,9 +167,9 @@ glm::vec3 ParticleSystem::CalculateSpawnPosition(const ParticleEmitterComponent&
 		break;
 	case ParticleEmitterShape::Box:
 		spawnPos = glm::vec3(
-			RandomFloat(-emitter.shapeDimensions.x, emitter.shapeDimensions.x),
-			RandomFloat(-emitter.shapeDimensions.y, emitter.shapeDimensions.y),
-			RandomFloat(-emitter.shapeDimensions.z, emitter.shapeDimensions.z)
+			rv::math::RandomFloat(-emitter.shapeDimensions.x, emitter.shapeDimensions.x),
+			rv::math::RandomFloat(-emitter.shapeDimensions.y, emitter.shapeDimensions.y),
+			rv::math::RandomFloat(-emitter.shapeDimensions.z, emitter.shapeDimensions.z)
 		);
 		break;
 	}
@@ -203,7 +196,7 @@ glm::vec3 ParticleSystem::CalculateInitialVelocity(const ParticleEmitterComponen
 	glm::vec3 randDir = glm::ballRand(1.0f);
 	glm::vec3 finalDir = glm::normalize(glm::mix(baseDir, randDir, glm::sin(spreadRad)));
 
-	float speed = RandomFloat(emitter.linearVelocityMin, emitter.linearVelocityMax);
+	float speed = rv::math::RandomFloat(emitter.linearVelocityMin, emitter.linearVelocityMax);
 	return finalDir * speed;
 }
 
@@ -278,7 +271,7 @@ void ParticleSystem::UpdateSpawning(ParticleEmitterComponent& emitter, const Tra
 
 		if (emitter.randomness > 0.0f && targetSpawned > emitter.cycleSpawnCount)
 		{
-			float jitter = RandomFloat(-emitter.randomness, emitter.randomness) * 0.5f;
+			float jitter = rv::math::RandomFloat(-emitter.randomness, emitter.randomness) * 0.5f;
 			int32_t jittered = static_cast<int32_t>(targetSpawned) + static_cast<int32_t>(jitter * emitter.amount);
 			targetSpawned = static_cast<uint32_t>(glm::clamp(jittered, 0, static_cast<int32_t>(emitter.amount)));
 		}

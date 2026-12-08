@@ -36,6 +36,7 @@
 #include <Scene/Components/UUIDComponent.h>
 
 #include "Math/RvelaMath.h"
+#include "Math/JoltMath.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/PrefabAsset.h"
 #include "Asset/Types/MeshAsset.h"
@@ -1036,32 +1037,6 @@ struct ProtoColliderPart
 	glm::vec3 localScale{ 1.0f };
 };
 
-void DecomposeMatrixTRS(const glm::mat4& m, glm::vec3& outPos, glm::quat& outRot, glm::vec3& outScale)
-{
-	outPos = glm::vec3(m[3]);
-	glm::vec3 col0(m[0]);
-	glm::vec3 col1(m[1]);
-	glm::vec3 col2(m[2]);
-
-	float sx = glm::length(col0);
-	float sy = glm::length(col1);
-	float sz = glm::length(col2);
-
-	glm::mat3 rotM(1.0f);
-	if (sx > 1e-6f) rotM[0] = col0 / sx;
-	if (sy > 1e-6f) rotM[1] = col1 / sy;
-	if (sz > 1e-6f) rotM[2] = col2 / sz;
-
-	if (glm::determinant(rotM) < 0.0f)
-	{
-		rotM[0] = -rotM[0];
-		sx = -sx;
-	}
-
-	outScale = glm::vec3(sx, sy, sz);
-	outRot = glm::normalize(glm::quat_cast(rotM));
-}
-
 void AppendPartShape(
 	std::vector<ProtoColliderPart>& out,
 	const JPH::ShapeSettings::ShapeResult& shapeRes,
@@ -1178,7 +1153,7 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(const TerrainTreeProt
 		const auto& ej = entities[i];
 		glm::vec3 entPos(0.0f), entScale(1.0f);
 		glm::quat entRot(1.0f, 0.0f, 0.0f, 0.0f);
-		DecomposeMatrixTRS(worldLocal[i], entPos, entRot, entScale);
+		rv::math::DecomposeToQuat(worldLocal[i], entScale, entRot, entPos);
 
 		if (ej.contains("BoxColliderComponent") && ej["BoxColliderComponent"].is_object())
 		{
