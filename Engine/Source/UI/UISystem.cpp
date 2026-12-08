@@ -22,7 +22,6 @@ void UISystem::Update(Scene* scene, float dt, const glm::vec2& viewportSize, con
     if (!scene) return;
 
     UILayout::UpdateCanvasLayouts(scene, viewportSize.x, viewportSize.y);
-
     UIInteraction::UpdateInteractions(scene, dt, viewportSize, mousePos, mousePressed, mouseHeld, mouseReleased);
 }
 
@@ -39,16 +38,6 @@ void UISystem::RenderEntityIDs(Scene* scene, float viewportWidth, float viewport
 void UISystem::RenderSelectionMask(Scene* scene, entt::entity selectedEntity, float viewportWidth, float viewportHeight, Camera* camera)
 {
     UIRenderPass::RenderSelectionMask(scene, selectedEntity, viewportWidth, viewportHeight, camera);
-}
-
-void UISystem::UpdateLayoutRecursively(Scene* scene, entt::entity entity, const glm::vec2& parentPos, const glm::vec2& parentSize, const glm::vec2& parentCenter, float parentRotation)
-{
-    UILayout::UpdateLayoutRecursively(scene, entity, parentPos, parentSize, parentCenter, parentRotation);
-}
-
-void UISystem::DispatchLuaCallback(Scene* scene, entt::entity entity, const std::string& callbackName, float param)
-{
-    UIInteraction::DispatchLuaCallback(scene, entity, callbackName, param);
 }
 
 }

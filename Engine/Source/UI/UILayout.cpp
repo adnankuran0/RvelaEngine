@@ -10,15 +10,102 @@
 
 namespace rv {
 
+namespace {
+
+void EnsureRectTransformsForUIEntities(Scene* scene)
+{
+    auto& registry = scene->GetRegistry();
+    std::vector<entt::entity> missing;
+    for (auto entity : registry.view<entt::entity>())
+    {
+        if (!scene->HasComponent<RectTransformComponent>(entity) && UILayout::HasAnyUIComponent(scene, entity))
+        {
+            missing.push_back(entity);
+        }
+    }
+
+    for (auto entity : missing)
+    {
+        scene->AddComponent<RectTransformComponent>(entity);
+    }
+}
+
+void ApplyLayoutGroup(Scene* scene, entt::entity entity, const std::vector<entt::entity>& children, const glm::vec2& currentSize)
+{
+    const auto& lg = scene->GetComponent<UILayoutGroupComponent>(entity);
+    const float usableW = std::max(0.0f, currentSize.x - lg.padding.x - lg.padding.z);
+    const float usableH = std::max(0.0f, currentSize.y - lg.padding.y - lg.padding.w);
+
+    if (lg.type == UILayoutType::Vertical)
+    {
+        float currentTopY = currentSize.y - lg.padding.y;
+        for (auto child : children)
+        {
+            if (!scene->IsEntityActive(child) || !scene->HasComponent<RectTransformComponent>(child))
+                continue;
+
+            auto& childRect = scene->GetComponent<RectTransformComponent>(child);
+            if (lg.controlChildWidth)
+                childRect.size.x = usableW;
+
+            const float childW = childRect.size.x * childRect.scale.x;
+            const float childH = childRect.size.y * childRect.scale.y;
+
+            float childX = lg.padding.x;
+            if (lg.alignment == UIChildAlignment::Center)
+                childX += (usableW - childW) * 0.5f;
+            else if (lg.alignment == UIChildAlignment::End)
+                childX += usableW - childW;
+
+            childRect.anchorMin = { 0.0f, 0.0f };
+            childRect.anchorMax = { 0.0f, 0.0f };
+            childRect.pivot = { 0.0f, 0.0f };
+            childRect.position = { childX, currentTopY - childH };
+
+            currentTopY -= (childH + lg.spacing);
+        }
+        return;
+    }
+
+    float currentLeftX = lg.padding.x;
+    for (auto child : children)
+    {
+        if (!scene->IsEntityActive(child) || !scene->HasComponent<RectTransformComponent>(child))
+            continue;
+
+        auto& childRect = scene->GetComponent<RectTransformComponent>(child);
+        if (lg.controlChildHeight)
+            childRect.size.y = usableH;
+
+        const float childW = childRect.size.x * childRect.scale.x;
+        const float childH = childRect.size.y * childRect.scale.y;
+
+        float childY = lg.padding.w;
+        if (lg.alignment == UIChildAlignment::Center)
+            childY += (usableH - childH) * 0.5f;
+        else if (lg.alignment == UIChildAlignment::End)
+            childY += usableH - childH;
+
+        childRect.anchorMin = { 0.0f, 0.0f };
+        childRect.anchorMax = { 0.0f, 0.0f };
+        childRect.pivot = { 0.0f, 0.0f };
+        childRect.position = { currentLeftX, childY };
+
+        currentLeftX += (childW + lg.spacing);
+    }
+}
+
+} // namespace
+
 glm::vec2 UILayout::RotatePoint(const glm::vec2& point, const glm::vec2& pivot, float rotationDegrees)
 {
     if (rotationDegrees == 0.0f) return point;
-    float rad = glm::radians(rotationDegrees);
-    float cosR = std::cos(rad);
-    float sinR = std::sin(rad);
+    const float rad = glm::radians(rotationDegrees);
+    const float cosR = std::cos(rad);
+    const float sinR = std::sin(rad);
 
-    float dx = point.x - pivot.x;
-    float dy = point.y - pivot.y;
+    const float dx = point.x - pivot.x;
+    const float dy = point.y - pivot.y;
 
     return glm::vec2(
         pivot.x + dx * cosR - dy * sinR,
@@ -26,27 +113,68 @@ glm::vec2 UILayout::RotatePoint(const glm::vec2& point, const glm::vec2& pivot, 
     );
 }
 
+glm::vec2 UILayout::ScreenToRectSpace(const glm::vec2& point, const glm::vec4& rect, float rotationDegrees)
+{
+    if (rotationDegrees == 0.0f)
+        return point;
+
+    const glm::vec2 center = { (rect.x + rect.z) * 0.5f, (rect.y + rect.w) * 0.5f };
+    return RotatePoint(point, center, -rotationDegrees);
+}
+
 bool UILayout::IsPointInRect(const glm::vec2& point, const glm::vec4& rect, float rotationDegrees)
 {
-    if (rotationDegrees == 0.0f) {
-        return point.x >= rect.x && point.x <= rect.z &&
-               point.y >= rect.y && point.y <= rect.w;
+    const glm::vec2 localPoint = ScreenToRectSpace(point, rect, rotationDegrees);
+    return localPoint.x >= rect.x && localPoint.x <= rect.z &&
+           localPoint.y >= rect.y && localPoint.y <= rect.w;
+}
+
+bool UILayout::HasAnyUIComponent(Scene* scene, entt::entity entity)
+{
+    if (!scene) return false;
+    return scene->HasComponent<UIButtonComponent>(entity) ||
+           scene->HasComponent<UIImageComponent>(entity) ||
+           scene->HasComponent<UITextComponent>(entity) ||
+           scene->HasComponent<UISliderComponent>(entity) ||
+           scene->HasComponent<UIProgressBarComponent>(entity) ||
+           scene->HasComponent<UICheckboxComponent>(entity) ||
+           scene->HasComponent<UIPanelComponent>(entity) ||
+           scene->HasComponent<UITextInputComponent>(entity) ||
+           scene->HasComponent<UIScrollRectComponent>(entity) ||
+           scene->HasComponent<UITabContainerComponent>(entity);
+}
+
+bool UILayout::ComputeVerticalScrollbarRects(const glm::vec4& screenRect, const UIScrollRectComponent& scroll, glm::vec4& outTrackRect, glm::vec4& outThumbRect)
+{
+    const float viewH = screenRect.w - screenRect.y;
+    if (!scroll.showScrollbar || !scroll.vertical || scroll.contentSize.y <= viewH || viewH <= 0.0f)
+        return false;
+
+    outTrackRect = glm::vec4(screenRect.z - scroll.scrollbarWidth, screenRect.y, screenRect.z, screenRect.w);
+    const float thumbH = std::max(20.0f, viewH * (viewH / scroll.contentSize.y));
+    const float maxTravel = viewH - thumbH;
+    const float thumbY = screenRect.w - thumbH - (scroll.scrollPosition.y * maxTravel);
+    outThumbRect = glm::vec4(outTrackRect.x, thumbY, outTrackRect.z, thumbY + thumbH);
+    return true;
+}
+
+std::vector<UICanvasEntry> UILayout::CollectSortedCanvases(Scene* scene)
+{
+    std::vector<UICanvasEntry> canvases;
+    if (!scene) return canvases;
+
+    auto canvasView = scene->GetRegistry().view<UICanvasComponent>();
+    for (auto canvasEntity : canvasView)
+    {
+        const auto& canvas = canvasView.get<UICanvasComponent>(canvasEntity);
+        canvases.push_back({ canvasEntity, canvas.sortOrder });
     }
 
-    glm::vec2 center = { (rect.x + rect.z) * 0.5f, (rect.y + rect.w) * 0.5f };
-    float rad = glm::radians(-rotationDegrees);
-    float cosR = std::cos(rad);
-    float sinR = std::sin(rad);
+    std::stable_sort(canvases.begin(), canvases.end(), [](const UICanvasEntry& a, const UICanvasEntry& b) {
+        return a.sortOrder < b.sortOrder;
+    });
 
-    float dx = point.x - center.x;
-    float dy = point.y - center.y;
-    glm::vec2 unrotatedPoint = {
-        center.x + dx * cosR - dy * sinR,
-        center.y + dx * sinR + dy * cosR
-    };
-
-    return unrotatedPoint.x >= rect.x && unrotatedPoint.x <= rect.z &&
-           unrotatedPoint.y >= rect.y && unrotatedPoint.y <= rect.w;
+    return canvases;
 }
 
 glm::mat4 UILayout::CalculateWorldSpaceCanvasMatrix(Scene* scene, entt::entity canvasEntity, const UICanvasComponent& canvas, Camera* camera)
@@ -105,6 +233,19 @@ glm::mat4 UILayout::CalculateWorldSpaceCanvasMatrix(Scene* scene, entt::entity c
     return canvasWorldMatrix;
 }
 
+glm::mat4 UILayout::ComputeCanvasProjection(Scene* scene, entt::entity canvasEntity, const UICanvasComponent& canvas, float viewportWidth, float viewportHeight, Camera* camera)
+{
+    if (canvas.mode == CanvasMode::WorldSpace && camera != nullptr)
+    {
+        const glm::mat4 canvasWorldMatrix = CalculateWorldSpaceCanvasMatrix(scene, canvasEntity, canvas, camera);
+        const glm::mat4 scaleMatrix = glm::scale(glm::mat4(1.0f), glm::vec3(0.01f, 0.01f, 0.01f));
+        const glm::mat4 viewProj = camera->GetProjectionMatrix() * camera->GetViewMatrix();
+        return viewProj * canvasWorldMatrix * scaleMatrix;
+    }
+
+    return glm::ortho(0.0f, viewportWidth, 0.0f, viewportHeight, -100.0f, 100.0f);
+}
+
 void UILayout::UpdateLayoutRecursively(Scene* scene, entt::entity entity, const glm::vec2& parentPos, const glm::vec2& parentSize, const glm::vec2& parentCenter, float parentRotation)
 {
     glm::vec2 currentPos = parentPos;
@@ -115,10 +256,10 @@ void UILayout::UpdateLayoutRecursively(Scene* scene, entt::entity entity, const 
     if (scene->HasComponent<RectTransformComponent>(entity))
     {
         auto& rect = scene->GetComponent<RectTransformComponent>(entity);
-        glm::vec4 unrotatedRect = rect.CalculateScreenRect(parentPos, parentSize);
-        float width = unrotatedRect.z - unrotatedRect.x;
-        float height = unrotatedRect.w - unrotatedRect.y;
-        glm::vec2 unrotatedCenter = { (unrotatedRect.x + unrotatedRect.z) * 0.5f, (unrotatedRect.y + unrotatedRect.w) * 0.5f };
+        const glm::vec4 unrotatedRect = rect.CalculateScreenRect(parentPos, parentSize);
+        const float width = unrotatedRect.z - unrotatedRect.x;
+        const float height = unrotatedRect.w - unrotatedRect.y;
+        const glm::vec2 unrotatedCenter = { (unrotatedRect.x + unrotatedRect.z) * 0.5f, (unrotatedRect.y + unrotatedRect.w) * 0.5f };
 
         currentCenter = RotatePoint(unrotatedCenter, parentCenter, parentRotation);
         currentRotation = parentRotation + rect.rotation;
@@ -135,102 +276,39 @@ void UILayout::UpdateLayoutRecursively(Scene* scene, entt::entity entity, const 
         currentSize = { width, height };
     }
 
-    if (scene->HasComponent<SceneTreeComponent>(entity))
+    if (!scene->HasComponent<SceneTreeComponent>(entity))
+        return;
+
+    const auto& children = scene->GetComponent<SceneTreeComponent>(entity).children;
+
+    if (scene->HasComponent<UILayoutGroupComponent>(entity))
     {
-        const auto& children = scene->GetComponent<SceneTreeComponent>(entity).children;
+        ApplyLayoutGroup(scene, entity, children, currentSize);
+    }
 
-        if (scene->HasComponent<UILayoutGroupComponent>(entity))
-        {
-            const auto& lg = scene->GetComponent<UILayoutGroupComponent>(entity);
-            float usableW = std::max(0.0f, currentSize.x - lg.padding.x - lg.padding.z);
-            float usableH = std::max(0.0f, currentSize.y - lg.padding.y - lg.padding.w);
+    glm::vec2 childParentPos = currentPos;
+    glm::vec2 childParentSize = currentSize;
 
-            if (lg.type == UILayoutType::Vertical)
-            {
-                float currentTopY = currentSize.y - lg.padding.y;
-                for (auto child : children)
-                {
-                    if (!scene->IsEntityActive(child) || !scene->HasComponent<RectTransformComponent>(child))
-                        continue;
+    if (scene->HasComponent<UIScrollRectComponent>(entity))
+    {
+        const auto& scroll = scene->GetComponent<UIScrollRectComponent>(entity);
+        const float maxScrollX = std::max(0.0f, scroll.contentSize.x - currentSize.x);
+        const float maxScrollY = std::max(0.0f, scroll.contentSize.y - currentSize.y);
+        const float offsetX = -std::clamp(scroll.scrollPosition.x, 0.0f, 1.0f) * maxScrollX;
+        const float offsetY = std::clamp(scroll.scrollPosition.y, 0.0f, 1.0f) * maxScrollY;
+        childParentPos.x += offsetX;
+        childParentPos.y += offsetY;
+    }
 
-                    auto& childRect = scene->GetComponent<RectTransformComponent>(child);
-                    if (lg.controlChildWidth)
-                        childRect.size.x = usableW;
+    if (scene->HasComponent<UITabContainerComponent>(entity))
+    {
+        const auto& tabs = scene->GetComponent<UITabContainerComponent>(entity);
+        childParentSize.y = std::max(10.0f, currentSize.y - tabs.tabHeight);
+    }
 
-                    float childW = childRect.size.x * childRect.scale.x;
-                    float childH = childRect.size.y * childRect.scale.y;
-
-                    float childX = lg.padding.x;
-                    if (lg.alignment == UIChildAlignment::Center)
-                        childX += (usableW - childW) * 0.5f;
-                    else if (lg.alignment == UIChildAlignment::End)
-                        childX += usableW - childW;
-
-                    childRect.anchorMin = { 0.0f, 0.0f };
-                    childRect.anchorMax = { 0.0f, 0.0f };
-                    childRect.pivot = { 0.0f, 0.0f };
-                    childRect.position.x = childX;
-                    childRect.position.y = currentTopY - childH;
-
-                    currentTopY -= (childH + lg.spacing);
-                }
-            }
-            else // Horizontal
-            {
-                float currentLeftX = lg.padding.x;
-                for (auto child : children)
-                {
-                    if (!scene->IsEntityActive(child) || !scene->HasComponent<RectTransformComponent>(child))
-                        continue;
-
-                    auto& childRect = scene->GetComponent<RectTransformComponent>(child);
-                    if (lg.controlChildHeight)
-                        childRect.size.y = usableH;
-
-                    float childW = childRect.size.x * childRect.scale.x;
-                    float childH = childRect.size.y * childRect.scale.y;
-
-                    float childY = lg.padding.w;
-                    if (lg.alignment == UIChildAlignment::Center)
-                        childY += (usableH - childH) * 0.5f;
-                    else if (lg.alignment == UIChildAlignment::End)
-                        childY += usableH - childH;
-
-                    childRect.anchorMin = { 0.0f, 0.0f };
-                    childRect.anchorMax = { 0.0f, 0.0f };
-                    childRect.pivot = { 0.0f, 0.0f };
-                    childRect.position.x = currentLeftX;
-                    childRect.position.y = childY;
-
-                    currentLeftX += (childW + lg.spacing);
-                }
-            }
-        }
-
-        glm::vec2 childParentPos = currentPos;
-        glm::vec2 childParentSize = currentSize;
-
-        if (scene->HasComponent<UIScrollRectComponent>(entity))
-        {
-            const auto& scroll = scene->GetComponent<UIScrollRectComponent>(entity);
-            float maxScrollX = std::max(0.0f, scroll.contentSize.x - currentSize.x);
-            float maxScrollY = std::max(0.0f, scroll.contentSize.y - currentSize.y);
-            float offsetX = -std::clamp(scroll.scrollPosition.x, 0.0f, 1.0f) * maxScrollX;
-            float offsetY = std::clamp(scroll.scrollPosition.y, 0.0f, 1.0f) * maxScrollY;
-            childParentPos.x += offsetX;
-            childParentPos.y += offsetY;
-        }
-
-        if (scene->HasComponent<UITabContainerComponent>(entity))
-        {
-            const auto& tabs = scene->GetComponent<UITabContainerComponent>(entity);
-            childParentSize.y = std::max(10.0f, currentSize.y - tabs.tabHeight);
-        }
-
-        for (auto child : children)
-        {
-            UpdateLayoutRecursively(scene, child, childParentPos, childParentSize, currentCenter, currentRotation);
-        }
+    for (auto child : children)
+    {
+        UpdateLayoutRecursively(scene, child, childParentPos, childParentSize, currentCenter, currentRotation);
     }
 }
 
@@ -238,7 +316,9 @@ void UILayout::UpdateCanvasLayouts(Scene* scene, float viewportWidth, float view
 {
     if (!scene) return;
 
-    glm::vec2 viewportSize = { viewportWidth, viewportHeight };
+    EnsureRectTransformsForUIEntities(scene);
+
+    const glm::vec2 viewportSize = { viewportWidth, viewportHeight };
 
     auto canvasView = scene->GetRegistry().view<UICanvasComponent>();
     if (canvasView.empty())
@@ -257,7 +337,7 @@ void UILayout::UpdateCanvasLayouts(Scene* scene, float viewportWidth, float view
 
     for (auto canvasEntity : canvasView)
     {
-        auto& canvas = canvasView.get<UICanvasComponent>(canvasEntity);
+        const auto& canvas = canvasView.get<UICanvasComponent>(canvasEntity);
 
         glm::vec2 canvasPos = { 0.0f, 0.0f };
         glm::vec2 canvasSize = viewportSize;
