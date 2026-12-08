@@ -1,44 +1,45 @@
 #include "rvelapch.h"
 #include "Time.h"
-#include "GLFW/glfw3.h"
 #include <thread>
 #include <chrono>
-#include <algorithm>
 
 using namespace rv;
 
-// Static member definitions (all in seconds)
+namespace {
+    const auto s_StartTime = std::chrono::steady_clock::now();
+}
+
 float Time::deltaTime = 0.0f;
-float Time::lastFrameTime = 0.0f;
+double Time::lastFrameTime = 0.0;
 float Time::fps = 0.0f;
 float Time::timeScale = 1.0f;
-float Time::fixedDeltaTime = 1.0f / 60.0f; // 20ms default fixed timestep
+float Time::fixedDeltaTime = 1.0f / 60.0f;
 float Time::fixedTimeAccumulator = 0.0f;
-float Time::lastFpsUpdateTime = 0.0f; 
+double Time::lastFpsUpdateTime = 0.0;
 int Time::maxFPS = 0;
-int Time::fpsUpdateTime = 10; // as milliseconds
+int Time::fpsUpdateTime = 10;
 int Time::frameCount = 0;
 
 double Time::GetCurrentTime() noexcept
 {
-    return glfwGetTime();
+    auto now = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(now - s_StartTime).count();
 }
 
 void Time::Update() noexcept
 {
-    float currentFrameTime = static_cast<float>(glfwGetTime()) * 1000.0f;
+    double currentFrameTime = GetCurrentTime();
+    const double frameTimeTarget = (maxFPS <= 0) ? 0.0 : (1.0 / static_cast<double>(maxFPS));
 
-    float frameTimeTarget = (maxFPS <= 0) ? 0.0f : (1000.0f / static_cast<float>(maxFPS));
+    double timeElapsed = currentFrameTime - lastFrameTime;
 
-    float timeElapsed = currentFrameTime - lastFrameTime;
-
-    if (frameTimeTarget > 0.0f && timeElapsed < frameTimeTarget)
+    if (frameTimeTarget > 0.0 && timeElapsed < frameTimeTarget)
     {
-        float remaining = frameTimeTarget - timeElapsed;
-        while (remaining > 1.5f)
+        double remaining = frameTimeTarget - timeElapsed;
+        while (remaining > 0.0015)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            currentFrameTime = static_cast<float>(glfwGetTime()) * 1000.0f;
+            currentFrameTime = GetCurrentTime();
             timeElapsed = currentFrameTime - lastFrameTime;
             remaining = frameTimeTarget - timeElapsed;
         }
@@ -46,12 +47,12 @@ void Time::Update() noexcept
         while (timeElapsed < frameTimeTarget)
         {
             std::this_thread::yield();
-            currentFrameTime = static_cast<float>(glfwGetTime()) * 1000.0f;
+            currentFrameTime = GetCurrentTime();
             timeElapsed = currentFrameTime - lastFrameTime;
         }
     }
 
-    deltaTime = (currentFrameTime - lastFrameTime) / 1000.0f;
+    deltaTime = static_cast<float>(currentFrameTime - lastFrameTime);
     if (deltaTime > 0.25f)
     {
         deltaTime = 0.25f;
@@ -59,11 +60,11 @@ void Time::Update() noexcept
 
     lastFrameTime = currentFrameTime;
 
-    // Update FPS
     frameCount++;
-    if (currentFrameTime - lastFpsUpdateTime >= static_cast<float>(fpsUpdateTime))
+    const double fpsUpdateInterval = static_cast<double>(fpsUpdateTime) / 1000.0;
+    if (currentFrameTime - lastFpsUpdateTime >= fpsUpdateInterval)
     {
-        fps = static_cast<float>(frameCount) * (1000.0f / (currentFrameTime - lastFpsUpdateTime));
+        fps = static_cast<float>(frameCount / (currentFrameTime - lastFpsUpdateTime));
         frameCount = 0;
         lastFpsUpdateTime = currentFrameTime;
     }

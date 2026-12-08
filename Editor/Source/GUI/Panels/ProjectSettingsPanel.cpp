@@ -1,6 +1,6 @@
 #include "ProjectSettingsPanel.h"
 #include "Core/Engine.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "GUI/Dialogs.h"
 #include "GUI/EditorFileDialog.h"
 #include "GUI/Style.h"

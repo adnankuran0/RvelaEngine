@@ -8,7 +8,7 @@
 #include "Renderer/TextureCache.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/TextureAsset.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include <algorithm>
 
 using namespace rv;

@@ -1,9 +1,10 @@
 #include "rvelapch.h"
-#include "ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "Core/VFS.h"
 #include "Core/Time.h"
 #include "Utils/Serializer.h"
 #include "Utils/FileUtils.h"
+#include "Audio/AudioManager.h"
 #include "json.hpp"
 #include <fstream>
 #include <algorithm>
@@ -99,6 +100,8 @@ bool ProjectManager::LoadProject(const std::string& projectFilePath)
 		{
 			auto project = std::make_shared<Project>();
 			Serializer::LoadFromFile(*project, targetPath);
+			if (!project->GetBusLayoutJson().empty())
+				AudioManager::Get().LoadBusLayout(project->GetBusLayoutJson());
 			project->projectFolderPath = "";
 			m_ActiveProject = project;
 			m_ProjectFolderPath = "";
@@ -112,12 +115,14 @@ bool ProjectManager::LoadProject(const std::string& projectFilePath)
 	std::filesystem::path resolvedFolder = std::filesystem::path(projectFilePath).parent_path();
 	if (resolvedFolder.filename().string() == "TemplateProject")
 	{
-		LOG_WARN("Cannot open TemplateProject directly. It is a read-only template!");
+		LOG_WARN("Cannot open TemplateProject directly. It is a readonly template!");
 		return false;
 	}
 
 	auto project = std::make_shared<Project>();
 	Serializer::LoadFromFile(*project, projectFilePath);
+	if (!project->GetBusLayoutJson().empty())
+		AudioManager::Get().LoadBusLayout(project->GetBusLayoutJson());
 
 	project->projectFolderPath = resolvedFolder;
 	m_ActiveProject = project;
@@ -133,6 +138,7 @@ void ProjectManager::SaveActiveProject()
 {
 	if (m_ActiveProject)
 	{
+		m_ActiveProject->SetBusLayoutJson(AudioManager::Get().SaveBusLayout().dump());
 		std::filesystem::path filePath = m_ActiveProject->projectFolderPath / (m_ActiveProject->name + ".rproj");
 		Serializer::SaveToFile(*m_ActiveProject, filePath.string());
 	}

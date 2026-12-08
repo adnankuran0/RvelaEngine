@@ -23,11 +23,15 @@ public:
 	ProjectSettings& GetSettings() { return m_Settings; }
 	void SetSettings(const ProjectSettings& settings) { m_Settings = settings; }
 
+	const std::string& GetBusLayoutJson() const { return m_BusLayoutJson; }
+	void SetBusLayoutJson(const std::string& jsonStr) { m_BusLayoutJson = jsonStr; }
+
 	std::string Serialize() const override;
 	void Deserialize(const std::string& jsonStr) override;
 
 private:
 	ProjectSettings m_Settings;
+	std::string m_BusLayoutJson;
 };
 
 }

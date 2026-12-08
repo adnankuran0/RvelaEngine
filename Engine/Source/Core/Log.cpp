@@ -1,10 +1,10 @@
 #include "rvelapch.h"
 #include "Log.h"
-#include "EditorConsoleSink.h"
 
 using namespace rv;
 
 std::shared_ptr<spdlog::logger> RvelaLog::s_Logger;
+std::function<void(const std::string&)> RvelaLog::s_LuaLogCallback;
 
 void RvelaLog::Init(const std::string& filePath)
 {
@@ -14,10 +14,7 @@ void RvelaLog::Init(const std::string& filePath)
     auto consoleSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     consoleSink->set_pattern("[%^%l%$] %v");
 
-    auto editorSink = EditorConsoleSink::GetShared();
-    editorSink->set_pattern("[%T] [%^%l%$] %v");
-
-    std::vector<spdlog::sink_ptr> sinks{ consoleSink, editorSink };
+    std::vector<spdlog::sink_ptr> sinks{ consoleSink };
 
     if (!filePath.empty())
     {
@@ -46,4 +43,30 @@ std::shared_ptr<spdlog::logger>& RvelaLog::GetLogger()
         Init("log.txt");
     }
     return s_Logger;
+}
+
+void RvelaLog::AddSink(spdlog::sink_ptr sink)
+{
+    if (!sink)
+        return;
+
+    auto& logger = GetLogger();
+    auto& sinks = logger->sinks();
+    if (std::find(sinks.begin(), sinks.end(), sink) == sinks.end())
+    {
+        sinks.push_back(std::move(sink));
+    }
+}
+
+void RvelaLog::SetLuaLogCallback(std::function<void(const std::string&)> callback)
+{
+    s_LuaLogCallback = std::move(callback);
+}
+
+void RvelaLog::LogLua(const std::string& text)
+{
+    if (s_LuaLogCallback)
+    {
+        s_LuaLogCallback(text);
+    }
 }

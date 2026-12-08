@@ -7,7 +7,7 @@
 #include "Input/Input.h"
 #include "Event/EventManager.h"
 #include "Time.h"
-#include "Profiler.h"
+#include "Core/Profiler.h"
 #include <Event/MouseEvents.h>
 #include "Renderer/DebugRenderer.h"
 #include "Asset/AssetManager.h"
@@ -80,6 +80,7 @@ bool Engine::LoadStartScene()
 	const auto& settings = activeProj->GetSettings();
 	std::string activeSceneName = "EmptyScene";
 
+	bool sceneLoaded = false;
 	if (!settings.startScene.empty())
 	{
 		bool sceneFound = false;
@@ -106,19 +107,13 @@ bool Engine::LoadStartScene()
 		if (sceneFound)
 		{
 			m_SceneManager.LoadScene(scenePath.string());
-			m_SceneManager.Update(); // Immediately apply pending scene load
+			m_SceneManager.Update();
 			activeSceneName = scenePath.stem().string();
-		}
-		else
-		{
-			auto emptyScene = m_SceneManager.CreateScene("EmptyScene");
-			Path defaultHdr = ENGINE_PATH("Textures/skybox/environment.hdr");
-			if (defaultHdr.Exists())
-				emptyScene->GetEnvironment().GetSkybox().InitHDR(defaultHdr);
-			m_SceneManager.SetActiveScene(std::move(emptyScene));
+			sceneLoaded = true;
 		}
 	}
-	else
+
+	if (!sceneLoaded)
 	{
 		auto emptyScene = m_SceneManager.CreateScene("EmptyScene");
 		Path defaultHdr = ENGINE_PATH("Textures/skybox/environment.hdr");
@@ -291,6 +286,12 @@ void Engine::Render()
 
 void Engine::Shutdown()
 {
+	if (m_IsShutdown)
+		return;
+
+	m_IsShutdown = true;
+	m_LayerStack.Clear();
+	m_RenderLayer = nullptr;
 	m_Window.Shutdown();
 	m_Renderer.Shutdown();
 
@@ -303,37 +304,45 @@ void Engine::Quit() noexcept
 	m_Window.Close();
 }
 
+static std::filesystem::path ResolveResourceDirectory(
+	const std::filesystem::path& exeDir,
+	const std::filesystem::path& curDir,
+	const std::filesystem::path& subDir,
+	const std::filesystem::path& markerSubDir)
+{
+	std::vector<std::filesystem::path> candidates = {
+		exeDir / "Resources" / subDir,
+		curDir / "Resources" / subDir,
+		curDir.parent_path() / "Resources" / subDir,
+		exeDir.parent_path() / "Resources" / subDir,
+		exeDir.parent_path().parent_path() / "Resources" / subDir,
+		exeDir.parent_path().parent_path().parent_path() / "Resources" / subDir,
+		exeDir.parent_path().parent_path().parent_path().parent_path() / "Resources" / subDir
+	};
+
+#if defined(RVELA_ROOT_DIR)
+	candidates.push_back(std::filesystem::path(RVELA_ROOT_DIR) / "Resources" / subDir);
+#endif
+
+	for (const auto& path : candidates)
+	{
+		std::error_code ec;
+		if (std::filesystem::is_directory(path, ec) && std::filesystem::is_directory(path / markerSubDir, ec))
+		{
+			auto canonicalPath = std::filesystem::canonical(path, ec);
+			return ec ? path : canonicalPath;
+		}
+	}
+
+	return {};
+}
+
 void Engine::InitResourcePaths()
 {
 	auto exeDir = Path::GetExecutableDirectory();
 	auto curDir = std::filesystem::current_path();
 
-	std::vector<std::filesystem::path> engineCandidates = {
-		exeDir / "Resources" / "Engine",
-		curDir / "Resources" / "Engine",
-		curDir.parent_path() / "Resources" / "Engine",
-		exeDir.parent_path() / "Resources" / "Engine",
-		exeDir.parent_path().parent_path() / "Resources" / "Engine",
-		exeDir.parent_path().parent_path().parent_path() / "Resources" / "Engine",
-		exeDir.parent_path().parent_path().parent_path().parent_path() / "Resources" / "Engine"
-	};
-
-#if defined(RVELA_ROOT_DIR)
-	engineCandidates.push_back(std::filesystem::path(RVELA_ROOT_DIR) / "Resources" / "Engine");
-#endif
-
-	std::filesystem::path engineRes;
-	for (const auto& path : engineCandidates)
-	{
-		std::error_code ec;
-		if (std::filesystem::is_directory(path, ec) && std::filesystem::is_directory(path / "Shaders", ec))
-		{
-			engineRes = std::filesystem::canonical(path, ec);
-			if (ec) engineRes = path;
-			break;
-		}
-	}
-
+	std::filesystem::path engineRes = ResolveResourceDirectory(exeDir, curDir, "Engine", "Shaders");
 	if (engineRes.empty())
 	{
 		engineRes = exeDir / "Resources" / "Engine";
@@ -342,38 +351,9 @@ void Engine::InitResourcePaths()
 			LOG_WARN("Could not locate existing Resources/Engine directory. Falling back to: {}", engineRes.string());
 		}
 	}
-	else
-	{
-		LOG_INFO("Engine Resources located at: {}", engineRes.string());
-	}
 	Path::SetEngineResourcesPath(engineRes);
 
-	std::vector<std::filesystem::path> editorCandidates = {
-		exeDir / "Resources" / "Editor",
-		curDir / "Resources" / "Editor",
-		curDir.parent_path() / "Resources" / "Editor",
-		exeDir.parent_path() / "Resources" / "Editor",
-		exeDir.parent_path().parent_path() / "Resources" / "Editor",
-		exeDir.parent_path().parent_path().parent_path() / "Resources" / "Editor",
-		exeDir.parent_path().parent_path().parent_path().parent_path() / "Resources" / "Editor"
-	};
-
-#if defined(RVELA_ROOT_DIR)
-	editorCandidates.push_back(std::filesystem::path(RVELA_ROOT_DIR) / "Resources" / "Editor");
-#endif
-
-	std::filesystem::path editorRes;
-	for (const auto& path : editorCandidates)
-	{
-		std::error_code ec;
-		if (std::filesystem::is_directory(path, ec) && std::filesystem::is_directory(path / "Icons", ec))
-		{
-			editorRes = std::filesystem::canonical(path, ec);
-			if (ec) editorRes = path;
-			break;
-		}
-	}
-
+	std::filesystem::path editorRes = ResolveResourceDirectory(exeDir, curDir, "Editor", "Icons");
 	if (editorRes.empty())
 	{
 		editorRes = exeDir / "Resources" / "Editor";

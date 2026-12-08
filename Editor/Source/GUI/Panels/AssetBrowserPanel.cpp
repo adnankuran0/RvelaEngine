@@ -24,7 +24,7 @@
 #include <AssetImporters/TextureImporter.h>
 #include <AssetImporters/ModelImporter.h>
 #include "Render/IconLibrary.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "ImportSettingsPanel.h"
 #include "MaterialEditorPanel.h"
 #include "PrefabEditManager.h"

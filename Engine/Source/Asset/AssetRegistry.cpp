@@ -5,7 +5,7 @@
 using json = nlohmann::json;
 #include "Asset/CacheTypes/TextureCacheHeader.h"
 #include "Core/Log.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include <fstream>
 #include <algorithm>
 #include <cctype>

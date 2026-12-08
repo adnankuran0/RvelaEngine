@@ -5,7 +5,6 @@
 #include <unordered_map>
 #include <chrono>
 #include <cstdint>
-#include <glad/gl.h>
 #include "Renderer/RenderPipeline.h"
 
 namespace rv {
@@ -96,7 +95,7 @@ private:
 
     struct GPUQueryData
     {
-        GLuint queries[2] = { 0, 0 };
+        uint32_t queries[2] = { 0, 0 };
         bool queryIssued[2] = { false, false };
         float lastDurationMs = 0.0f;
         float avgMs = 0.0f;

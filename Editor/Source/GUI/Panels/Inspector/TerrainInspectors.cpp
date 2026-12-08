@@ -27,7 +27,7 @@
 #include "Scene/Components/TerrainColliderComponent.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TagComponent.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 
 #include <algorithm>
 #include <array>

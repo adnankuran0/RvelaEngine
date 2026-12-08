@@ -43,7 +43,7 @@
 #include <glm/gtx/component_wise.hpp>
 #include "ShapeBuilder.h"
 #include "UserData.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 
 #include "Renderer/DebugRenderer.h"
 

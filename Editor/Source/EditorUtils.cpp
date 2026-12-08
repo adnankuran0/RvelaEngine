@@ -5,7 +5,7 @@
 #include "Core/Engine.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include <cstdlib>
 #include <filesystem>
 #if defined(_WIN32)

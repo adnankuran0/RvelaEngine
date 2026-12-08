@@ -5,7 +5,7 @@
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"
 #include "Scene/Environment.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 
 using namespace rv;
 

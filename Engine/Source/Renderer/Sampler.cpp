@@ -2,7 +2,7 @@
 #include "Sampler.h"
 #include "GLAD/gl.h"
 #include "Core/Project.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include <algorithm>
 
 using namespace rv;

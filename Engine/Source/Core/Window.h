@@ -54,8 +54,8 @@ public:
 	Window(const Window&) = delete;
 	Window& operator=(const Window&) = delete;
 
-	static Window Create() noexcept;
-	static Window Create(const std::string& title, int width, int height, bool maximized = true) noexcept;
+	static Window Create();
+	static Window Create(const std::string& title, int width, int height, bool maximized = true);
 	void Init();
 
 	GLFWwindow* GetGLFWWindow() const noexcept

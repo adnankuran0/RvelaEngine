@@ -1,5 +1,5 @@
 #include "ConsolePanel.h"
-#include "Core/EditorConsoleSink.h"
+#include "GUI/EditorConsoleSink.h"
 #include "ImGui/imgui.h"
 #include "GUI/Style.h"
 
@@ -54,7 +54,7 @@ void ConsolePanel::Draw()
 
     std::string searchFilter(m_FilterBuffer);
 
-    sink.ForEachMessage([&](const std::vector<LogMessage>& messages)
+    sink.ForEachMessage([&](const std::deque<LogMessage>& messages)
         {
             for (size_t i = 0; i < messages.size(); ++i)
             {

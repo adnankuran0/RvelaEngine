@@ -1,8 +1,8 @@
 #pragma once
-#include "Window.h"
+#include "Core/Window.h"
 #include "Renderer/Renderer.h"
 #include "Scene/SceneManager.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "Physics/PhysicsEngine.h"
 #include "LayerStack.h"
 #include "Asset/AssetRegistry.h"
@@ -69,6 +69,7 @@ private:
 	void InitResourcePaths();
 
 	bool m_IsRunning = true;
+	bool m_IsShutdown = false;
 
 	static Engine* s_Instance;
 	Camera* m_CameraOverride = nullptr;

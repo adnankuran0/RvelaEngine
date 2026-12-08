@@ -10,7 +10,7 @@
 #include "Event/MouseEvents.h"
 #include "Event/WindowEvents.h"
 #include "Utils/FileUtils.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "Input/Input.h"
 #include "glm/vec2.hpp"
 #include "Core/ProjectSettings.h"
@@ -42,8 +42,7 @@ Window::Window(const std::string& title, int width, int height, bool maximized) 
 
 Window::~Window()
 {
-    ResetCursor();
-    ResetIcon();
+    Shutdown();
 }
 
 Window::Window(Window&& other) noexcept
@@ -152,14 +151,14 @@ void Window::Init()
     glfwShowWindow(m_Window);
 }
 
-Window Window::Create() noexcept
+Window Window::Create()
 {
     Window win;
     win.Init();
     return win;
 }
 
-Window Window::Create(const std::string& title, int width, int height, bool maximized) noexcept
+Window Window::Create(const std::string& title, int width, int height, bool maximized)
 {
     Window win{ title, width, height, maximized };
     win.Init();
@@ -436,6 +435,21 @@ void Window::ApplySettings(const ProjectSettings& settings)
     }
 }
 
+static std::filesystem::path ResolveWindowAssetPath(const std::string& assetPath)
+{
+    if (std::filesystem::exists(assetPath))
+        return assetPath;
+    if (ProjectManager::IsProjectLoaded() && std::filesystem::exists(ProjectManager::GetProjectPath() / assetPath))
+        return ProjectManager::GetProjectPath() / assetPath;
+    if (std::filesystem::exists(Path::GetExecutableDirectory() / assetPath))
+        return Path::GetExecutableDirectory() / assetPath;
+    if (EDITOR_PATH(assetPath).Exists())
+        return EDITOR_PATH(assetPath).GetAbsolute();
+    if (ENGINE_PATH(assetPath).Exists())
+        return ENGINE_PATH(assetPath).GetAbsolute();
+    return {};
+}
+
 bool Window::SetIcon(const std::string& iconPath)
 {
     if (!m_Window || iconPath.empty())
@@ -454,28 +468,7 @@ bool Window::SetIcon(const std::string& iconPath)
         }
     }
 
-    std::filesystem::path resolved;
-    if (std::filesystem::exists(iconPath))
-    {
-        resolved = iconPath;
-    }
-    else if (ProjectManager::IsProjectLoaded() && std::filesystem::exists(ProjectManager::GetProjectPath() / iconPath))
-    {
-        resolved = ProjectManager::GetProjectPath() / iconPath;
-    }
-    else if (std::filesystem::exists(Path::GetExecutableDirectory() / iconPath))
-    {
-        resolved = Path::GetExecutableDirectory() / iconPath;
-    }
-    else if (EDITOR_PATH(iconPath).Exists())
-    {
-        resolved = EDITOR_PATH(iconPath).GetAbsolute();
-    }
-    else if (ENGINE_PATH(iconPath).Exists())
-    {
-        resolved = ENGINE_PATH(iconPath).GetAbsolute();
-    }
-
+    std::filesystem::path resolved = ResolveWindowAssetPath(iconPath);
     if (resolved.empty())
     {
         return false;
@@ -580,6 +573,15 @@ void Window::ResetIcon()
 #endif
 }
 
+static GLFWcursor* CreateCursorFromPixels(stbi_uc* pixels, int width, int height, int hotX, int hotY)
+{
+    GLFWimage image;
+    image.width = width;
+    image.height = height;
+    image.pixels = pixels;
+    return glfwCreateCursor(&image, hotX, hotY);
+}
+
 bool Window::SetCursorIcon(const std::string& cursorPath, int hotX, int hotY)
 {
     if (cursorPath.empty())
@@ -601,28 +603,7 @@ bool Window::SetCursorIcon(const std::string& cursorPath, int hotX, int hotY)
         }
     }
 
-    std::filesystem::path resolved;
-    if (std::filesystem::exists(cursorPath))
-    {
-        resolved = cursorPath;
-    }
-    else if (ProjectManager::IsProjectLoaded() && std::filesystem::exists(ProjectManager::GetProjectPath() / cursorPath))
-    {
-        resolved = ProjectManager::GetProjectPath() / cursorPath;
-    }
-    else if (std::filesystem::exists(Path::GetExecutableDirectory() / cursorPath))
-    {
-        resolved = Path::GetExecutableDirectory() / cursorPath;
-    }
-    else if (EDITOR_PATH(cursorPath).Exists())
-    {
-        resolved = EDITOR_PATH(cursorPath).GetAbsolute();
-    }
-    else if (ENGINE_PATH(cursorPath).Exists())
-    {
-        resolved = ENGINE_PATH(cursorPath).GetAbsolute();
-    }
-
+    std::filesystem::path resolved = ResolveWindowAssetPath(cursorPath);
     if (resolved.empty())
     {
         LOG_WARN("Window::SetCursorIcon: File not found: {}", cursorPath);
@@ -637,12 +618,7 @@ bool Window::SetCursorIcon(const std::string& cursorPath, int hotX, int hotY)
         return false;
     }
 
-    GLFWimage image;
-    image.width = width;
-    image.height = height;
-    image.pixels = pixels;
-
-    GLFWcursor* newCursor = glfwCreateCursor(&image, hotX, hotY);
+    GLFWcursor* newCursor = CreateCursorFromPixels(pixels, width, height, hotX, hotY);
     stbi_image_free(pixels);
 
     if (!newCursor)
@@ -676,12 +652,7 @@ bool Window::SetCursorIconFromMemory(const uint8_t* data, size_t size, int hotX,
         return false;
     }
 
-    GLFWimage image;
-    image.width = width;
-    image.height = height;
-    image.pixels = pixels;
-
-    GLFWcursor* newCursor = glfwCreateCursor(&image, hotX, hotY);
+    GLFWcursor* newCursor = CreateCursorFromPixels(pixels, width, height, hotX, hotY);
     stbi_image_free(pixels);
 
     if (!newCursor)

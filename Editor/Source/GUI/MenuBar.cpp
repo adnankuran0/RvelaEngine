@@ -10,7 +10,7 @@
 #include "EditorUtils.h"
 #include "tinyfiledialogs.h"
 #include "Asset/AssetManager.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "Panels/ProjectSettingsPanel.h"
 #include "Panels/ProjectSelectorPanel.h"
 #include "EditorSettings.h"

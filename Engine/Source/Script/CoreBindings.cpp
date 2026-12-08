@@ -19,7 +19,7 @@
 #include "Core/Time.h"
 #include "Core/Engine.h"
 #include "Core/ProjectSettings.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "Utils/FileUtils.h"
 #include <vector>
 #include <unordered_set>

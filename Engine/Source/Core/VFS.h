@@ -1,11 +1,13 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
-#include <vector>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
-#include <mutex>
-#include <cstdint>
+#include <vector>
 
 namespace rv {
 
@@ -16,7 +18,7 @@ public:
 
     bool Mount(const std::filesystem::path& pakPath);
     void Unmount();
-    bool IsMounted() const;
+    bool IsMounted() const noexcept;
 
     const std::filesystem::path& GetPakPath() const { return m_PakPath; }
     size_t GetFileCount() const;
@@ -29,15 +31,19 @@ public:
     static std::string NormalizePath(const std::string& path);
 
 private:
-    VFS() = default;
+    VFS();
     ~VFS();
     VFS(const VFS&) = delete;
     VFS& operator=(const VFS&) = delete;
 
+    void UnmountLocked();
+
+    struct Impl;
+    std::unique_ptr<Impl> m_Impl;
+
     mutable std::mutex m_Mutex;
-    bool m_IsMounted = false;
+    std::atomic<bool> m_IsMounted{ false };
     std::filesystem::path m_PakPath;
-    void* m_ZipHandle = nullptr;
     std::unordered_map<std::string, uint32_t> m_PathToIndex;
     std::vector<std::string> m_OriginalFilePaths;
 };

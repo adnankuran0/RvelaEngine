@@ -3,7 +3,7 @@
 #include "ScriptBindings.h"
 #include "Core/Engine.h"
 #include "sol/variadic_args.hpp"
-#include "Core/EditorConsoleSink.h"
+#include "Core/Log.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/ScriptAsset.h"
 #include <algorithm>
@@ -66,7 +66,7 @@ void ScriptEngine::InitOverrides()
 
         std::cout << "[LUA] " << output << std::endl;
 
-        EditorConsoleSink::Get().LogLua(output);
+        RvelaLog::LogLua(output);
         };
 }
 

@@ -2,8 +2,6 @@
 #include "PakWriter.h"
 #include "Core/Log.h"
 #include "Utils/FileUtils.h"
-#include "Asset/AssetRegistry.h"
-#include "Asset/AssetMeta.h"
 #include <miniz/miniz.h>
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -14,7 +12,16 @@ using json = nlohmann::json;
 
 namespace rv {
 
-static std::string SafePathToString(const std::filesystem::path& p)
+namespace {
+
+struct PakFileEntry
+{
+    std::string archivePath;
+    std::filesystem::path diskPath;
+    uint32_t compressionLevel = MZ_BEST_SPEED;
+};
+
+std::string SafePathToString(const std::filesystem::path& p)
 {
     try
     {
@@ -34,6 +41,154 @@ static std::string SafePathToString(const std::filesystem::path& p)
     }
 }
 
+std::string ToLowerASCII(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+void CollectProjectRootFiles(const std::filesystem::path& projectPath, std::vector<PakFileEntry>& filesToPack)
+{
+    std::error_code ec;
+    std::filesystem::path rprojPath;
+    for (const auto& entry : std::filesystem::directory_iterator(projectPath, std::filesystem::directory_options::skip_permission_denied, ec))
+    {
+        if (entry.path().extension() == ".rproj")
+        {
+            rprojPath = entry.path();
+            break;
+        }
+    }
+
+    if (!rprojPath.empty())
+    {
+        filesToPack.push_back({ "project.rproj", rprojPath, MZ_BEST_SPEED });
+        filesToPack.push_back({ SafePathToString(rprojPath.filename()), rprojPath, MZ_BEST_SPEED });
+    }
+    else
+    {
+        LOG_WARN("[PakWriter] No .rproj file found in project root: {}", SafePathToString(projectPath));
+    }
+
+    static const std::vector<std::string> s_RootIconCandidates = {
+        "icon.png", "icon.ico", "icon.jpg", "icon.jpeg", "Game.png", "Game.ico"
+    };
+    for (const auto& candidate : s_RootIconCandidates)
+    {
+        std::filesystem::path p = projectPath / candidate;
+        if (std::filesystem::exists(p, ec))
+        {
+            filesToPack.push_back({ candidate, p, MZ_NO_COMPRESSION });
+        }
+    }
+}
+
+void CollectProjectAssets(const std::filesystem::path& projectPath, std::vector<PakFileEntry>& filesToPack, bool (*shouldStore)(const std::string&))
+{
+    static const std::unordered_set<std::string> s_RawModelExtensions = {
+        ".fbx", ".obj", ".gltf", ".glb", ".blend", ".dae", ".3ds", ".stl", ".ply", ".bin"
+    };
+    static const std::unordered_set<std::string> s_RawTextureExtensions = {
+        ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".psd", ".hdr"
+    };
+
+    std::error_code ec;
+    std::filesystem::path assetsDir = projectPath / "Assets";
+    if (!std::filesystem::exists(assetsDir, ec))
+        return;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(assetsDir, std::filesystem::directory_options::skip_permission_denied, ec))
+    {
+        if (!entry.is_regular_file(ec))
+            continue;
+
+        std::string extLower = ToLowerASCII(SafePathToString(entry.path().extension()));
+        if (s_RawModelExtensions.contains(extLower))
+            continue;
+
+        if (s_RawTextureExtensions.contains(extLower))
+        {
+            std::filesystem::path metaPath = entry.path();
+            metaPath += ".rmeta";
+            if (std::filesystem::exists(metaPath, ec))
+                continue;
+        }
+
+        auto relPath = std::filesystem::relative(entry.path(), projectPath, ec);
+        std::string archivePath = SafePathToString(relPath);
+        std::replace(archivePath.begin(), archivePath.end(), '\\', '/');
+
+        std::string archivePathLower = ToLowerASCII(archivePath);
+        if (archivePathLower.find("/scripts/api/") != std::string::npos ||
+            archivePathLower.starts_with("assets/scripts/api/") ||
+            archivePathLower.find("/scripts/.vscode/") != std::string::npos ||
+            archivePathLower.starts_with("assets/scripts/.vscode/"))
+        {
+            continue;
+        }
+
+        uint32_t compLevel = shouldStore(extLower) ? MZ_NO_COMPRESSION : MZ_BEST_SPEED;
+        filesToPack.push_back({ std::move(archivePath), entry.path(), compLevel });
+    }
+}
+
+void CollectEngineResources(std::vector<PakFileEntry>& filesToPack, bool (*shouldStore)(const std::string&))
+{
+    std::error_code ec;
+    std::filesystem::path engineRes = Path::GetEngineResourcesPath();
+    if (!std::filesystem::exists(engineRes, ec))
+        return;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(engineRes, std::filesystem::directory_options::skip_permission_denied, ec))
+    {
+        if (!entry.is_regular_file(ec))
+            continue;
+
+        auto relPath = std::filesystem::relative(entry.path(), engineRes, ec);
+        std::string archivePath = "Resources/Engine/" + SafePathToString(relPath);
+        std::replace(archivePath.begin(), archivePath.end(), '\\', '/');
+
+        std::string extLower = ToLowerASCII(SafePathToString(entry.path().extension()));
+        uint32_t compLevel = shouldStore(extLower) ? MZ_NO_COMPRESSION : MZ_BEST_SPEED;
+        filesToPack.push_back({ std::move(archivePath), entry.path(), compLevel });
+    }
+}
+
+std::string BuildManifestJson(const std::vector<PakFileEntry>& filesToPack)
+{
+    json manifest = json::array();
+    for (const auto& file : filesToPack)
+    {
+        if (file.diskPath.extension() != ".rmeta")
+            continue;
+
+        std::ifstream metaFile(file.diskPath);
+        if (!metaFile.is_open())
+            continue;
+
+        try
+        {
+            json metaJson = json::parse(metaFile);
+            if (metaJson.contains("uuid"))
+            {
+                std::string targetAssetPath = file.archivePath.substr(0, file.archivePath.length() - 6);
+                manifest.push_back({
+                    { "uuid", metaJson["uuid"] },
+                    { "path", targetAssetPath },
+                    { "meta", metaJson }
+                });
+            }
+        }
+        catch (...) {}
+    }
+
+    return manifest.dump();
+}
+
+} // namespace
+
 bool PakWriter::ShouldStoreUncompressed(const std::string& extension)
 {
     static const std::unordered_set<std::string> s_StoreExtensions = {
@@ -44,12 +199,7 @@ bool PakWriter::ShouldStoreUncompressed(const std::string& extension)
         ".zip", ".rpak", ".dll", ".exe", ".ttf", ".otf"
     };
 
-    std::string ext = extension;
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-
-    return s_StoreExtensions.find(ext) != s_StoreExtensions.end();
+    return s_StoreExtensions.find(ToLowerASCII(extension)) != s_StoreExtensions.end();
 }
 
 PakBuildResult PakWriter::BuildPak(const PakBuildOptions& options)
@@ -72,7 +222,6 @@ PakBuildResult PakWriter::BuildPak(const PakBuildOptions& options)
     }
 
     std::filesystem::create_directories(options.outputPakPath.parent_path(), ec);
-
     if (std::filesystem::exists(options.outputPakPath, ec))
     {
         std::filesystem::remove(options.outputPakPath, ec);
@@ -89,161 +238,16 @@ PakBuildResult PakWriter::BuildPak(const PakBuildOptions& options)
         return result;
     }
 
-    struct FileEntry
-    {
-        std::string archivePath;
-        std::filesystem::path diskPath;
-        uint32_t compressionLevel = MZ_BEST_SPEED;
-    };
-    std::vector<FileEntry> filesToPack;
-
-    std::filesystem::path rprojPath;
-    for (const auto& entry : std::filesystem::directory_iterator(options.projectPath, std::filesystem::directory_options::skip_permission_denied, ec))
-    {
-        if (entry.path().extension() == ".rproj")
-        {
-            rprojPath = entry.path();
-            break;
-        }
-    }
-
-    if (!rprojPath.empty())
-    {
-        filesToPack.push_back({ "project.rproj", rprojPath, MZ_BEST_SPEED });
-        filesToPack.push_back({ SafePathToString(rprojPath.filename()), rprojPath, MZ_BEST_SPEED });
-    }
-    else
-    {
-        LOG_WARN("[PakWriter] No .rproj file found in project root: {}", SafePathToString(options.projectPath));
-    }
-
-    const std::vector<std::string> rootIconCandidates = {
-        "icon.png", "icon.ico", "icon.jpg", "icon.jpeg", "Game.png", "Game.ico"
-    };
-    for (const auto& candidate : rootIconCandidates)
-    {
-        std::filesystem::path p = options.projectPath / candidate;
-        if (std::filesystem::exists(p, ec))
-        {
-            filesToPack.push_back({ candidate, p, MZ_NO_COMPRESSION });
-        }
-    }
-
-    static const std::unordered_set<std::string> s_RawModelExtensions = {
-        ".fbx", ".obj", ".gltf", ".glb", ".blend", ".dae", ".3ds", ".stl", ".ply", ".bin"
-    };
-
-    static const std::unordered_set<std::string> s_RawTextureExtensions = {
-        ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".psd", ".hdr"
-    };
-
-    std::filesystem::path assetsDir = options.projectPath / "Assets";
-    if (std::filesystem::exists(assetsDir, ec))
-    {
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(assetsDir, std::filesystem::directory_options::skip_permission_denied, ec))
-        {
-            if (!entry.is_regular_file(ec)) continue;
-
-            std::string extLower = SafePathToString(entry.path().extension());
-            std::transform(extLower.begin(), extLower.end(), extLower.begin(), [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-
-            if (s_RawModelExtensions.contains(extLower))
-            {
-                continue;
-            }
-
-            if (s_RawTextureExtensions.contains(extLower))
-            {
-                std::filesystem::path metaPath = entry.path();
-                metaPath += ".rmeta";
-                if (std::filesystem::exists(metaPath, ec))
-                {
-                    continue;
-                }
-            }
-
-            auto relPath = std::filesystem::relative(entry.path(), options.projectPath, ec);
-            std::string archivePath = SafePathToString(relPath);
-            std::replace(archivePath.begin(), archivePath.end(), '\\', '/');
-
-            std::string archivePathLower = archivePath;
-            std::transform(archivePathLower.begin(), archivePathLower.end(), archivePathLower.begin(), [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-
-            if (archivePathLower.find("/scripts/api/") != std::string::npos ||
-                archivePathLower.starts_with("assets/scripts/api/") ||
-                archivePathLower.find("/scripts/.vscode/") != std::string::npos ||
-                archivePathLower.starts_with("assets/scripts/.vscode/"))
-            {
-                continue;
-            }
-
-            uint32_t compLevel = ShouldStoreUncompressed(extLower)
-                ? MZ_NO_COMPRESSION
-                : MZ_BEST_SPEED;
-
-            filesToPack.push_back({ archivePath, entry.path(), compLevel });
-        }
-    }
+    std::vector<PakFileEntry> filesToPack;
+    CollectProjectRootFiles(options.projectPath, filesToPack);
+    CollectProjectAssets(options.projectPath, filesToPack, &PakWriter::ShouldStoreUncompressed);
 
     if (options.includeEngineResources)
     {
-        std::filesystem::path engineRes = Path::GetEngineResourcesPath();
-        if (std::filesystem::exists(engineRes, ec))
-        {
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(engineRes, std::filesystem::directory_options::skip_permission_denied, ec))
-            {
-                if (!entry.is_regular_file(ec)) continue;
-
-                auto relPath = std::filesystem::relative(entry.path(), engineRes, ec);
-                std::string archivePath = "Resources/Engine/" + SafePathToString(relPath);
-                std::replace(archivePath.begin(), archivePath.end(), '\\', '/');
-
-                std::string extLower = SafePathToString(entry.path().extension());
-                std::transform(extLower.begin(), extLower.end(), extLower.begin(), [](unsigned char c) {
-                    return static_cast<char>(std::tolower(c));
-                });
-
-                uint32_t compLevel = ShouldStoreUncompressed(extLower)
-                    ? MZ_NO_COMPRESSION
-                    : MZ_BEST_SPEED;
-
-                filesToPack.push_back({ archivePath, entry.path(), compLevel });
-            }
-        }
+        CollectEngineResources(filesToPack, &PakWriter::ShouldStoreUncompressed);
     }
 
-    json manifest = json::array();
-    for (const auto& file : filesToPack)
-    {
-        if (file.diskPath.extension() == ".rmeta")
-        {
-            std::ifstream metaFile(file.diskPath);
-            if (metaFile.is_open())
-            {
-                try
-                {
-                    json metaJson = json::parse(metaFile);
-                    if (metaJson.contains("uuid"))
-                    {
-                        std::string targetAssetPath = file.archivePath.substr(0, file.archivePath.length() - 6); // remove .rmeta
-                        json item = {
-                            { "uuid", metaJson["uuid"] },
-                            { "path", targetAssetPath },
-                            { "meta", metaJson }
-                        };
-                        manifest.push_back(item);
-                    }
-                }
-                catch (...) {}
-            }
-        }
-    }
-
-    std::string manifestStr = manifest.dump();
+    std::string manifestStr = BuildManifestJson(filesToPack);
     if (!mz_zip_writer_add_mem(&zip, "manifest.json", manifestStr.data(), manifestStr.size(), MZ_BEST_SPEED))
     {
         LOG_WARN("[PakWriter] Failed to add manifest.json to archive.");
@@ -254,7 +258,7 @@ PakBuildResult PakWriter::BuildPak(const PakBuildOptions& options)
         result.uncompressedBytes += manifestStr.size();
     }
 
-    size_t fileCount = filesToPack.size();
+    const size_t fileCount = filesToPack.size();
     for (size_t i = 0; i < fileCount; ++i)
     {
         const auto& file = filesToPack[i];

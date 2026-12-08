@@ -1,6 +1,6 @@
 #include "Dialogs.h"
 #include <ImGui/tinyfiledialogs.h>
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 
 #ifdef _WIN32
 #include <windows.h>

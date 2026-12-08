@@ -13,7 +13,7 @@
 #include "Core/Engine.h"
 #include "ComponentHandle.h"
 #include "Math/RvelaMath.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>

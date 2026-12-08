@@ -1,9 +1,15 @@
 #include "rvelapch.h"
 #include "Profiler.h"
+#include <glad/gl.h>
 #include <algorithm>
 #include <numeric>
 
 namespace rv {
+
+namespace {
+    constexpr GLenum GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NV = 0x9048;
+    constexpr GLenum GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NV = 0x9049;
+}
 
 Profiler::Profiler()
     : m_CPUHistory(HISTORY_SIZE, 0.0f)
@@ -193,10 +199,10 @@ Profiler::GPUMemoryInfo Profiler::GetGPUMemoryInfo() const
     GLint totalKb = 0;
     GLint availKb = 0;
 
-    glGetIntegerv(0x9048, &totalKb);
+    glGetIntegerv(GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NV, &totalKb);
     if (glGetError() == GL_NO_ERROR && totalKb > 0)
     {
-        glGetIntegerv(0x9049, &availKb);
+        glGetIntegerv(GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NV, &availKb);
         info.isSupported = true;
         info.totalMemoryMB = totalKb / 1024;
         info.availableMemoryMB = availKb / 1024;

@@ -76,16 +76,16 @@ public:
     }
 
 private:
-    static float lastFrameTime;  ///< The time of the last frame (in seconds).
-    static float deltaTime;      ///< The time difference between the current and last frame (in seconds).
-    static float lastFpsUpdateTime;  ///< The last time FPS was updated (in seconds).
-    static float timeScale;      ///< The scaling factor for time (e.g., for slow motion).
-    static float fps;            ///< The current frames per second.
-    static int maxFPS;         ///< The maximum allowed FPS (0 means unlimited).
-    static float fixedDeltaTime; ///< Fixed time step used for physics updates.
-    static float fixedTimeAccumulator;  ///< Accumulates time for fixed updates to synchronize with frame rate.
-    static int frameCount;        ///< The number of frames since the last FPS update.
-    static int fpsUpdateTime;    ///< How frequent engine updates the fps
+    static double lastFrameTime;
+    static float deltaTime;
+    static double lastFpsUpdateTime;
+    static float timeScale;
+    static float fps;
+    static int maxFPS;
+    static float fixedDeltaTime;
+    static float fixedTimeAccumulator;
+    static int frameCount;
+    static int fpsUpdateTime;
 };
 
 }

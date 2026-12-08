@@ -8,7 +8,7 @@
 #include "Core/Log.h"
 #include "Core/Engine.h"
 #include "Utils/Serializer.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "EntityUUID.h"
 #include "Asset/Types/PrefabAsset.h"
 #include "Asset/AssetManager.h"

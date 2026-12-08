@@ -1,7 +1,6 @@
 #include "rvelapch.h"
 #include "Project.h"
 #include "json.hpp"
-#include "Audio/AudioManager.h"
 
 using namespace rv;
 using json = nlohmann::json;
@@ -93,7 +92,17 @@ std::string Project::Serialize() const
 
 	j["settings"] = s;
 
-	j["busLayout"] = AudioManager::Get().SaveBusLayout();
+	if (!m_BusLayoutJson.empty())
+	{
+		try
+		{
+			j["busLayout"] = json::parse(m_BusLayoutJson);
+		}
+		catch (...)
+		{
+			j["busLayout"] = m_BusLayoutJson;
+		}
+	}
 
 	return j.dump(4);
 }
@@ -105,46 +114,8 @@ void Project::Deserialize(const std::string& jsonStr)
 	name = j.value("name", "");
 	projectFolderPath = std::filesystem::path(j.value("projectPath", ""));
 
-	// default settings
+	m_Settings = ProjectSettings{};
 	m_Settings.name = name;
-	m_Settings.startScene = "Assets/Scenes/main.rscene";
-	m_Settings.viewportWidth = 1920;
-	m_Settings.viewportHeight = 1080;
-	m_Settings.windowWidth = 1600;
-	m_Settings.windowHeight = 900;
-	m_Settings.overrideWindowSize = false;
-	m_Settings.windowOverrideWidth = 1280;
-	m_Settings.windowOverrideHeight = 720;
-	m_Settings.windowMode = WindowMode::Windowed;
-	m_Settings.resizable = true;
-	m_Settings.borderless = false;
-	m_Settings.vsync = true;
-	m_Settings.stretchMode = StretchMode::Viewport;
-	m_Settings.stretchAspect = StretchAspect::Keep;
-	m_Settings.msaaSamples = 1;
-	m_Settings.fxaaEnabled = true;
-	m_Settings.shadowResolution = 2048;
-	m_Settings.pointShadowResolution = 512;
-	m_Settings.spotShadowResolution = 1024;
-	m_Settings.ssaoHalfResolution = true;
-	m_Settings.ssaoSliceCount = 3;
-	m_Settings.ssaoStepCount = 3;
-	m_Settings.contactShadowsHalfResolution = true;
-	m_Settings.contactShadowsSteps = 16;
-	m_Settings.ssrHalfResolution = true;
-	m_Settings.ssrMaxSteps = 64;
-	m_Settings.ssgiHalfResolution = true;
-	m_Settings.ssgiSteps = 16;
-	m_Settings.volumetricFogHalfResolution = true;
-	m_Settings.volumetricFogSteps = 24;
-	m_Settings.motionBlurSamples = 16;
-
-	m_Settings.physicsGravity = glm::vec3(0.0f, -9.81f, 0.0f);
-	m_Settings.physicsTicksPerSecond = 60;
-	m_Settings.physicsSubSteps = 1;
-	m_Settings.physicsMaxBodies = 1024;
-	m_Settings.physicsMaxBodyPairs = 1024;
-	m_Settings.physicsMaxContactConstraints = 1024;
 
 	if (j.contains("settings") && j["settings"].is_object())
 	{
@@ -252,6 +223,10 @@ void Project::Deserialize(const std::string& jsonStr)
 
 	if (j.contains("busLayout"))
 	{
-		AudioManager::Get().LoadBusLayout(j["busLayout"].dump());
+		m_BusLayoutJson = j["busLayout"].dump();
+	}
+	else
+	{
+		m_BusLayoutJson.clear();
 	}
 }

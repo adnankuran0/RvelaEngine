@@ -6,7 +6,7 @@
 #include "Scene/Components/TagComponent.h"
 #include "Scene/Components/UUIDComponent.h"
 #include "Scene/Components/CharacterBodyComponent.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include <algorithm>
 #include <string>
 

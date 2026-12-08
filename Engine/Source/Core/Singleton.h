@@ -1,6 +1,7 @@
 #pragma once
+#include <cassert>
 
-namespace rv{
+namespace rv {
 
 template <typename T>
 class Singleton

@@ -10,7 +10,7 @@
 #include <vector>
 #include "AssetBrowserPanel.h"
 #include "Asset/AssetManager.h"
-#include "Utils/ProjectManager.h"
+#include "Core/ProjectManager.h"
 #include "AssetImporters/ModelImporter.h"
 #include "Utils/FileUtils.h"
 #include "EditorSelection.h"

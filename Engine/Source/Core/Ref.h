@@ -20,21 +20,25 @@ public:
 
     Ref(const Ref& other) = default;
     Ref& operator=(const Ref& other) = default;
+    Ref(Ref&& other) noexcept = default;
+    Ref& operator=(Ref&& other) noexcept = default;
 
-    T* operator->() const { return ptr.get(); }
-    T& operator*() const { return *ptr; }
-    T* Get() const { return ptr.get(); }
-    T* get() const { return ptr.get(); }
-    void Reset() {
+    T* operator->() const noexcept { return ptr.get(); }
+    T& operator*() const noexcept { return *ptr; }
+    T* Get() const noexcept { return ptr.get(); }
+    T* get() const noexcept { return ptr.get(); }
+    void Reset() noexcept {
         ptr.reset();
     }
-    std::shared_ptr<T> GetShared() const { return ptr; }
+    std::shared_ptr<T> GetShared() const noexcept { return ptr; }
 
-    operator bool() const { return ptr != nullptr; }
-    bool operator==(std::nullptr_t) const { return ptr == nullptr; }
-    bool operator!=(std::nullptr_t) const { return ptr != nullptr; }
+    explicit operator bool() const noexcept { return ptr != nullptr; }
+    bool operator==(std::nullptr_t) const noexcept { return ptr == nullptr; }
+    bool operator!=(std::nullptr_t) const noexcept { return ptr != nullptr; }
+    bool operator==(const Ref& other) const noexcept { return ptr == other.ptr; }
+    bool operator!=(const Ref& other) const noexcept { return ptr != other.ptr; }
 
-    Ref& operator=(std::nullptr_t) {
+    Ref& operator=(std::nullptr_t) noexcept {
         ptr.reset();
         return *this;
     }
@@ -60,16 +64,14 @@ public:
 
     WeakRef(const WeakRef& other) = default;
     WeakRef& operator=(const WeakRef& other) = default;
+    WeakRef(WeakRef&& other) noexcept = default;
+    WeakRef& operator=(WeakRef&& other) noexcept = default;
 
-    T* operator->() const { return Lock().Get(); }
-    T& operator*() const { return *Lock(); }
-    T* Get() const { return Lock().Get(); }
-
-    Ref<T> Lock() const {
+    Ref<T> Lock() const noexcept {
         return Ref<T>(weakPtr.lock());
     }
 
-    operator bool() const {
+    explicit operator bool() const noexcept {
         return !weakPtr.expired();
     }
 
