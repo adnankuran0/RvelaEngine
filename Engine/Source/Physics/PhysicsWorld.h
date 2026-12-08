@@ -11,7 +11,6 @@
 namespace rv {
 struct RigidbodyComponent;
 struct CharacterBodyComponent;
-struct PhysicsConstraintComponent;
 }
 
 namespace rv::Physics {
@@ -188,12 +187,20 @@ public:
 
 	void DestroyAllDynamicConstraints();
 
-	bool BuildConstraintComponent(entt::registry& reg, entt::entity e, PhysicsConstraintComponent& comp);
-	void RemoveConstraintComponent(PhysicsConstraintComponent& comp);
-
 	inline JPH::BodyInterface& BodyInterface() { return m_PhysicsSystem->GetBodyInterface(); }
 
 private:
+	uint64_t CreateDynamicConstraint(RigidbodyComponent* a, RigidbodyComponent* b, const JPH::TwoBodyConstraintSettings& settings);
+
+	template<typename T>
+	T* GetConstraintAs(uint64_t constraintId)
+	{
+		auto it = m_DynamicConstraints.find(constraintId);
+		if (it != m_DynamicConstraints.end() && it->second)
+			return dynamic_cast<T*>(it->second.GetPtr());
+		return nullptr;
+	}
+
 	JPH::PhysicsSystem* m_PhysicsSystem = nullptr;
 
 	uint64_t m_NextConstraintId = 1;

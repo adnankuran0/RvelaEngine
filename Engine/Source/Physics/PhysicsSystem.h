@@ -15,6 +15,7 @@
 #include "entt/entt.h"
 #include "ShapeBuilder.h"
 #include "PhysicsWorld.h"
+#include "UserData.h"
 #include "Renderer/JoltDebugRenderer.h"
 
 namespace rv {
@@ -65,9 +66,6 @@ private:
 	void BuildTerrainBodies();
 	void BuildConstraints();
 
-	void DestroyTerrainColliderBodies(TerrainColliderComponent& tc);
-	void RebuildTerrainTreeBodies(entt::entity e, TerrainColliderComponent& tc, const TransformComponent& transform, const class TerrainAsset& asset);
-
 	void SyncBodiesFromTransforms();
 	void SyncTransforms();
 	void SyncBodyTransforms();
@@ -82,10 +80,27 @@ private:
 	entt::entity FindAttachedBodyEntity(entt::registry& reg, entt::entity e);
 	bool IsAnyColliderDirty(entt::entity e);
 	bool IsAnyColliderInHierarchyDirty(entt::entity root);
+	bool IsAnyColliderInHierarchyDirtyImpl(entt::registry& reg, entt::entity root, entt::entity curr);
 	void ClearColliderDirtyFlags(entt::entity e);
 	void ClearColliderDirtyFlagsInHierarchy(entt::entity root);
-	void CheckAndUpdateScaleDirty(entt::entity e, glm::vec3& scaleCache,bool isCharacter);
+	void ClearColliderDirtyFlagsInHierarchyImpl(entt::registry& reg, entt::entity root, entt::entity curr);
 	bool CheckAndUpdateHierarchyTransformsDirty(entt::entity root, bool isCharacter);
+	struct ColliderTransformSnapshot
+	{
+		entt::entity entity = entt::null;
+		glm::vec3 relPos{ 0.0f };
+		glm::quat relRot{ 1.0f, 0.0f, 0.0f, 0.0f };
+		glm::vec3 relScale{ 1.0f };
+	};
+
+	void GatherColliderSnapshots(
+		entt::registry& reg,
+		entt::entity root,
+		entt::entity curr,
+		const glm::vec3& rootWorldPos,
+		const glm::quat& invRootRot,
+		std::vector<ColliderTransformSnapshot>& out);
+	void InvalidateEntityConstraints(entt::registry& reg, entt::entity e);
 
 	void OnRigidbodyDestroyed(entt::registry& reg, entt::entity e);
 	void OnCharacterBodyDestroyed(entt::registry& reg, entt::entity e);
@@ -122,20 +137,15 @@ private:
 
 	Physics::PhysicsWorld m_PhysicsWorld;
 
+	Physics::UserDataPool m_UserDataPool;
+
 	std::mutex m_CollisionEventMutex;
 	std::vector<Physics::CollisionEvent> m_CollisionEventQueue;
 
 	JoltDebugRenderer m_DebugRenderer;
 
-	struct ColliderTransformSnapshot
-	{
-		entt::entity entity = entt::null;
-		glm::vec3 relPos{ 0.0f };
-		glm::quat relRot{ 1.0f, 0.0f, 0.0f, 0.0f };
-		glm::vec3 relScale{ 1.0f };
-	};
-
 	std::unordered_map<entt::entity, std::vector<ColliderTransformSnapshot>> m_ColliderHierarchyCache;
+	std::vector<ColliderTransformSnapshot> m_ScratchSnapshots;
 	float m_StepTimeMs = 0.0f;
 };
 

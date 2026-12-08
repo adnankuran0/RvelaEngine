@@ -2,8 +2,6 @@
 #include "PhysicsWorld.h"
 #include "Scene/Components/RigidbodyComponent.h"
 #include "Scene/Components/CharacterBodyComponent.h"
-#include "Scene/Components/PhysicsConstraintComponent.h"
-#include "Scene/Components/UUIDComponent.h"
 #include "Math/JoltMath.h"
 #include "UserData.h"
 
@@ -33,7 +31,7 @@ void PhysicsWorld::SetPosition(RigidbodyComponent* comp, const glm::vec3& positi
 {
 	if (!comp || comp->RuntimeBodyID.IsInvalid()) return;
 
-	BodyInterface().SetPosition(comp->RuntimeBodyID, math::ToJoltVec3(position), JPH::EActivation::Activate);
+	BodyInterface().SetPosition(comp->RuntimeBodyID, math::ToJoltRVec3(position), JPH::EActivation::Activate);
 	comp->previousPosition = position;
 	comp->currentPosition = position;
 }
@@ -331,7 +329,7 @@ float PhysicsWorld::GetCharacterMaxSlopeAngle(CharacterBodyComponent* comp)
 {
 	if (!comp || !comp->character) return 0.0f;
 
-	return comp->character->GetCosMaxSlopeAngle();
+	return std::acos(std::clamp(comp->character->GetCosMaxSlopeAngle(), -1.0f, 1.0f));
 }
 
 void PhysicsWorld::SetCharacterMaxSlopeAngle(CharacterBodyComponent* comp, float angleInRadians)
@@ -361,6 +359,130 @@ glm::vec3 PhysicsWorld::GetCharacterGroundPosition(CharacterBodyComponent* comp)
 
 	return math::FromJoltVec3(comp->character->GetGroundPosition());
 }
+
+namespace {
+
+class IgnoredEntitiesBodyFilter final : public JPH::BodyFilter
+{
+public:
+	explicit IgnoredEntitiesBodyFilter(const std::vector<entt::entity>& ignored)
+		: m_Ignored(ignored) {}
+
+	bool ShouldCollideLocked(const JPH::Body& inBody) const override
+	{
+		if (m_Ignored.empty())
+			return true;
+
+		auto* ud = reinterpret_cast<const UserData*>(inBody.GetUserData());
+		if (!ud)
+			return true;
+
+		return std::find(m_Ignored.begin(), m_Ignored.end(), ud->entity) == m_Ignored.end();
+	}
+
+private:
+	const std::vector<entt::entity>& m_Ignored;
+};
+
+class ClosestValidRayCollector final : public JPH::CastRayCollector
+{
+public:
+	explicit ClosestValidRayCollector(bool hitInside)
+		: m_HitInside(hitInside) {}
+
+	void AddHit(const JPH::RayCastResult& inResult) override
+	{
+		if (!m_HitInside && inResult.mFraction <= 0.0001f)
+			return;
+
+		if (!m_HasHit || inResult.mFraction < m_Hit.mFraction)
+		{
+			m_Hit = inResult;
+			m_HasHit = true;
+			UpdateEarlyOutFraction(inResult.mFraction);
+		}
+	}
+
+	bool HadHit() const { return m_HasHit; }
+	const JPH::RayCastResult& GetHit() const { return m_Hit; }
+
+private:
+	bool m_HitInside = false;
+	bool m_HasHit = false;
+	JPH::RayCastResult m_Hit;
+};
+
+class ClosestValidShapeCollector final : public JPH::CastShapeCollector
+{
+public:
+	explicit ClosestValidShapeCollector(bool hitInside)
+		: m_HitInside(hitInside) {}
+
+	void AddHit(const JPH::ShapeCastResult& inResult) override
+	{
+		if (!m_HitInside && inResult.mFraction <= 0.0001f)
+			return;
+
+		if (!m_HasHit || inResult.mFraction < m_Hit.mFraction)
+		{
+			m_Hit = inResult;
+			m_HasHit = true;
+			UpdateEarlyOutFraction(inResult.mFraction);
+		}
+	}
+
+	bool HadHit() const { return m_HasHit; }
+	const JPH::ShapeCastResult& GetHit() const { return m_Hit; }
+
+private:
+	bool m_HitInside = false;
+	bool m_HasHit = false;
+	JPH::ShapeCastResult m_Hit;
+};
+
+RaycastResult BuildRaycastResult(
+	const JPH::Body& body,
+	const JPH::RRayCast& ray,
+	const JPH::RayCastResult& hit,
+	float maxDistance)
+{
+	RaycastResult res;
+	res.hit = true;
+	res.fraction = hit.mFraction;
+	res.distance = hit.mFraction * maxDistance;
+	JPH::RVec3 hitPoint = ray.mOrigin + ray.mDirection * hit.mFraction;
+	res.point = rv::math::FromJoltRVec3(hitPoint);
+	res.normal = rv::math::FromJoltVec3(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, hitPoint));
+	auto* ud = reinterpret_cast<const UserData*>(body.GetUserData());
+	res.entity = ud ? ud->entity : entt::null;
+	res.bodyId = hit.mBodyID.GetIndexAndSequenceNumber();
+	return res;
+}
+
+ShapeCastResult BuildShapeCastResult(
+	const JPH::Body& body,
+	const JPH::ShapeCastResult& hit,
+	float maxDistance)
+{
+	ShapeCastResult res;
+	res.hit = true;
+	res.fraction = hit.mFraction;
+	res.distance = hit.mFraction * maxDistance;
+	res.point = rv::math::FromJoltVec3(hit.mContactPointOn2);
+	res.bodyId = hit.mBodyID2.GetIndexAndSequenceNumber();
+	auto* ud = reinterpret_cast<const UserData*>(body.GetUserData());
+	res.entity = ud ? ud->entity : entt::null;
+
+	JPH::Vec3 normal = body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, rv::math::ToJoltRVec3(res.point));
+	res.normal = rv::math::FromJoltVec3(normal);
+	if (glm::dot(res.normal, res.normal) < 0.0001f)
+	{
+		res.normal = rv::math::FromJoltVec3(-hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()));
+	}
+	return res;
+}
+
+} // namespace
 
 // Advanced Raycast API
 
@@ -393,62 +515,21 @@ RaycastResult PhysicsWorld::Raycast(const RaycastOptions& options)
 		math::ToJoltVec3(dir * options.maxDistance)
 	);
 
-	JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
+	ClosestValidRayCollector collector(options.hitInside);
 	JPH::RayCastSettings settings;
 	settings.mTreatConvexAsSolid = options.hitInside;
+	IgnoredEntitiesBodyFilter bodyFilter(options.ignoredEntities);
 
-	m_PhysicsSystem->GetNarrowPhaseQuery().CastRay(ray, settings, collector);
+	m_PhysicsSystem->GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, {}, bodyFilter);
 
 	if (!collector.HadHit())
 		return result;
 
-	const JPH::RayCastResult* bestHit = nullptr;
-	float bestFraction = FLT_MAX;
-
-	for (const auto& hit : collector.mHits)
-	{
-		if (!options.hitInside && hit.mFraction <= 0.0001f) continue;
-
-		if (!options.ignoredEntities.empty())
-		{
-			const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), hit.mBodyID);
-			if (lock.Succeeded())
-			{
-				const JPH::Body& body = lock.GetBody();
-				auto* userData = reinterpret_cast<UserData*>(body.GetUserData());
-				if (userData && std::find(options.ignoredEntities.begin(), options.ignoredEntities.end(), userData->entity) != options.ignoredEntities.end())
-				{
-					continue;
-				}
-			}
-		}
-
-		if (hit.mFraction < bestFraction)
-		{
-			bestFraction = hit.mFraction;
-			bestHit = &hit;
-		}
-	}
-
-	if (!bestHit)
-		return result;
-
-	float distance = bestHit->mFraction * options.maxDistance;
-	JPH::RVec3 hitPoint = ray.mOrigin + ray.mDirection * bestHit->mFraction;
-
-	const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), bestHit->mBodyID);
+	const JPH::RayCastResult& bestHit = collector.GetHit();
+	const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), bestHit.mBodyID);
 	if (lock.Succeeded())
 	{
-		const JPH::Body& body = lock.GetBody();
-		JPH::Vec3 normal = body.GetWorldSpaceSurfaceNormal(bestHit->mSubShapeID2, hitPoint);
-		result.hit = true;
-		result.distance = distance;
-		result.fraction = bestHit->mFraction;
-		result.point = math::FromJoltRVec3(hitPoint);
-		result.normal = math::FromJoltVec3(normal);
-		result.bodyId = bestHit->mBodyID.GetIndexAndSequenceNumber();
-		auto* ud = reinterpret_cast<UserData*>(body.GetUserData());
-		result.entity = ud ? ud->entity : entt::null;
+		result = BuildRaycastResult(lock.GetBody(), ray, bestHit, options.maxDistance);
 	}
 
 	return result;
@@ -486,18 +567,19 @@ std::vector<RaycastResult> PhysicsWorld::RaycastAll(const RaycastOptions& option
 	JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
 	JPH::RayCastSettings settings;
 	settings.mTreatConvexAsSolid = options.hitInside;
+	IgnoredEntitiesBodyFilter bodyFilter(options.ignoredEntities);
 
-	m_PhysicsSystem->GetNarrowPhaseQuery().CastRay(ray, settings, collector);
+	m_PhysicsSystem->GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, {}, bodyFilter);
 
 	if (!collector.HadHit())
 		return results;
 
-	// Sort hits by fraction ascending
 	auto& hits = collector.mHits;
 	std::sort(hits.begin(), hits.end(), [](const JPH::RayCastResult& a, const JPH::RayCastResult& b) {
 		return a.mFraction < b.mFraction;
 	});
 
+	results.reserve(hits.size());
 	for (const auto& hit : hits)
 	{
 		if (!options.hitInside && hit.mFraction <= 0.0001f) continue;
@@ -505,28 +587,7 @@ std::vector<RaycastResult> PhysicsWorld::RaycastAll(const RaycastOptions& option
 		const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), hit.mBodyID);
 		if (!lock.Succeeded()) continue;
 
-		const JPH::Body& body = lock.GetBody();
-		auto* userData = reinterpret_cast<UserData*>(body.GetUserData());
-		if (!options.ignoredEntities.empty() && userData)
-		{
-			if (std::find(options.ignoredEntities.begin(), options.ignoredEntities.end(), userData->entity) != options.ignoredEntities.end())
-			{
-				continue;
-			}
-		}
-
-		RaycastResult res;
-		res.hit = true;
-		res.fraction = hit.mFraction;
-		res.distance = hit.mFraction * options.maxDistance;
-		JPH::RVec3 hitPoint = ray.mOrigin + ray.mDirection * hit.mFraction;
-		res.point = math::FromJoltRVec3(hitPoint);
-		JPH::Vec3 normal = body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, hitPoint);
-		res.normal = math::FromJoltVec3(normal);
-		res.entity = userData ? userData->entity : entt::null;
-		res.bodyId = hit.mBodyID.GetIndexAndSequenceNumber();
-
-		results.push_back(res);
+		results.push_back(BuildRaycastResult(lock.GetBody(), ray, hit, options.maxDistance));
 	}
 
 	return results;
@@ -562,62 +623,18 @@ ShapeCastResult PhysicsWorld::CastShape(const JPH::Shape* shape,
 	settings.mUseShrunkenShapeAndConvexRadius = false;
 	settings.mReturnDeepestPoint = false;
 
-	JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
-	m_PhysicsSystem->GetNarrowPhaseQuery().CastShape(shapeCast, settings, JPH::RVec3::sZero(), collector);
+	ClosestValidShapeCollector collector(hitInside);
+	IgnoredEntitiesBodyFilter bodyFilter(ignoredEntities);
+	m_PhysicsSystem->GetNarrowPhaseQuery().CastShape(shapeCast, settings, JPH::RVec3::sZero(), collector, {}, {}, bodyFilter);
 
 	if (!collector.HadHit())
 		return result;
 
-	const JPH::ShapeCastResult* bestHit = nullptr;
-	float bestFraction = FLT_MAX;
-
-	for (const auto& hit : collector.mHits)
-	{
-		if (!hitInside && hit.mFraction <= 0.0001f) continue;
-
-		if (!ignoredEntities.empty())
-		{
-			const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), hit.mBodyID2);
-			if (lock.Succeeded())
-			{
-				const JPH::Body& body = lock.GetBody();
-				auto* userData = reinterpret_cast<UserData*>(body.GetUserData());
-				if (userData && std::find(ignoredEntities.begin(), ignoredEntities.end(), userData->entity) != ignoredEntities.end())
-				{
-					continue;
-				}
-			}
-		}
-
-		if (hit.mFraction < bestFraction)
-		{
-			bestFraction = hit.mFraction;
-			bestHit = &hit;
-		}
-	}
-
-	if (!bestHit)
-		return result;
-
-	result.hit = true;
-	result.fraction = bestHit->mFraction;
-	result.distance = bestHit->mFraction * maxDistance;
-	result.point = math::FromJoltVec3(bestHit->mContactPointOn2);
-	result.bodyId = bestHit->mBodyID2.GetIndexAndSequenceNumber();
-
-	const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), bestHit->mBodyID2);
+	const JPH::ShapeCastResult& bestHit = collector.GetHit();
+	const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), bestHit.mBodyID2);
 	if (lock.Succeeded())
 	{
-		const JPH::Body& body = lock.GetBody();
-		JPH::Vec3 normal = body.GetWorldSpaceSurfaceNormal(bestHit->mSubShapeID2, math::ToJoltRVec3(result.point));
-		result.normal = math::FromJoltVec3(normal);
-		auto* ud = reinterpret_cast<UserData*>(body.GetUserData());
-		result.entity = ud ? ud->entity : entt::null;
-	}
-
-	if (glm::dot(result.normal, result.normal) < 0.0001f)
-	{
-		result.normal = math::FromJoltVec3(-bestHit->mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()));
+		result = BuildShapeCastResult(lock.GetBody(), bestHit, maxDistance);
 	}
 
 	return result;
@@ -652,7 +669,8 @@ std::vector<ShapeCastResult> PhysicsWorld::CastShapeAll(const JPH::Shape* shape,
 	settings.mReturnDeepestPoint = false;
 
 	JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
-	m_PhysicsSystem->GetNarrowPhaseQuery().CastShape(shapeCast, settings, JPH::RVec3::sZero(), collector);
+	IgnoredEntitiesBodyFilter bodyFilter(ignoredEntities);
+	m_PhysicsSystem->GetNarrowPhaseQuery().CastShape(shapeCast, settings, JPH::RVec3::sZero(), collector, {}, {}, bodyFilter);
 
 	if (!collector.HadHit())
 		return results;
@@ -662,6 +680,7 @@ std::vector<ShapeCastResult> PhysicsWorld::CastShapeAll(const JPH::Shape* shape,
 		return a.mFraction < b.mFraction;
 	});
 
+	results.reserve(hits.size());
 	for (const auto& hit : hits)
 	{
 		if (!hitInside && hit.mFraction <= 0.0001f) continue;
@@ -669,32 +688,7 @@ std::vector<ShapeCastResult> PhysicsWorld::CastShapeAll(const JPH::Shape* shape,
 		const JPH::BodyLockRead lock(m_PhysicsSystem->GetBodyLockInterface(), hit.mBodyID2);
 		if (!lock.Succeeded()) continue;
 
-		const JPH::Body& body = lock.GetBody();
-		auto* userData = reinterpret_cast<UserData*>(body.GetUserData());
-		if (!ignoredEntities.empty() && userData)
-		{
-			if (std::find(ignoredEntities.begin(), ignoredEntities.end(), userData->entity) != ignoredEntities.end())
-			{
-				continue;
-			}
-		}
-
-		ShapeCastResult res;
-		res.hit = true;
-		res.fraction = hit.mFraction;
-		res.distance = hit.mFraction * maxDistance;
-		res.point = math::FromJoltVec3(hit.mContactPointOn2);
-		res.bodyId = hit.mBodyID2.GetIndexAndSequenceNumber();
-		res.entity = userData ? userData->entity : entt::null;
-
-		JPH::Vec3 normal = body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, math::ToJoltRVec3(res.point));
-		res.normal = math::FromJoltVec3(normal);
-		if (glm::dot(res.normal, res.normal) < 0.0001f)
-		{
-			res.normal = math::FromJoltVec3(-hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()));
-		}
-
-		results.push_back(res);
+		results.push_back(BuildShapeCastResult(lock.GetBody(), hit, maxDistance));
 	}
 
 	return results;
@@ -784,13 +778,9 @@ static glm::vec3 ComputePerpendicular(const glm::vec3& v)
 	return glm::normalize(glm::cross(normalized, glm::vec3(1.0f, 0.0f, 0.0f)));
 }
 
-uint64_t PhysicsWorld::CreateFixedConstraint(RigidbodyComponent* a, RigidbodyComponent* b, bool autoDetect)
+uint64_t PhysicsWorld::CreateDynamicConstraint(RigidbodyComponent* a, RigidbodyComponent* b, const JPH::TwoBodyConstraintSettings& settings)
 {
 	if (!m_PhysicsSystem || !a || a->RuntimeBodyID.IsInvalid()) return 0;
-
-	JPH::FixedConstraintSettings settings;
-	settings.mSpace = JPH::EConstraintSpace::WorldSpace;
-	settings.mAutoDetectPoint = autoDetect;
 
 	JPH::Ref<JPH::TwoBodyConstraint> constraint;
 	if (b && !b->RuntimeBodyID.IsInvalid())
@@ -818,84 +808,38 @@ uint64_t PhysicsWorld::CreateFixedConstraint(RigidbodyComponent* a, RigidbodyCom
 	return id;
 }
 
+uint64_t PhysicsWorld::CreateFixedConstraint(RigidbodyComponent* a, RigidbodyComponent* b, bool autoDetect)
+{
+	JPH::FixedConstraintSettings settings;
+	settings.mSpace = JPH::EConstraintSpace::WorldSpace;
+	settings.mAutoDetectPoint = autoDetect;
+	return CreateDynamicConstraint(a, b, settings);
+}
+
 uint64_t PhysicsWorld::CreatePointConstraint(RigidbodyComponent* a, RigidbodyComponent* b, const glm::vec3& pivot, bool worldSpace)
 {
-	if (!m_PhysicsSystem || !a || a->RuntimeBodyID.IsInvalid()) return 0;
-
 	JPH::PointConstraintSettings settings;
 	settings.mSpace = worldSpace ? JPH::EConstraintSpace::WorldSpace : JPH::EConstraintSpace::LocalToBodyCOM;
 	settings.mPoint1 = math::ToJoltRVec3(pivot);
 	settings.mPoint2 = math::ToJoltRVec3(pivot);
-
-	JPH::Ref<JPH::TwoBodyConstraint> constraint;
-	if (b && !b->RuntimeBodyID.IsInvalid())
-	{
-		if (a->RuntimeBodyID == b->RuntimeBodyID) return 0;
-		JPH::BodyID bodyIDs[2] = { a->RuntimeBodyID, b->RuntimeBodyID };
-		JPH::BodyLockMultiWrite lock(m_PhysicsSystem->GetBodyLockInterface(), bodyIDs, 2);
-		JPH::Body* bA = lock.GetBody(0);
-		JPH::Body* bB = lock.GetBody(1);
-		if (!bA || !bB) return 0;
-		constraint = settings.Create(*bA, *bB);
-	}
-	else
-	{
-		JPH::BodyLockWrite lock(m_PhysicsSystem->GetBodyLockInterface(), a->RuntimeBodyID);
-		if (!lock.Succeeded()) return 0;
-		constraint = settings.Create(lock.GetBody(), JPH::Body::sFixedToWorld);
-	}
-
-	if (!constraint) return 0;
-
-	uint64_t id = m_NextConstraintId++;
-	m_PhysicsSystem->AddConstraint(constraint.GetPtr());
-	m_DynamicConstraints[id] = constraint;
-	return id;
+	return CreateDynamicConstraint(a, b, settings);
 }
 
 uint64_t PhysicsWorld::CreateDistanceConstraint(RigidbodyComponent* a, RigidbodyComponent* b,
 	const glm::vec3& pointA, const glm::vec3& pointB, float minDistance, float maxDistance, bool worldSpace)
 {
-	if (!m_PhysicsSystem || !a || a->RuntimeBodyID.IsInvalid()) return 0;
-
 	JPH::DistanceConstraintSettings settings;
 	settings.mSpace = worldSpace ? JPH::EConstraintSpace::WorldSpace : JPH::EConstraintSpace::LocalToBodyCOM;
 	settings.mPoint1 = math::ToJoltRVec3(pointA);
 	settings.mPoint2 = math::ToJoltRVec3(pointB);
 	settings.mMinDistance = minDistance;
 	settings.mMaxDistance = maxDistance;
-
-	JPH::Ref<JPH::TwoBodyConstraint> constraint;
-	if (b && !b->RuntimeBodyID.IsInvalid())
-	{
-		if (a->RuntimeBodyID == b->RuntimeBodyID) return 0;
-		JPH::BodyID bodyIDs[2] = { a->RuntimeBodyID, b->RuntimeBodyID };
-		JPH::BodyLockMultiWrite lock(m_PhysicsSystem->GetBodyLockInterface(), bodyIDs, 2);
-		JPH::Body* bA = lock.GetBody(0);
-		JPH::Body* bB = lock.GetBody(1);
-		if (!bA || !bB) return 0;
-		constraint = settings.Create(*bA, *bB);
-	}
-	else
-	{
-		JPH::BodyLockWrite lock(m_PhysicsSystem->GetBodyLockInterface(), a->RuntimeBodyID);
-		if (!lock.Succeeded()) return 0;
-		constraint = settings.Create(lock.GetBody(), JPH::Body::sFixedToWorld);
-	}
-
-	if (!constraint) return 0;
-
-	uint64_t id = m_NextConstraintId++;
-	m_PhysicsSystem->AddConstraint(constraint.GetPtr());
-	m_DynamicConstraints[id] = constraint;
-	return id;
+	return CreateDynamicConstraint(a, b, settings);
 }
 
 uint64_t PhysicsWorld::CreateHingeConstraint(RigidbodyComponent* a, RigidbodyComponent* b,
 	const glm::vec3& pivot, const glm::vec3& axis, float minAngle, float maxAngle, bool worldSpace)
 {
-	if (!m_PhysicsSystem || !a || a->RuntimeBodyID.IsInvalid()) return 0;
-
 	glm::vec3 norm = ComputePerpendicular(axis);
 
 	JPH::HingeConstraintSettings settings;
@@ -908,38 +852,12 @@ uint64_t PhysicsWorld::CreateHingeConstraint(RigidbodyComponent* a, RigidbodyCom
 	settings.mNormalAxis2 = math::ToJoltVec3(norm);
 	settings.mLimitsMin = minAngle;
 	settings.mLimitsMax = maxAngle;
-
-	JPH::Ref<JPH::TwoBodyConstraint> constraint;
-	if (b && !b->RuntimeBodyID.IsInvalid())
-	{
-		if (a->RuntimeBodyID == b->RuntimeBodyID) return 0;
-		JPH::BodyID bodyIDs[2] = { a->RuntimeBodyID, b->RuntimeBodyID };
-		JPH::BodyLockMultiWrite lock(m_PhysicsSystem->GetBodyLockInterface(), bodyIDs, 2);
-		JPH::Body* bA = lock.GetBody(0);
-		JPH::Body* bB = lock.GetBody(1);
-		if (!bA || !bB) return 0;
-		constraint = settings.Create(*bA, *bB);
-	}
-	else
-	{
-		JPH::BodyLockWrite lock(m_PhysicsSystem->GetBodyLockInterface(), a->RuntimeBodyID);
-		if (!lock.Succeeded()) return 0;
-		constraint = settings.Create(lock.GetBody(), JPH::Body::sFixedToWorld);
-	}
-
-	if (!constraint) return 0;
-
-	uint64_t id = m_NextConstraintId++;
-	m_PhysicsSystem->AddConstraint(constraint.GetPtr());
-	m_DynamicConstraints[id] = constraint;
-	return id;
+	return CreateDynamicConstraint(a, b, settings);
 }
 
 uint64_t PhysicsWorld::CreateSliderConstraint(RigidbodyComponent* a, RigidbodyComponent* b,
 	const glm::vec3& sliderAxis, float minLimit, float maxLimit, bool worldSpace)
 {
-	if (!m_PhysicsSystem || !a || a->RuntimeBodyID.IsInvalid()) return 0;
-
 	glm::vec3 norm = ComputePerpendicular(sliderAxis);
 
 	JPH::SliderConstraintSettings settings;
@@ -951,38 +869,12 @@ uint64_t PhysicsWorld::CreateSliderConstraint(RigidbodyComponent* a, RigidbodyCo
 	settings.mNormalAxis2 = math::ToJoltVec3(norm);
 	settings.mLimitsMin = minLimit;
 	settings.mLimitsMax = maxLimit;
-
-	JPH::Ref<JPH::TwoBodyConstraint> constraint;
-	if (b && !b->RuntimeBodyID.IsInvalid())
-	{
-		if (a->RuntimeBodyID == b->RuntimeBodyID) return 0;
-		JPH::BodyID bodyIDs[2] = { a->RuntimeBodyID, b->RuntimeBodyID };
-		JPH::BodyLockMultiWrite lock(m_PhysicsSystem->GetBodyLockInterface(), bodyIDs, 2);
-		JPH::Body* bA = lock.GetBody(0);
-		JPH::Body* bB = lock.GetBody(1);
-		if (!bA || !bB) return 0;
-		constraint = settings.Create(*bA, *bB);
-	}
-	else
-	{
-		JPH::BodyLockWrite lock(m_PhysicsSystem->GetBodyLockInterface(), a->RuntimeBodyID);
-		if (!lock.Succeeded()) return 0;
-		constraint = settings.Create(lock.GetBody(), JPH::Body::sFixedToWorld);
-	}
-
-	if (!constraint) return 0;
-
-	uint64_t id = m_NextConstraintId++;
-	m_PhysicsSystem->AddConstraint(constraint.GetPtr());
-	m_DynamicConstraints[id] = constraint;
-	return id;
+	return CreateDynamicConstraint(a, b, settings);
 }
 
 uint64_t PhysicsWorld::CreateConeConstraint(RigidbodyComponent* a, RigidbodyComponent* b,
 	const glm::vec3& pivot, const glm::vec3& axis, float halfAngle, bool worldSpace)
 {
-	if (!m_PhysicsSystem || !a || a->RuntimeBodyID.IsInvalid()) return 0;
-
 	JPH::ConeConstraintSettings settings;
 	settings.mSpace = worldSpace ? JPH::EConstraintSpace::WorldSpace : JPH::EConstraintSpace::LocalToBodyCOM;
 	settings.mPoint1 = math::ToJoltRVec3(pivot);
@@ -990,31 +882,7 @@ uint64_t PhysicsWorld::CreateConeConstraint(RigidbodyComponent* a, RigidbodyComp
 	settings.mTwistAxis1 = math::ToJoltVec3(axis);
 	settings.mTwistAxis2 = math::ToJoltVec3(axis);
 	settings.mHalfConeAngle = halfAngle;
-
-	JPH::Ref<JPH::TwoBodyConstraint> constraint;
-	if (b && !b->RuntimeBodyID.IsInvalid())
-	{
-		if (a->RuntimeBodyID == b->RuntimeBodyID) return 0;
-		JPH::BodyID bodyIDs[2] = { a->RuntimeBodyID, b->RuntimeBodyID };
-		JPH::BodyLockMultiWrite lock(m_PhysicsSystem->GetBodyLockInterface(), bodyIDs, 2);
-		JPH::Body* bA = lock.GetBody(0);
-		JPH::Body* bB = lock.GetBody(1);
-		if (!bA || !bB) return 0;
-		constraint = settings.Create(*bA, *bB);
-	}
-	else
-	{
-		JPH::BodyLockWrite lock(m_PhysicsSystem->GetBodyLockInterface(), a->RuntimeBodyID);
-		if (!lock.Succeeded()) return 0;
-		constraint = settings.Create(lock.GetBody(), JPH::Body::sFixedToWorld);
-	}
-
-	if (!constraint) return 0;
-
-	uint64_t id = m_NextConstraintId++;
-	m_PhysicsSystem->AddConstraint(constraint.GetPtr());
-	m_DynamicConstraints[id] = constraint;
-	return id;
+	return CreateDynamicConstraint(a, b, settings);
 }
 
 bool PhysicsWorld::DestroyConstraint(uint64_t constraintId)
@@ -1047,96 +915,58 @@ bool PhysicsWorld::IsConstraintEnabled(uint64_t constraintId)
 
 void PhysicsWorld::SetHingeLimits(uint64_t constraintId, float minAngle, float maxAngle)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
-	{
-		if (auto* hinge = dynamic_cast<JPH::HingeConstraint*>(it->second.GetPtr()))
-		{
-			hinge->SetLimits(minAngle, maxAngle);
-		}
-	}
+	if (auto* hinge = GetConstraintAs<JPH::HingeConstraint>(constraintId))
+		hinge->SetLimits(minAngle, maxAngle);
 }
 
 void PhysicsWorld::SetHingeMotor(uint64_t constraintId, bool enabled, float targetVelocity, float maxTorque)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
+	if (auto* hinge = GetConstraintAs<JPH::HingeConstraint>(constraintId))
 	{
-		if (auto* hinge = dynamic_cast<JPH::HingeConstraint*>(it->second.GetPtr()))
-		{
-			float absTorque = std::abs(maxTorque);
-			hinge->GetMotorSettings().mMinTorqueLimit = -absTorque;
-			hinge->GetMotorSettings().mMaxTorqueLimit = absTorque;
-			hinge->SetTargetAngularVelocity(targetVelocity);
-			hinge->SetMotorState(enabled ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
-		}
+		float absTorque = std::abs(maxTorque);
+		hinge->GetMotorSettings().mMinTorqueLimit = -absTorque;
+		hinge->GetMotorSettings().mMaxTorqueLimit = absTorque;
+		hinge->SetTargetAngularVelocity(targetVelocity);
+		hinge->SetMotorState(enabled ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
 	}
 }
 
 float PhysicsWorld::GetHingeAngle(uint64_t constraintId)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
-	{
-		if (auto* hinge = dynamic_cast<JPH::HingeConstraint*>(it->second.GetPtr()))
-		{
-			return hinge->GetCurrentAngle();
-		}
-	}
+	if (auto* hinge = GetConstraintAs<JPH::HingeConstraint>(constraintId))
+		return hinge->GetCurrentAngle();
 	return 0.0f;
 }
 
 void PhysicsWorld::SetSliderLimits(uint64_t constraintId, float minLimit, float maxLimit)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
-	{
-		if (auto* slider = dynamic_cast<JPH::SliderConstraint*>(it->second.GetPtr()))
-		{
-			slider->SetLimits(minLimit, maxLimit);
-		}
-	}
+	if (auto* slider = GetConstraintAs<JPH::SliderConstraint>(constraintId))
+		slider->SetLimits(minLimit, maxLimit);
 }
 
 void PhysicsWorld::SetSliderMotor(uint64_t constraintId, bool enabled, float targetVelocity, float maxForce)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
+	if (auto* slider = GetConstraintAs<JPH::SliderConstraint>(constraintId))
 	{
-		if (auto* slider = dynamic_cast<JPH::SliderConstraint*>(it->second.GetPtr()))
-		{
-			float absForce = std::abs(maxForce);
-			slider->GetMotorSettings().mMinForceLimit = -absForce;
-			slider->GetMotorSettings().mMaxForceLimit = absForce;
-			slider->SetTargetVelocity(targetVelocity);
-			slider->SetMotorState(enabled ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
-		}
+		float absForce = std::abs(maxForce);
+		slider->GetMotorSettings().mMinForceLimit = -absForce;
+		slider->GetMotorSettings().mMaxForceLimit = absForce;
+		slider->SetTargetVelocity(targetVelocity);
+		slider->SetMotorState(enabled ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
 	}
 }
 
 float PhysicsWorld::GetSliderPosition(uint64_t constraintId)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
-	{
-		if (auto* slider = dynamic_cast<JPH::SliderConstraint*>(it->second.GetPtr()))
-		{
-			return slider->GetCurrentPosition();
-		}
-	}
+	if (auto* slider = GetConstraintAs<JPH::SliderConstraint>(constraintId))
+		return slider->GetCurrentPosition();
 	return 0.0f;
 }
 
 void PhysicsWorld::SetDistanceRange(uint64_t constraintId, float minDistance, float maxDistance)
 {
-	auto it = m_DynamicConstraints.find(constraintId);
-	if (it != m_DynamicConstraints.end() && it->second)
-	{
-		if (auto* dist = dynamic_cast<JPH::DistanceConstraint*>(it->second.GetPtr()))
-		{
-			dist->SetDistance(minDistance, maxDistance);
-		}
-	}
+	if (auto* dist = GetConstraintAs<JPH::DistanceConstraint>(constraintId))
+		dist->SetDistance(minDistance, maxDistance);
 }
 
 void PhysicsWorld::DestroyAllDynamicConstraints()
@@ -1150,200 +980,4 @@ void PhysicsWorld::DestroyAllDynamicConstraints()
 		}
 	}
 	m_DynamicConstraints.clear();
-}
-
-// Component constraints helpers
-
-bool PhysicsWorld::BuildConstraintComponent(entt::registry& reg, entt::entity e, PhysicsConstraintComponent& comp)
-{
-	if (!m_PhysicsSystem) return false;
-	auto* rbA = reg.try_get<RigidbodyComponent>(e);
-	if (!rbA || rbA->RuntimeBodyID.IsInvalid()) return false;
-
-	JPH::BodyID bodyA_ID = rbA->RuntimeBodyID;
-	JPH::BodyID bodyB_ID = JPH::BodyID();
-
-	if (comp.connectedEntityUUID != 0)
-	{
-		entt::entity targetEntity = entt::null;
-		auto uuidView = reg.view<UUIDComponent>();
-		for (auto other : uuidView)
-		{
-			if (uuidView.get<UUIDComponent>(other).uuid == comp.connectedEntityUUID)
-			{
-				targetEntity = other;
-				break;
-			}
-		}
-
-		if (targetEntity == entt::null || !reg.valid(targetEntity))
-			return false;
-
-		auto* rbB = reg.try_get<RigidbodyComponent>(targetEntity);
-		if (!rbB || rbB->RuntimeBodyID.IsInvalid())
-			return false;
-
-		bodyB_ID = rbB->RuntimeBodyID;
-	}
-
-	if (comp.runtimeConstraint)
-	{
-		m_PhysicsSystem->RemoveConstraint(comp.runtimeConstraint.GetPtr());
-		comp.runtimeConstraint = nullptr;
-	}
-
-	JPH::Ref<JPH::TwoBodyConstraint> constraint;
-	JPH::EConstraintSpace space = comp.space == ConstraintSpace::LocalSpace ? JPH::EConstraintSpace::LocalToBodyCOM : JPH::EConstraintSpace::WorldSpace;
-
-	auto CreateWithSettings = [&](const JPH::TwoBodyConstraintSettings& settings) {
-		if (bodyB_ID.IsInvalid())
-		{
-			JPH::BodyLockWrite lockA(m_PhysicsSystem->GetBodyLockInterface(), bodyA_ID);
-			if (lockA.Succeeded())
-			{
-				constraint = settings.Create(lockA.GetBody(), JPH::Body::sFixedToWorld);
-			}
-		}
-		else
-		{
-			if (bodyA_ID == bodyB_ID) return;
-			JPH::BodyID bodyIDs[2] = { bodyA_ID, bodyB_ID };
-			JPH::BodyLockMultiWrite lock(m_PhysicsSystem->GetBodyLockInterface(), bodyIDs, 2);
-			JPH::Body* bA = lock.GetBody(0);
-			JPH::Body* bB = lock.GetBody(1);
-			if (bA && bB)
-			{
-				constraint = settings.Create(*bA, *bB);
-			}
-		}
-	};
-
-	switch (comp.type)
-	{
-	case ConstraintType::Fixed:
-	{
-		JPH::FixedConstraintSettings settings;
-		settings.mSpace = space;
-		settings.mAutoDetectPoint = comp.autoDetectPoints;
-		if (!comp.autoDetectPoints)
-		{
-			settings.mPoint1 = math::ToJoltRVec3(comp.anchorA);
-			settings.mPoint2 = math::ToJoltRVec3(comp.anchorB);
-		}
-		CreateWithSettings(settings);
-		break;
-	}
-	case ConstraintType::Point:
-	{
-		JPH::PointConstraintSettings settings;
-		settings.mSpace = space;
-		settings.mPoint1 = math::ToJoltRVec3(comp.anchorA);
-		settings.mPoint2 = math::ToJoltRVec3(comp.anchorB);
-		CreateWithSettings(settings);
-		break;
-	}
-	case ConstraintType::Distance:
-	{
-		JPH::DistanceConstraintSettings settings;
-		settings.mSpace = space;
-		settings.mPoint1 = math::ToJoltRVec3(comp.anchorA);
-		settings.mPoint2 = math::ToJoltRVec3(comp.anchorB);
-		settings.mMinDistance = comp.minLimit;
-		settings.mMaxDistance = comp.maxLimit;
-		if (comp.springFrequency > 0.0f)
-		{
-			settings.mLimitsSpringSettings.mMode = JPH::ESpringMode::FrequencyAndDamping;
-			settings.mLimitsSpringSettings.mFrequency = comp.springFrequency;
-			settings.mLimitsSpringSettings.mDamping = comp.springDamping;
-		}
-		CreateWithSettings(settings);
-		break;
-	}
-	case ConstraintType::Hinge:
-	{
-		JPH::HingeConstraintSettings settings;
-		settings.mSpace = space;
-		settings.mPoint1 = math::ToJoltRVec3(comp.anchorA);
-		settings.mPoint2 = math::ToJoltRVec3(comp.anchorB);
-		settings.mHingeAxis1 = math::ToJoltVec3(comp.axisA);
-		settings.mHingeAxis2 = math::ToJoltVec3(comp.axisB);
-		settings.mNormalAxis1 = math::ToJoltVec3(comp.normalA);
-		settings.mNormalAxis2 = math::ToJoltVec3(comp.normalB);
-		settings.mLimitsMin = comp.minLimit;
-		settings.mLimitsMax = comp.maxLimit;
-		settings.mMaxFrictionTorque = comp.maxFriction;
-		if (comp.motorEnabled)
-		{
-			float absTorque = std::abs(comp.motorMaxForce);
-			settings.mMotorSettings.mMinTorqueLimit = -absTorque;
-			settings.mMotorSettings.mMaxTorqueLimit = absTorque;
-		}
-		CreateWithSettings(settings);
-		if (constraint && comp.motorEnabled)
-		{
-			auto* hinge = static_cast<JPH::HingeConstraint*>(constraint.GetPtr());
-			hinge->SetTargetAngularVelocity(comp.motorTargetVelocity);
-			hinge->SetMotorState(JPH::EMotorState::Velocity);
-		}
-		break;
-	}
-	case ConstraintType::Slider:
-	{
-		JPH::SliderConstraintSettings settings;
-		settings.mSpace = space;
-		settings.mAutoDetectPoint = comp.autoDetectPoints;
-		settings.mPoint1 = math::ToJoltRVec3(comp.anchorA);
-		settings.mPoint2 = math::ToJoltRVec3(comp.anchorB);
-		settings.mSliderAxis1 = math::ToJoltVec3(comp.axisA);
-		settings.mSliderAxis2 = math::ToJoltVec3(comp.axisB);
-		settings.mNormalAxis1 = math::ToJoltVec3(comp.normalA);
-		settings.mNormalAxis2 = math::ToJoltVec3(comp.normalB);
-		settings.mLimitsMin = comp.minLimit;
-		settings.mLimitsMax = comp.maxLimit;
-		settings.mMaxFrictionForce = comp.maxFriction;
-		if (comp.motorEnabled)
-		{
-			float absForce = std::abs(comp.motorMaxForce);
-			settings.mMotorSettings.mMinForceLimit = -absForce;
-			settings.mMotorSettings.mMaxForceLimit = absForce;
-		}
-		CreateWithSettings(settings);
-		if (constraint && comp.motorEnabled)
-		{
-			auto* slider = static_cast<JPH::SliderConstraint*>(constraint.GetPtr());
-			slider->SetTargetVelocity(comp.motorTargetVelocity);
-			slider->SetMotorState(JPH::EMotorState::Velocity);
-		}
-		break;
-	}
-	case ConstraintType::Cone:
-	{
-		JPH::ConeConstraintSettings settings;
-		settings.mSpace = space;
-		settings.mPoint1 = math::ToJoltRVec3(comp.anchorA);
-		settings.mPoint2 = math::ToJoltRVec3(comp.anchorB);
-		settings.mTwistAxis1 = math::ToJoltVec3(comp.axisA);
-		settings.mTwistAxis2 = math::ToJoltVec3(comp.axisB);
-		settings.mHalfConeAngle = comp.maxLimit;
-		CreateWithSettings(settings);
-		break;
-	}
-	}
-
-	if (!constraint) return false;
-
-	constraint->SetEnabled(comp.enabled);
-	m_PhysicsSystem->AddConstraint(constraint.GetPtr());
-	comp.runtimeConstraint = constraint;
-	comp.ClearDirty();
-	return true;
-}
-
-void PhysicsWorld::RemoveConstraintComponent(PhysicsConstraintComponent& comp)
-{
-	if (m_PhysicsSystem && comp.runtimeConstraint)
-	{
-		m_PhysicsSystem->RemoveConstraint(comp.runtimeConstraint.GetPtr());
-		comp.runtimeConstraint = nullptr;
-	}
 }

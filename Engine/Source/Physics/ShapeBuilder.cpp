@@ -4,9 +4,9 @@
 #include <Scene/Components/MeshComponent.h>
 #include "Scene/Components/ColliderComponents.h"
 #include "Scene/Components/SceneTreeComponent.h"
-#include "Scene/Components/TagComponent.h"
 #include "Scene/Components/RigidbodyComponent.h"
 #include "Scene/Components/CharacterBodyComponent.h"
+#include <Asset/Types/MeshAsset.h>
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -16,9 +16,26 @@
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Core/Ref.h>
 #include "Math/JoltMath.h"
-#include <functional>
+#include <algorithm>
+#include <cstring>
 
 using namespace rv::Physics;
+
+namespace {
+
+uint32_t FloatToBits(float v)
+{
+	uint32_t bits = 0;
+	std::memcpy(&bits, &v, sizeof(bits));
+	return bits;
+}
+
+} // namespace
+
+void ShapeBuilder::ClearCache()
+{
+	m_ShapeCache.clear();
+}
 
 JPH::ShapeRefC ShapeBuilder::BuildShape(entt::registry& registry, entt::entity e)
 {
@@ -30,61 +47,7 @@ JPH::ShapeRefC ShapeBuilder::BuildShape(entt::registry& registry, entt::entity e
 	const glm::quat invRootRot = glm::inverse(rootWorldRot);
 
 	size_t colliderCount = 0;
-
-	std::function<void(entt::entity)> traverse = [&](entt::entity curr)
-	{
-		if (curr == entt::null || !registry.valid(curr))
-			return;
-
-		if (curr != e)
-		{
-			if (auto* tree = registry.try_get<SceneTreeComponent>(curr))
-			{
-				if (!tree->isEffectiveActive)
-					return;
-			}
-		}
-
-		auto& currTransform = registry.get<TransformComponent>(curr);
-		const glm::vec3 currWorldPos = currTransform.GetWorldPosition();
-		const glm::quat currWorldRot = currTransform.GetWorldRotation();
-		const glm::vec3 currWorldScale = currTransform.GetWorldScale();
-
-		ShapeBuildParams params;
-		params.registry = &registry;
-		params.entity = curr;
-		params.meshComponent = registry.try_get<MeshComponent>(curr);
-		params.compoundSettings = &compound;
-		params.relPos = invRootRot * (currWorldPos - rootWorldPos);
-		params.relRot = invRootRot * currWorldRot;
-		params.relScale = currWorldScale;
-
-		colliderCount += TryAddBoxShape(params);
-		colliderCount += TryAddSphereShape(params);
-		colliderCount += TryAddCapsuleShape(params);
-		colliderCount += TryAddCylinderShape(params);
-		// TODO: cache shapes per MeshAsset to avoid duplicates
-		colliderCount += TryAddMeshShape(params);
-		colliderCount += TryAddConvexHullShape(params);
-
-		if (registry.any_of<SceneTreeComponent>(curr))
-		{
-			const auto& tree = registry.get<SceneTreeComponent>(curr);
-			for (entt::entity child : tree.children)
-			{
-				if (child == entt::null || !registry.valid(child))
-					continue;
-
-				// Stop at subbodies
-				if (registry.any_of<RigidbodyComponent, CharacterBodyComponent>(child))
-					continue;
-
-				traverse(child);
-			}
-		}
-	};
-
-	traverse(e);
+	TraverseHierarchy(registry, e, e, rootWorldPos, invRootRot, compound, colliderCount);
 
 	if (colliderCount == 0)
 	{
@@ -96,18 +59,85 @@ JPH::ShapeRefC ShapeBuilder::BuildShape(entt::registry& registry, entt::entity e
 	return compound.Create().Get();
 }
 
+void ShapeBuilder::TraverseHierarchy(
+	entt::registry& registry,
+	entt::entity root,
+	entt::entity curr,
+	const glm::vec3& rootWorldPos,
+	const glm::quat& invRootRot,
+	JPH::StaticCompoundShapeSettings& compound,
+	size_t& colliderCount)
+{
+	if (curr == entt::null || !registry.valid(curr))
+		return;
+
+	if (curr != root)
+	{
+		if (auto* tree = registry.try_get<SceneTreeComponent>(curr))
+		{
+			if (!tree->isEffectiveActive)
+				return;
+		}
+	}
+
+	auto& currTransform = registry.get<TransformComponent>(curr);
+	const glm::vec3 currWorldPos = currTransform.GetWorldPosition();
+	const glm::quat currWorldRot = currTransform.GetWorldRotation();
+	const glm::vec3 currWorldScale = currTransform.GetWorldScale();
+
+	ShapeBuildParams params;
+	params.registry = &registry;
+	params.entity = curr;
+	params.meshComponent = registry.try_get<MeshComponent>(curr);
+	params.compoundSettings = &compound;
+	params.relPos = invRootRot * (currWorldPos - rootWorldPos);
+	params.relRot = invRootRot * currWorldRot;
+	params.relScale = currWorldScale;
+
+	colliderCount += TryAddBoxShape(params);
+	colliderCount += TryAddSphereShape(params);
+	colliderCount += TryAddCapsuleShape(params);
+	colliderCount += TryAddCylinderShape(params);
+	colliderCount += TryAddMeshShape(params);
+	colliderCount += TryAddConvexHullShape(params);
+
+	if (auto* tree = registry.try_get<SceneTreeComponent>(curr))
+	{
+		for (entt::entity child : tree->children)
+		{
+			if (child == entt::null || !registry.valid(child))
+				continue;
+
+			if (registry.any_of<RigidbodyComponent, CharacterBodyComponent>(child))
+				continue;
+
+			TraverseHierarchy(registry, root, child, rootWorldPos, invRootRot, compound, colliderCount);
+		}
+	}
+}
+
+void ShapeBuilder::AddPartToCompound(ShapeBuildParams& params, JPH::ShapeRefC shape, const glm::vec3& offset)
+{
+	glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * offset);
+	params.compoundSettings->AddShape(
+		math::ToJoltVec3(posInBody),
+		math::ToJoltQuat(params.relRot),
+		shape,
+		static_cast<JPH::uint32>(params.entity)
+	);
+}
+
 bool ShapeBuilder::TryAddBoxShape(ShapeBuildParams& params)
 {
 	if (auto* box = params.registry->try_get<BoxColliderComponent>(params.entity))
 	{
 		glm::vec3 scaledSize = glm::max(glm::abs(box->GetSize() * params.relScale), glm::vec3(0.001f));
 		JPH::BoxShapeSettings boxSettings(math::ToJoltVec3(scaledSize));
-		JPH::ShapeRefC shape = boxSettings.Create().Get();
+		auto res = boxSettings.Create();
+		if (!res.IsValid())
+			return false;
 
-		glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * box->GetOffset());
-		glm::quat rotInBody = params.relRot;
-
-		params.compoundSettings->AddShape(math::ToJoltVec3(posInBody), math::ToJoltQuat(rotInBody), shape, (JPH::uint32)params.entity);
+		AddPartToCompound(params, res.Get(), box->GetOffset());
 		return true;
 	}
 	return false;
@@ -117,14 +147,13 @@ bool ShapeBuilder::TryAddSphereShape(ShapeBuildParams& params)
 {
 	if (auto* sphere = params.registry->try_get<SphereColliderComponent>(params.entity))
 	{
-		JPH::SphereShapeSettings sphereSettings(sphere->GetRadius());
-		JPH::ShapeRefC shape = sphereSettings.Create().Get();
-		shape = TryApplyScale(shape, params.relScale);
+		JPH::SphereShapeSettings sphereSettings(std::max(sphere->GetRadius(), 0.001f));
+		auto res = sphereSettings.Create();
+		if (!res.IsValid())
+			return false;
 
-		glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * sphere->GetOffset());
-		glm::quat rotInBody = params.relRot;
-
-		params.compoundSettings->AddShape(math::ToJoltVec3(posInBody), math::ToJoltQuat(rotInBody), shape, (JPH::uint32)params.entity);
+		JPH::ShapeRefC shape = TryApplyScale(res.Get(), params.relScale);
+		AddPartToCompound(params, shape, sphere->GetOffset());
 		return true;
 	}
 	return false;
@@ -134,14 +163,16 @@ bool ShapeBuilder::TryAddCapsuleShape(ShapeBuildParams& params)
 {
 	if (auto* capsule = params.registry->try_get<CapsuleColliderComponent>(params.entity))
 	{
-		JPH::CapsuleShapeSettings capsuleSettings(capsule->GetHalfHeight(), capsule->GetRadius());
-		JPH::ShapeRefC shape = capsuleSettings.Create().Get();
-		shape = TryApplyScale(shape, params.relScale);
+		JPH::CapsuleShapeSettings capsuleSettings(
+			std::max(capsule->GetHalfHeight(), 0.001f),
+			std::max(capsule->GetRadius(), 0.001f)
+		);
+		auto res = capsuleSettings.Create();
+		if (!res.IsValid())
+			return false;
 
-		glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * capsule->GetOffset());
-		glm::quat rotInBody = params.relRot;
-
-		params.compoundSettings->AddShape(math::ToJoltVec3(posInBody), math::ToJoltQuat(rotInBody), shape, (JPH::uint32)params.entity);
+		JPH::ShapeRefC shape = TryApplyScale(res.Get(), params.relScale);
+		AddPartToCompound(params, shape, capsule->GetOffset());
 		return true;
 	}
 	return false;
@@ -151,17 +182,99 @@ bool ShapeBuilder::TryAddCylinderShape(ShapeBuildParams& params)
 {
 	if (auto* cylinder = params.registry->try_get<CylinderColliderComponent>(params.entity))
 	{
-		JPH::CylinderShapeSettings cylinderSettings(cylinder->GetHalfHeight(), cylinder->GetRadius());
-		JPH::ShapeRefC shape = cylinderSettings.Create().Get();
-		shape = TryApplyScale(shape, params.relScale);
+		JPH::CylinderShapeSettings cylinderSettings(
+			std::max(cylinder->GetHalfHeight(), 0.001f),
+			std::max(cylinder->GetRadius(), 0.001f)
+		);
+		auto res = cylinderSettings.Create();
+		if (!res.IsValid())
+			return false;
 
-		glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * cylinder->GetOffset());
-		glm::quat rotInBody = params.relRot;
-
-		params.compoundSettings->AddShape(math::ToJoltVec3(posInBody), math::ToJoltQuat(rotInBody), shape, (JPH::uint32)params.entity);
+		JPH::ShapeRefC shape = TryApplyScale(res.Get(), params.relScale);
+		AddPartToCompound(params, shape, cylinder->GetOffset());
 		return true;
 	}
 	return false;
+}
+
+JPH::ShapeRefC ShapeBuilder::CreateMeshShape(const MeshAsset& mesh, float activeEdgeThreshold, int maxTrianglesPerLeaf)
+{
+	const int clampedLeaf = std::max(1, maxTrianglesPerLeaf);
+	const AssetUUID uuid = mesh.GetUUID();
+	if (uuid.IsValid())
+	{
+		ShapeCacheKey key{ uuid, FloatToBits(activeEdgeThreshold), clampedLeaf, false };
+		if (auto it = m_ShapeCache.find(key); it != m_ShapeCache.end())
+			return it->second;
+	}
+
+	const auto& verts = mesh.GetVertices();
+	const auto& indices = mesh.GetIndices();
+	if (indices.size() < 3 || verts.empty())
+		return nullptr;
+
+	JPH::Array<JPH::Float3> joltVertices;
+	joltVertices.reserve(verts.size());
+	for (const auto& v : verts)
+		joltVertices.push_back(JPH::Float3(v.position.x, v.position.y, v.position.z));
+
+	JPH::Array<JPH::IndexedTriangle> joltTriangles;
+	joltTriangles.reserve(indices.size() / 3);
+	for (size_t i = 0; i + 2 < indices.size(); i += 3)
+		joltTriangles.push_back(JPH::IndexedTriangle(indices[i], indices[i + 1], indices[i + 2]));
+
+	JPH::MeshShapeSettings meshSettings;
+	meshSettings.mTriangleVertices = std::move(joltVertices);
+	meshSettings.mIndexedTriangles = std::move(joltTriangles);
+	meshSettings.mActiveEdgeCosThresholdAngle = activeEdgeThreshold;
+	meshSettings.mMaxTrianglesPerLeaf = clampedLeaf;
+
+	auto res = meshSettings.Create();
+	if (!res.IsValid())
+		return nullptr;
+
+	JPH::ShapeRefC shape = res.Get();
+	if (uuid.IsValid())
+	{
+		ShapeCacheKey key{ uuid, FloatToBits(activeEdgeThreshold), clampedLeaf, false };
+		m_ShapeCache.emplace(key, shape);
+	}
+	return shape;
+}
+
+JPH::ShapeRefC ShapeBuilder::CreateConvexHullShape(const MeshAsset& mesh, float maxConvexRadius)
+{
+	const float clampedRadius = std::max(0.0f, maxConvexRadius);
+	const AssetUUID uuid = mesh.GetUUID();
+	if (uuid.IsValid())
+	{
+		ShapeCacheKey key{ uuid, FloatToBits(clampedRadius), 0, true };
+		if (auto it = m_ShapeCache.find(key); it != m_ShapeCache.end())
+			return it->second;
+	}
+
+	const auto& verts = mesh.GetVertices();
+	if (verts.size() < 3)
+		return nullptr;
+
+	JPH::Array<JPH::Vec3> points;
+	points.reserve(verts.size());
+	for (const auto& v : verts)
+		points.push_back(math::ToJoltVec3(v.position));
+
+	JPH::ConvexHullShapeSettings convexHullSettings(points);
+	convexHullSettings.mMaxConvexRadius = clampedRadius;
+	auto res = convexHullSettings.Create();
+	if (!res.IsValid())
+		return nullptr;
+
+	JPH::ShapeRefC shape = res.Get();
+	if (uuid.IsValid())
+	{
+		ShapeCacheKey key{ uuid, FloatToBits(clampedRadius), 0, true };
+		m_ShapeCache.emplace(key, shape);
+	}
+	return shape;
 }
 
 bool ShapeBuilder::TryAddMeshShape(ShapeBuildParams& params)
@@ -170,41 +283,17 @@ bool ShapeBuilder::TryAddMeshShape(ShapeBuildParams& params)
 	{
 		if (!params.meshComponent) return false;
 		Ref<MeshAsset> mesh = params.meshComponent->GetMesh();
-		if (!mesh) return false;
+		if (!mesh || !mesh->IsValid()) return false;
 
-		JPH::Array<JPH::Float3> joltVertices;
-		joltVertices.reserve(mesh->GetVertices().size());
+		JPH::ShapeRefC shape = CreateMeshShape(
+			*mesh,
+			meshCollider->GetActiveEdgeTresholdAngle(),
+			meshCollider->GetMaxTrianglesPerLeaf()
+		);
+		if (!shape) return false;
 
-		for (const auto& v : mesh->GetVertices())
-		{
-			joltVertices.push_back(JPH::Float3(v.position.x, v.position.y, v.position.z));
-		}
-
-		JPH::Array<JPH::IndexedTriangle> joltTriangles;
-		joltTriangles.reserve(mesh->GetIndices().size() / 3);
-
-		for (size_t i = 0; i < mesh->GetIndices().size(); i += 3)
-		{
-			joltTriangles.push_back(JPH::IndexedTriangle(
-				mesh->GetIndices()[i],
-				mesh->GetIndices()[i + 1],
-				mesh->GetIndices()[i + 2]
-			));
-		}
-
-		JPH::MeshShapeSettings meshSettings;
-		meshSettings.mTriangleVertices = std::move(joltVertices);
-		meshSettings.mIndexedTriangles = std::move(joltTriangles);
-		meshSettings.mActiveEdgeCosThresholdAngle = meshCollider->GetActiveEdgeTresholdAngle();
-		meshSettings.mMaxTrianglesPerLeaf = meshCollider->GetMaxTrianglesPerLeaf();
-
-		JPH::ShapeRefC shape = meshSettings.Create().Get();
 		shape = TryApplyScale(shape, params.relScale);
-
-		glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * meshCollider->GetOffset());
-		glm::quat rotInBody = params.relRot;
-
-		params.compoundSettings->AddShape(math::ToJoltVec3(posInBody), math::ToJoltQuat(rotInBody), shape, (JPH::uint32)params.entity);
+		AddPartToCompound(params, shape, meshCollider->GetOffset());
 		return true;
 	}
 	return false;
@@ -216,25 +305,13 @@ bool ShapeBuilder::TryAddConvexHullShape(ShapeBuildParams& params)
 	{
 		if (!params.meshComponent) return false;
 		Ref<MeshAsset> mesh = params.meshComponent->GetMesh();
-		if (!mesh) return false;
+		if (!mesh || !mesh->IsValid()) return false;
 
-		JPH::Array<JPH::Vec3> points;
-		points.reserve(mesh->GetVertices().size());
+		JPH::ShapeRefC shape = CreateConvexHullShape(*mesh, convexHullCollider->GetMaxConvexRadius());
+		if (!shape) return false;
 
-		for (const auto& v : mesh->GetVertices())
-		{
-			points.push_back(math::ToJoltVec3(v.position));
-		}
-
-		JPH::ConvexHullShapeSettings convexHullSettings(points);
-		convexHullSettings.mMaxConvexRadius = convexHullCollider->GetMaxConvexRadius();
-		JPH::ShapeRefC shape = convexHullSettings.Create().Get();
 		shape = TryApplyScale(shape, params.relScale);
-
-		glm::vec3 posInBody = params.relPos + params.relRot * (params.relScale * convexHullCollider->GetOffset());
-		glm::quat rotInBody = params.relRot;
-
-		params.compoundSettings->AddShape(math::ToJoltVec3(posInBody), math::ToJoltQuat(rotInBody), shape, (JPH::uint32)params.entity);
+		AddPartToCompound(params, shape, convexHullCollider->GetOffset());
 		return true;
 	}
 	return false;
@@ -255,6 +332,5 @@ JPH::ShapeRefC ShapeBuilder::TryApplyScale(JPH::ShapeRefC shape, const glm::vec3
 	if (scale.z < 0.0f) safeScale.z = -safeScale.z;
 
 	JPH::Shape::ShapeResult shapeResult = shape->ScaleShape(math::ToJoltVec3(safeScale));
-
 	return shapeResult.IsValid() ? shapeResult.Get() : shape;
 }
