@@ -4,6 +4,7 @@
 #include "Core/Log.h"
 #include "Renderer/RenderLayer.h"
 #include "Renderer/Camera.h"
+#include "Scene/Systems/CameraSystem.h"
 #include "Input/Input.h"
 #include "Event/EventManager.h"
 #include "Time.h"

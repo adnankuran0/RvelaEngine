@@ -10,6 +10,8 @@
 #include "Core/Time.h"
 #include "Scene/Scene.h"
 #include "Scene/Environment.h"
+#include "Scene/Components.h"
+#include "UI/UISystem.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <tuple>

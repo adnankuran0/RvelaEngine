@@ -1,6 +1,7 @@
 #include "rvelapch.h"
 #include "LightSystem.h"
 #include "Scene/Scene.h"
+#include "Scene/Components.h"
 #include "Renderer/RenderTypes.h"
 #include "Renderer/Camera.h"
 #include "Asset/AssetManager.h"

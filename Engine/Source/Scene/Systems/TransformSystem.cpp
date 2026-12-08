@@ -1,6 +1,9 @@
 #include "rvelapch.h"
 #include "TransformSystem.h"
 #include "Scene/Scene.h"
+#include "Scene/Components.h"
+#include "Physics/PhysicsSystem.h"
+#include "Core/Time.h"
 #include "Scene/Components/SkeletalMeshComponent.h"
 #include "Scene/Components/DecalComponent.h"
 
@@ -174,22 +177,12 @@ void TransformSystem::SetParent(entt::entity child, entt::entity parent)
     if (parent != entt::null && !m_Scene.HasComponent<SceneTreeComponent>(parent))
         m_Scene.AddComponent<SceneTreeComponent>(parent);
 
-    EntityUUID childUUID = m_Scene.GetComponent<UUIDComponent>(child).uuid;
     glm::mat4 childWorldMatrix = m_Scene.GetComponent<TransformComponent>(child).GetWorldMatrix();
 
     if (childNode.parent != entt::null && reg.valid(childNode.parent))
     {
         auto& oldParentNode = m_Scene.GetComponent<SceneTreeComponent>(childNode.parent);
-
-        auto it = std::find(oldParentNode.children.begin(), oldParentNode.children.end(), child);
-        if (it != oldParentNode.children.end())
-            oldParentNode.children.erase(it);
-
-        auto uuidIt = std::find(oldParentNode.childrenUUIDs.begin(),
-            oldParentNode.childrenUUIDs.end(), childUUID);
-        if (uuidIt != oldParentNode.childrenUUIDs.end())
-            oldParentNode.childrenUUIDs.erase(uuidIt);
-
+        std::erase(oldParentNode.children, child);
         m_Scene.GetComponent<TransformComponent>(childNode.parent).SetDirty();
     }
 
@@ -199,14 +192,8 @@ void TransformSystem::SetParent(entt::entity child, entt::entity parent)
     if (parent != entt::null)
     {
         auto& parentNode = m_Scene.GetComponent<SceneTreeComponent>(parent);
-
-        parentNode.children.push_back(child);
-
-        if (std::find(parentNode.childrenUUIDs.begin(), parentNode.childrenUUIDs.end(), childUUID)
-            == parentNode.childrenUUIDs.end())
-        {
-            parentNode.childrenUUIDs.push_back(childUUID);
-        }
+        if (std::find(parentNode.children.begin(), parentNode.children.end(), child) == parentNode.children.end())
+            parentNode.children.push_back(child);
 
         glm::mat4 parentWorldMatrix = m_Scene.GetComponent<TransformComponent>(parent).GetWorldMatrix();
         glm::mat4 parentInverse = glm::inverse(parentWorldMatrix);
@@ -246,13 +233,11 @@ void TransformSystem::SetParentKeepLocal(entt::entity child, entt::entity parent
     if (child == parent) return;
 
     auto& childTree = m_Scene.GetComponent<SceneTreeComponent>(child);
-    EntityUUID childUUID = m_Scene.GetComponent<UUIDComponent>(child).uuid;
 
     if (childTree.parent != entt::null && reg.valid(childTree.parent))
     {
         auto& oldParentTree = m_Scene.GetComponent<SceneTreeComponent>(childTree.parent);
         std::erase(oldParentTree.children, child);
-        std::erase(oldParentTree.childrenUUIDs, childUUID);
     }
 
     childTree.parent = parent;
@@ -264,10 +249,7 @@ void TransformSystem::SetParentKeepLocal(entt::entity child, entt::entity parent
     {
         auto& parentTree = m_Scene.GetComponent<SceneTreeComponent>(parent);
         if (std::find(parentTree.children.begin(), parentTree.children.end(), child) == parentTree.children.end())
-        {
             parentTree.children.push_back(child);
-            parentTree.childrenUUIDs.push_back(childUUID);
-        }
     }
 }
 

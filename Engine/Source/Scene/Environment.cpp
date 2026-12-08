@@ -1,5 +1,8 @@
 #include "rvelapch.h"
 #include "Environment.h"
+#include "Scene.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/TransformComponent.h"
 
 using namespace rv;
 using json = nlohmann::json;
@@ -407,5 +410,48 @@ void Environment::Deserialize(const json& j)
 
             m_Skybox.InitHDR(p);
         }
+    }
+}
+
+void Environment::UpdateDynamicSky(Scene& scene, float dt)
+{
+    if (Sky_Mode != SkyMode::DynamicSky)
+        return;
+
+    float nextElapsed = DynamicSky_State.elapsedTime + dt;
+    if (scene.GetState() == SceneState::PLAY && DynamicSky.autoAdvanceTime && DynamicSky.dayLengthSeconds > 0.01f)
+    {
+        DynamicSky.timeOfDay = std::fmod(
+            DynamicSky.timeOfDay + (24.0f / DynamicSky.dayLengthSeconds) * dt,
+            24.0f
+        );
+    }
+
+    DynamicSky_State = DynamicSky::ComputeState(DynamicSky, nextElapsed);
+
+    if (DynamicSky.syncDirectionalLight)
+    {
+        auto lightView = scene.GetRegistry().view<DirectionalLightComponent, TransformComponent>();
+        for (auto e : lightView)
+        {
+            if (!scene.IsEntityActive(e))
+                continue;
+
+            auto& light = lightView.get<DirectionalLightComponent>(e);
+            auto& transform = lightView.get<TransformComponent>(e);
+            light.color = DynamicSky_State.activeLightColor;
+            light.intensity = DynamicSky_State.activeLightIntensity;
+
+            glm::vec3 dir = glm::normalize(DynamicSky_State.activeLightDirection);
+            glm::vec3 up = (std::abs(dir.y) > 0.99f) ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+            transform.SetRotation(glm::quatLookAt(dir, up));
+            break;
+        }
+    }
+
+    if (DynamicSky.syncFogColor)
+    {
+        Fog_Color = DynamicSky_State.horizonFogColor;
+        VolumetricFog_Color = DynamicSky_State.horizonFogColor;
     }
 }

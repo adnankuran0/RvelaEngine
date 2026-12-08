@@ -1,6 +1,9 @@
 #include "rvelapch.h"
 #include "CameraSystem.h"
-#include "Entity.h"
+#include "Scene/Scene.h"
+#include "Scene/Entity.h"
+#include "Scene/Components/CameraComponent.h"
+#include "Scene/Components/TransformComponent.h"
 
 using namespace rv;
 

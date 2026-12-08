@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Components.h"
 #include "MediaInspectors.h"
 #include "InspectorUIUtils.h"
 #include "InspectorContext.h"
@@ -8,6 +9,7 @@
 #include "Audio/AudioSystem.h"
 #include "GUI/AudioEffectUI.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include <algorithm>
 #include <array>
 #include <string>

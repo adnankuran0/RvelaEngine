@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Components.h"
 #include "rvelapch.h"
 #include "SelectedEntityMaskPass.h"
 #include "Renderer/RenderContext.h"
@@ -6,6 +7,7 @@
 #include "Renderer/RenderFrame.h"
 #include "Renderer/Camera.h"
 #include "Scene/Scene.h"
+#include "UI/UISystem.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TextureCache.h"
 #include "Renderer/TerrainCache.h"

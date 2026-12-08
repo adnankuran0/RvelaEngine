@@ -238,6 +238,8 @@ public:
 
 	Skybox& GetSkybox() { return m_Skybox; }
 
+	void UpdateDynamicSky(class Scene& scene, float dt);
+
 	nlohmann::json Serialize();
 	void Deserialize(const nlohmann::json& j);
 private:

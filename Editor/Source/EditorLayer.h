@@ -6,7 +6,7 @@
 
 #include "Core/Layer.h"
 #include "Renderer/EditorCamera.h"
-#include "Scene/SelectionManager.h"
+#include "SelectionManager.h"
 #include "Asset/AssetImportPipeline.h"
 #include "GUI/Style.h"
 #include "GUI/MenuBar.h"

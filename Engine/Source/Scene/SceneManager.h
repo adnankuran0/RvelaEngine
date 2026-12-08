@@ -1,45 +1,22 @@
 #pragma once
-#include "Scene.h"
-#include "SceneSerializer.h"
-#include "Asset/AssetUUID.h"
-#include <atomic>
-#include <mutex>
-#include <thread>
-#include <vector>
+
+#include <cassert>
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
+#include "Scene.h"
+#include "SceneAsyncLoader.h"
+#include "SceneSerializer.h"
+#include "Asset/AssetUUID.h"
 
 namespace rv {
 
 class SceneManager
 {
 public:
-    enum class AsyncLoadStatus
-    {
-        None = 0,
-        Loading,
-        Loaded,
-        Failed,
-        Cancelled
-    };
-
-    struct AsyncSceneLoadTask
-    {
-        uint32_t id = 0;
-        std::string path;
-        std::string sceneName;
-        std::atomic<AsyncLoadStatus> status{ AsyncLoadStatus::None };
-        std::atomic<float> progress{ 0.0f };
-        std::string errorMessage;
-        bool autoActivate = false;
-        std::atomic<bool> cancelled{ false };
-
-        std::thread workerThread;
-        std::atomic<bool> jsonParsed{ false };
-        json parsedJson;
-
-        std::unique_ptr<Scene> scene = nullptr;
-    };
+    using AsyncLoadStatus = rv::AsyncLoadStatus;
 
     SceneManager() = default;
     ~SceneManager();
@@ -56,10 +33,12 @@ public:
         assert(m_CurrentScene);
         return *m_CurrentScene;
     }
+
     void SetActiveScene(std::unique_ptr<Scene>&& newScene)
     {
         m_CurrentScene = std::move(newScene);
     }
+
     std::unique_ptr<Scene> SwapActiveScene(std::unique_ptr<Scene> newScene)
     {
         std::unique_ptr<Scene> oldScene = std::move(m_CurrentScene);
@@ -120,34 +99,29 @@ public:
     void RestoreAutoloadStates(Scene& scene);
 
 private:
-    void ProcessAsyncLoads();
+    uint32_t ResolveTaskId(const std::string& path) const;
+    uint32_t ResolveTaskId(const AssetUUID& sceneAsset) const;
     void ActivateSceneInternal(std::unique_ptr<Scene> scenePtr);
     void ActivateLoadedSceneInternal(uint32_t taskId);
-    std::shared_ptr<AsyncSceneLoadTask> FindAsyncTask(uint32_t taskId) const;
-    std::shared_ptr<AsyncSceneLoadTask> FindAsyncTask(const std::string& path) const;
-    std::shared_ptr<AsyncSceneLoadTask> FindAsyncTask(const AssetUUID& sceneAsset) const;
 
 private:
-    std::string m_PendingScenePath = "";
-    bool m_HasPendingScene = false; 
+    std::unique_ptr<Scene> m_CurrentScene = nullptr;
+    SceneSerializer m_SceneSerializer;
+    SceneAsyncLoader m_AsyncLoader;
+
+    std::string m_PendingScenePath;
+    bool m_HasPendingScene = false;
 
     bool m_HasPendingLoadedScene = false;
     uint32_t m_PendingLoadedTaskId = 0;
 
-    std::unique_ptr<Scene> m_CurrentScene = nullptr;
-    SceneSerializer m_SceneSerializer;
-
     bool m_HasSnapshot = false;
     json m_SceneSnapshot;
-    std::string m_SnapshotScenePath = "";
-    std::string m_SnapshotSceneName = "";
+    std::string m_SnapshotScenePath;
+    std::string m_SnapshotSceneName;
     bool m_SnapshotIsDirty = false;
 
     std::unordered_map<std::string, json> m_AutoloadStates;
-
-    uint32_t m_NextAsyncTaskId = 0;
-    mutable std::mutex m_AsyncMutex;
-    std::vector<std::shared_ptr<AsyncSceneLoadTask>> m_AsyncTasks;
 };
 
 }

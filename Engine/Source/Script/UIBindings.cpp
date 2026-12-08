@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "sol/sol.hpp"
 #include "UIBindings.h"
 #include "ComponentHandle.h"
 #include "Scene/Components/UIComponents.h"

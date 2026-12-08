@@ -7,10 +7,9 @@ namespace rv {
 
 using json = nlohmann::json;
 
-class SceneTreeComponent 
+class SceneTreeComponent
 {
 public:
-    std::vector<EntityUUID> childrenUUIDs;
     std::vector<entt::entity> children;
     EntityUUID parentUUID = 0;
     entt::entity parent = entt::null;

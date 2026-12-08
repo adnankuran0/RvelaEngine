@@ -5,7 +5,9 @@
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
 #include "Scene/SceneSerializer.h"
+#include "Scene/PrefabUtility.h"
 #include "Scene/Components/PrefabComponent.h"
+#include "Scene/Components.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TagComponent.h"
 #include "Scene/Components/SceneTreeComponent.h"
@@ -460,7 +462,7 @@ bool PrefabImporter::ReloadPrefab(Scene& scene, entt::entity rootEntity, const j
     }
     else
     {
-        overrides = SceneSerializer::ComputePrefabOverrides(scene, rootEntity);
+        overrides = PrefabUtility::ComputeOverrides(scene, rootEntity);
         if (overrides.empty() && scene.GetComponent<PrefabComponent>(rootEntity).HasOverrides())
         {
             overrides = scene.GetComponent<PrefabComponent>(rootEntity).GetOverrides();

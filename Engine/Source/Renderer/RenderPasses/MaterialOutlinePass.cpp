@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Scene/Components/MaterialComponent.h"
 #include "MaterialOutlinePass.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/ShaderManager.h"

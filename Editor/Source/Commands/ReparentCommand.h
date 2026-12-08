@@ -164,10 +164,10 @@ public:
             m_NewParentUUID = m_OldParentUUID;
 
         if (sourceParent != entt::null && reg.valid(sourceParent) && m_Scene->HasComponent<SceneTreeComponent>(sourceParent))
-            m_OldParentChildrenUUIDs = m_Scene->GetComponent<SceneTreeComponent>(sourceParent).childrenUUIDs;
+            m_OldParentChildrenUUIDs = CaptureChildrenUUIDs(sourceParent);
 
         if (targetParent != entt::null && reg.valid(targetParent) && targetParent != sourceParent && m_Scene->HasComponent<SceneTreeComponent>(targetParent))
-            m_NewParentChildrenUUIDsBefore = m_Scene->GetComponent<SceneTreeComponent>(targetParent).childrenUUIDs;
+            m_NewParentChildrenUUIDsBefore = CaptureChildrenUUIDs(targetParent);
     }
 
     void SetScene(Scene* scene) override { m_Scene = scene; }
@@ -215,12 +215,29 @@ public:
     }
 
 private:
+    std::vector<EntityUUID> CaptureChildrenUUIDs(entt::entity parentHandle) const
+    {
+        std::vector<EntityUUID> result;
+        if (!m_Scene || parentHandle == entt::null || !m_Scene->HasComponent<SceneTreeComponent>(parentHandle))
+            return result;
+
+        auto& reg = m_Scene->GetRegistry();
+        const auto& children = m_Scene->GetComponent<SceneTreeComponent>(parentHandle).children;
+        result.reserve(children.size());
+        for (entt::entity child : children)
+        {
+            if (reg.valid(child) && m_Scene->HasComponent<UUIDComponent>(child))
+                result.push_back(m_Scene->GetComponent<UUIDComponent>(child).uuid);
+        }
+        return result;
+    }
+
     void CaptureNewOrder()
     {
         entt::entity parentHandle = GetEntity(m_NewParentUUID);
         if (parentHandle != entt::null && m_Scene->HasComponent<SceneTreeComponent>(parentHandle))
         {
-            m_NewParentChildrenUUIDsAfter = m_Scene->GetComponent<SceneTreeComponent>(parentHandle).childrenUUIDs;
+            m_NewParentChildrenUUIDsAfter = CaptureChildrenUUIDs(parentHandle);
         }
     }
 
@@ -235,19 +252,14 @@ private:
         auto& reg = m_Scene->GetRegistry();
 
         std::vector<entt::entity> newChildren;
-        std::vector<EntityUUID> newUUIDs;
         for (auto u : order)
         {
             auto it = uuidMap.find(u);
             if (it != uuidMap.end() && reg.valid(it->second))
-            {
                 newChildren.push_back(it->second);
-                newUUIDs.push_back(u);
-            }
         }
 
-        parentTree.children = newChildren;
-        parentTree.childrenUUIDs = newUUIDs;
+        parentTree.children = std::move(newChildren);
         m_Scene->SetDirty(true);
     }
 

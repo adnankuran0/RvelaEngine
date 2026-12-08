@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Components/UIComponents.h"
 #include "UIInspectors.h"
 #include "InspectorUIUtils.h"
 #include "InspectorContext.h"

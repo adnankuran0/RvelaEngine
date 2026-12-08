@@ -4,6 +4,7 @@
 #include "sol/sol.hpp"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Script/ScriptSystem.h"
 #include "Scene/Components/UIComponents.h"
 #include "Scene/Components/ParticleEmitterComponent.h"
 #include "Scene/Components/ColliderComponents.h"
@@ -94,7 +95,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             }
         },
         "GetParent", [](Entity& self) -> sol::optional<Entity> {
-            Entity parent = self.GetParent(self);
+            Entity parent = self.GetParent();
             if (parent) {
                 return parent;
             }

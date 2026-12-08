@@ -1,6 +1,8 @@
 #include "editorpch.h"
 #include "rvelapch.h"
 #include "OutlinePass.h"
+#include "Renderer/ShaderManager.h"
+#include "Renderer/Renderer.h"
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
 #include "Renderer/RenderContext.h"

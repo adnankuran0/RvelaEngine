@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Components/MaterialComponent.h"
 #include "MaterialInspectors.h"
 #include "InspectorUIUtils.h"
 #include "InspectorContext.h"

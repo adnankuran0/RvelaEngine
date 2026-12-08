@@ -115,7 +115,7 @@ void RegisterNavigationAPI(sol::state& lua)
         ),
         "Bake", [](NavMeshSurfaceHandle& h) -> bool {
             if (auto* c = h.Get()) {
-                if (h.entity.GetScene()) return c->Bake(*h.entity.GetScene());
+                if (h.entity.GetScene()) return NavigationSystem::BakeSurface(*h.entity.GetScene(), *c);
             }
             return false;
         },
@@ -123,21 +123,21 @@ void RegisterNavigationAPI(sol::state& lua)
             if (auto* c = h.Get()) c->Clear();
         },
         "FindPath", [](NavMeshSurfaceHandle& h, const glm::vec3& start, const glm::vec3& end) -> std::vector<glm::vec3> {
-            if (auto* c = h.Get()) return c->FindPath(start, end);
+            if (auto* c = h.Get()) return NavigationSystem::FindPathOnSurface(*c, start, end);
             return {};
         },
         "SamplePosition", [](NavMeshSurfaceHandle& h, const glm::vec3& pos, sol::optional<glm::vec3> extents) -> sol::optional<glm::vec3> {
             if (auto* c = h.Get()) {
                 glm::vec3 ext = extents.value_or(glm::vec3(2.0f, 4.0f, 2.0f));
                 glm::vec3 outPos;
-                if (c->SamplePosition(pos, outPos, ext)) return outPos;
+                if (NavigationSystem::SamplePositionOnSurface(*c, pos, outPos, ext)) return outPos;
             }
             return sol::nullopt;
         },
         "Raycast", [](NavMeshSurfaceHandle& h, const glm::vec3& start, const glm::vec3& end) -> sol::optional<glm::vec3> {
             if (auto* c = h.Get()) {
                 glm::vec3 hit;
-                if (c->Raycast(start, end, hit)) return hit;
+                if (NavigationSystem::RaycastOnSurface(*c, start, end, hit)) return hit;
             }
             return sol::nullopt;
         }
@@ -187,7 +187,7 @@ void RegisterNavigationAPI(sol::state& lua)
         if (!engine) return false;
         auto& scene = engine->GetActiveScene();
         auto surface = scene.GetNavigationSystem().GetActiveSurface();
-        if (surface) return surface->Bake(scene);
+        if (surface) return NavigationSystem::BakeSurface(scene, *surface);
         return false;
     };
 

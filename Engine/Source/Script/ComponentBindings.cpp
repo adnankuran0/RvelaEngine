@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Scene/Components.h"
 #include "ComponentBindings.h"
 #include "Scene/Entity.h"
 #include "ComponentHandle.h"

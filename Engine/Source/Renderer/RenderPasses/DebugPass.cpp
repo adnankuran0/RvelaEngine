@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Scene/Components.h"
 #include "DebugPass.h"
 #include "Renderer/DebugRenderer.h"
 #include "Renderer/RenderContext.h"

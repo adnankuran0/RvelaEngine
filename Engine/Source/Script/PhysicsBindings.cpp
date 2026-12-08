@@ -2,6 +2,7 @@
 #include "sol/sol.hpp"
 #include "PhysicsBindings.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSystem.h"
 #include "Scene/Components/RigidbodyComponent.h"
 #include "Scene/Components/CharacterBodyComponent.h"
 #include "Scene/Components/ColliderComponents.h"

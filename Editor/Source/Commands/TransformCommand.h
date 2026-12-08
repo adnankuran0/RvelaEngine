@@ -2,6 +2,7 @@
 #include "Command.h"
 #include "Core/Engine.h"
 #include "Scene/Scene.h"
+#include "Scene/Systems/TransformSystem.h"
 #include "Scene/Components.h"
 #include "Scene/EntityUUID.h"
 #include <glm/glm.hpp>

@@ -9,10 +9,11 @@
 #include "Core/Log.h"
 #include <glm/gtx/matrix_decompose.hpp>
 #include "Renderer/RenderLayer.h"
+#include "Scene/Systems/TransformSystem.h"
 #include "Renderer/DebugRenderer.h"
 #include "Input/Input.h"
 #include "Renderer/EditorCamera.h"
-#include "Scene/SelectionManager.h"
+#include "SelectionManager.h"
 #include "Render/GizmoPass.h"
 #include "EditorSettings.h"
 #include "EditorSelection.h"

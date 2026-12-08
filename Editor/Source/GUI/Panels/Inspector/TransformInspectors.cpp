@@ -1,8 +1,10 @@
 #include "editorpch.h"
+#include "Scene/Components/TransformComponent.h"
 #include "TransformInspectors.h"
 #include "InspectorUIUtils.h"
 #include "ImGui/imgui.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/TransformSystem.h"
 
 namespace rv {
 

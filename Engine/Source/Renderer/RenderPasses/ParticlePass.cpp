@@ -7,7 +7,7 @@
 #include "Scene/Components.h"
 #include "Renderer/RenderContext.h"
 #include "Scene/Environment.h"
-#include "Scene/ParticleSystem.h"
+#include "Scene/Systems/ParticleSystem.h"
 #include "Scene/Scene.h"
 #include <algorithm>
 #include <glm/gtx/norm.hpp>

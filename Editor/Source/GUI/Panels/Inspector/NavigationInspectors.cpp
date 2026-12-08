@@ -6,6 +6,7 @@
 #include "Scene/Components/NavMeshSurfaceComponent.h"
 #include "Scene/Components/NavMeshAgentComponent.h"
 #include "Scene/Components/NavMeshObstacleComponent.h"
+#include "Navigation/NavigationSystem.h"
 
 namespace rv {
 
@@ -28,7 +29,7 @@ void NavigationInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
         if (ImGui::Button("Bake NavMesh", ImVec2(-FLT_MIN, 28.0f)))
         {
-            ns.Bake(scene);
+            NavigationSystem::BakeSurface(scene, ns);
         }
 
         if (ns.IsBaked())

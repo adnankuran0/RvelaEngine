@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Scene/Components/TransformComponent.h"
 #include "AudioSystem.h"
 #include "Scene/Scene.h"
 #include "Scene/Components/AudioEmitterComponent.h"

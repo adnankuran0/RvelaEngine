@@ -6,7 +6,7 @@
 #include "Renderer/TextureCache.h"
 #include "Renderer/Skybox.h"
 #include "Scene/Environment.h"
-#include "Scene/LightSystem.h"
+#include "Scene/Systems/LightSystem.h"
 #include "Core/Log.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>

@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Components.h"
 #include "LightInspectors.h"
 #include "InspectorUIUtils.h"
 #include "ImGui/imgui.h"

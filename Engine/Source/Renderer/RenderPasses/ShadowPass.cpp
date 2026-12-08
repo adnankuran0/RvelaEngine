@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Scene/Components/MaterialComponent.h"
 #include "ShadowPass.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/RenderTypes.h"

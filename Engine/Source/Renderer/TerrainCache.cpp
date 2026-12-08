@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Scene/Components/TransformComponent.h"
+#include "Scene/Components/TerrainComponent.h"
 #include "TerrainCache.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"

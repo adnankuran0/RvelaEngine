@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Scene/Components.h"
 #include "Serializer.h"
 #include "Core/VFS.h"
 

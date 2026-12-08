@@ -4,6 +4,7 @@
 #include "GUI/EditorFileDialog.h"
 #include <fstream>
 #include "Core/Engine.h"
+#include "Scene/Systems/TransformSystem.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
 #include "Core/ProjectManager.h"

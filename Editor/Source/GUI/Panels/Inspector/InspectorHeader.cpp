@@ -5,6 +5,7 @@
 #include "EditorSelection.h"
 #include "AssetImporters/PrefabImporter.h"
 #include "Scene/SceneSerializer.h"
+#include "Scene/PrefabUtility.h"
 #include "Scene/Entity.h"
 #include "Commands/CommandHistory.h"
 #include "Commands/PrefabCommands.h"
@@ -131,7 +132,7 @@ bool InspectorHeader::Draw(Scene& scene, entt::entity selectedEntity)
 			if (selectedEntity != s_CachedPrefabEntity || s_ForceOverridesRefresh || (currentTime - s_LastOverrideCheckTime) > 0.5)
 			{
 				s_CachedPrefabEntity = selectedEntity;
-				s_CachedOverrides = SceneSerializer::ComputePrefabOverrides(scene, selectedEntity);
+				s_CachedOverrides = PrefabUtility::ComputeOverrides(scene, selectedEntity);
 				s_LastOverrideCheckTime = currentTime;
 				s_ForceOverridesRefresh = false;
 			}

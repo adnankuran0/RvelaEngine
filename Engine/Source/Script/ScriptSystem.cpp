@@ -4,7 +4,10 @@
 #include "Scene/Components/AutoloadComponent.h"
 #include "Scene/Components/MaterialComponent.h"
 #include "Scene/Entity.h"
+#include "Physics/PhysicsSystem.h"
 #include "Physics/CollisionInfo.h"
+#include "Audio/AudioSystem.h"
+#include "Animation/AnimationSystem.h"
 #include "SceneBindings.h"
 #include <Asset/Types/ScriptAsset.h>
 #include "sol/variadic_args.hpp"
