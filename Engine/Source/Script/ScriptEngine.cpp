@@ -1,6 +1,6 @@
 #include "rvelapch.h"
 #include "ScriptEngine.h"
-#include "ScriptBindings.h"
+#include "Bindings/ScriptBindings.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
 #include "sol/variadic_args.hpp"

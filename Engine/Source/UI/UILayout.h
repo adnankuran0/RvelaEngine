@@ -1,7 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
-#include <entt/entt.hpp>
+#include <entt/entt.h>
 #include <vector>
 
 namespace rv {

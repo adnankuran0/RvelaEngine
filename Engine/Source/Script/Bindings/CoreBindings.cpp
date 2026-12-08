@@ -14,7 +14,7 @@
 #include "Scene/Components/NavMeshObstacleComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TerrainColliderComponent.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetUUID.h"
 #include "Core/Time.h"

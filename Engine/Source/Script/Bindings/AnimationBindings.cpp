@@ -3,7 +3,7 @@
 #include "AnimationBindings.h"
 #include "Animation/LoopMode.h"
 #include "Animation/EaseType.h"
-#include "ComponentHandle.h" 
+#include "Script/ComponentHandle.h" 
 #include "Scene/Components/AnimatorComponent.h"
 
 

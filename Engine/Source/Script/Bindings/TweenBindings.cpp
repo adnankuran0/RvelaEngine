@@ -1,8 +1,8 @@
 #include "rvelapch.h"
 #include "TweenBindings.h"
-#include "Tween.h"
+#include "Script/Tween.h"
 #include "Scene/Entity.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h"
 #include "Scene/Components/TransformComponent.h"
 
 namespace rv::LuaBindings {

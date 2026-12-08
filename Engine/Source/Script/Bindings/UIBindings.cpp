@@ -1,7 +1,7 @@
 #include "rvelapch.h"
 #include "sol/sol.hpp"
 #include "UIBindings.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h"
 #include "Scene/Components/UIComponents.h"
 
 using namespace rv;

@@ -1,6 +1,6 @@
 #include "rvelapch.h"
 #include "ScriptPropertyRegistry.h"
-#include "ScriptBindings.h"
+#include "Bindings/ScriptBindings.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/ScriptAsset.h"
 #include "sol/sol.hpp"

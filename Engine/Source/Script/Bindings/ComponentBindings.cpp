@@ -3,7 +3,7 @@
 #include "Scene/Components.h"
 #include "ComponentBindings.h"
 #include "Scene/Entity.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h" 
 
 using namespace rv;
 

@@ -8,7 +8,8 @@
 #include "Scene/Components/AudioEmitterComponent.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/AudioClipAsset.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h" 
+
 
 using namespace rv;
 

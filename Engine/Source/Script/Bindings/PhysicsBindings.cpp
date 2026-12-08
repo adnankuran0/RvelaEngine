@@ -12,7 +12,7 @@
 #include "Physics/UserData.h"
 #include "Scene/Entity.h"
 #include "Core/Engine.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h"
 #include "Math/RvelaMath.h"
 #include "Core/ProjectManager.h"
 

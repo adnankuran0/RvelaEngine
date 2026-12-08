@@ -9,7 +9,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include "Scene/Components/AutoloadComponent.h"
 #include "Scene/Components/ScriptComponent.h"
-#include "ScriptSystem.h"
+#include "Script/ScriptSystem.h"
 
 using namespace rv;
 

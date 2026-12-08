@@ -1,7 +1,7 @@
 #include "rvelapch.h"
 #include "sol/sol.hpp"
 #include "NavMeshBindings.h"
-#include "ComponentHandle.h"
+#include "Script/ComponentHandle.h"
 #include "Core/Engine.h"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
