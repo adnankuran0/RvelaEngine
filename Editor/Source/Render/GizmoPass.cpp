@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "GizmoPass.h"
 #include "Renderer/RenderContext.h"

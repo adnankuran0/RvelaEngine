@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "AnimationLibrarySerializer.h"
 #include "Asset/Types/AnimationLibraryAsset.h"

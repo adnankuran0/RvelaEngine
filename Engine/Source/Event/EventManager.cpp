@@ -1,10 +1,5 @@
 #include "rvelapch.h"
 #include "EventManager.h"
-#include <functional>
-#include "Events.h"
-#include "MouseEvents.h"
-#include "WindowEvents.h"
-#include "KeyEvents.h"
 
 using namespace rv;
 
@@ -25,14 +20,10 @@ void* EventManager::Allocate(size_t size, size_t alignment) noexcept {
     return nullptr;
 }
 
-const std::vector<Event*>& EventManager::GetEventQueue() noexcept {
-    return m_EventQueue;
-}
-
-void EventManager::PushEvent(Event* event) noexcept {
+void EventManager::PushHeapEvent(std::unique_ptr<Event> event) {
     if (event) {
-        m_HeapEvents.emplace_back(event);
-        m_EventQueue.push_back(event);
+        m_EventQueue.push_back(event.get());
+        m_HeapEvents.push_back(std::move(event));
     }
 }
 
@@ -46,7 +37,7 @@ void EventManager::ClearEvents() noexcept {
     m_HeapEvents.clear();
 }
 
-void EventManager::DispatchEvents(const std::function<void(Event&)>& handler) noexcept {
+void EventManager::DispatchEvents(const std::function<void(Event&)>& handler) {
     if (!handler || m_EventQueue.empty()) {
         return;
     }

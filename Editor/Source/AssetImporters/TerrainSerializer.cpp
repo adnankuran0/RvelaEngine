@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "TerrainSerializer.h"
 #include "Asset/CacheTypes/TerrainFileHeader.h"
 #include "Asset/AssetMeta.h"

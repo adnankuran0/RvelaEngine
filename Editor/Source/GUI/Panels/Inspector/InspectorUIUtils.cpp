@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "InspectorUIUtils.h"
 
 namespace rv::UI {

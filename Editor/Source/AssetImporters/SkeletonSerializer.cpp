@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "SkeletonSerializer.h"
 #include "Core/Log.h"

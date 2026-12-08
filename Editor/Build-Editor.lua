@@ -8,6 +8,9 @@ project "RvelaEditor"
 
    files { "Source/**.h", "Source/**.cpp","../Vendor/ImGui/*.cpp","../Vendor/ImGui/*.c", "../Vendor/GLAD/src/**.c", }
 
+   pchheader "editorpch.h"
+   pchsource "Source/editorpch.cpp"
+
    defines
    {
         "_CONSOLE",
@@ -85,7 +88,7 @@ project "RvelaEditor"
        links { "Jolt" }
        optimize "On"
        symbols "On"
-       linkoptions { "/LTCG:incremental", "/NODEFAULTLIB:LIBCMT" }
+       linkoptions { "/NODEFAULTLIB:LIBCMT" }
 
    filter "configurations:Dist"
        defines { "DIST", "NDEBUG" }
@@ -95,4 +98,10 @@ project "RvelaEditor"
        symbols "Off"
 
     filter "files:../Vendor/GLAD/src/gl.c"
+        enablepch "Off"
+
+    filter "files:../Vendor/ImGui/**.cpp"
+        enablepch "Off"
+
+    filter "files:../Vendor/ImGui/**.c"
         enablepch "Off"

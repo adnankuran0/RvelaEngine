@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "EditorLayer.h"
 #include "Scene/Entity.h"
 #include "Core/Engine.h"
@@ -19,6 +20,7 @@
 #include "AssetImporters/MeshImporter.h"
 #include <memory>
 #include "Event/Event.h"
+#include "Event/KeyEvents.h"
 #include "Event/MouseEvents.h"
 #include <Event/WindowEvents.h>
 #include <Render/IconLibrary.h>
@@ -421,7 +423,8 @@ void EditorLayer::OnEvent(Event& event)
             m_EditorCameraNavigation = EditorCamera::NavigationMode::FreeLook;
             m_EditorCamera.BeginMouseCapture(m_Engine->GetWindow().GetGLFWWindow());
         }
-        if (Input::IsKeyJustPressed(KeyCode::End))
+        KeyPressedEvent& keyEvent = static_cast<KeyPressedEvent&>(event);
+        if (keyEvent.GetKeyCode() == KeyCode::End)
         {
             LOG_DEBUG("Shaders reloaded.");
             ShaderManager::ReloadAll();

@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "PrefabEditManager.h"
 #include "Core/Engine.h"
 #include "Scene/Scene.h"

@@ -2,91 +2,75 @@
 
 #include "Event.h"
 #include "Input/MouseCodes.h"
-#include "glm/glm.hpp"
+#include <glm/glm.hpp>
 
-namespace rv { 
+namespace rv {
 
 class MouseButtonEvent : public Event {
 public:
-    
-    MouseButtonEvent(MouseCode mouseCode) noexcept : m_MouseCode(mouseCode) {}
+    explicit MouseButtonEvent(MouseCode mouseCode) noexcept : m_MouseCode(mouseCode) {}
 
-    inline MouseCode GetMouseCode() const noexcept { return m_MouseCode; }
+    MouseCode GetMouseCode() const noexcept { return m_MouseCode; }
 
 protected:
-    MouseCode m_MouseCode; ///< The mouse button code.
+    MouseCode m_MouseCode;
 };
 
 class MouseButtonPressedEvent : public MouseButtonEvent {
 public:
-    
-    inline explicit MouseButtonPressedEvent(MouseCode mouseCode) noexcept : MouseButtonEvent(mouseCode) {}
+    explicit MouseButtonPressedEvent(MouseCode mouseCode) noexcept : MouseButtonEvent(mouseCode) {}
 
-    inline EventType GetEventType() const noexcept override { return EventType::MouseButtonPressed; }
-
-    inline const char* GetName() const noexcept override { return EVENT_NAME; }
-
-    inline static EventType GetStaticType() noexcept { return EventType::MouseButtonPressed; }
+    EventType GetEventType() const noexcept override { return EventType::MouseButtonPressed; }
+    const char* GetName() const noexcept override { return EVENT_NAME; }
+    static EventType GetStaticType() noexcept { return EventType::MouseButtonPressed; }
 
 private:
-    static constexpr const char* EVENT_NAME = "MouseButtonPressed"; ///< Static event name for debugging.
+    static constexpr const char* EVENT_NAME = "MouseButtonPressed";
 };
 
 class MouseButtonReleasedEvent : public MouseButtonEvent {
 public:
+    explicit MouseButtonReleasedEvent(MouseCode mouseCode) noexcept : MouseButtonEvent(mouseCode) {}
 
-    inline explicit MouseButtonReleasedEvent(MouseCode mouseCode) noexcept : MouseButtonEvent(mouseCode) {}
-
-    inline EventType GetEventType() const noexcept override { return EventType::MouseButtonReleased; }
-
-    inline const char* GetName() const noexcept override { return EVENT_NAME; }
-
-    inline static EventType GetStaticType() noexcept { return EventType::MouseButtonReleased; }
+    EventType GetEventType() const noexcept override { return EventType::MouseButtonReleased; }
+    const char* GetName() const noexcept override { return EVENT_NAME; }
+    static EventType GetStaticType() noexcept { return EventType::MouseButtonReleased; }
 
 private:
-    static constexpr const char* EVENT_NAME = "MouseButtonReleased"; ///< Static event name for debugging.
+    static constexpr const char* EVENT_NAME = "MouseButtonReleased";
 };
 
 class MouseMovedEvent : public Event {
 public:
+    MouseMovedEvent(float x, float y) noexcept : m_X(x), m_Y(y) {}
 
-    inline MouseMovedEvent(float x, float y) noexcept : m_X(x), m_Y(y) {}
+    EventType GetEventType() const noexcept override { return EventType::MouseMoved; }
+    const char* GetName() const noexcept override { return EVENT_NAME; }
+    static EventType GetStaticType() noexcept { return EventType::MouseMoved; }
 
-    inline EventType GetEventType() const noexcept override { return EventType::MouseMoved; }
-
-    inline const char* GetName() const noexcept override { return EVENT_NAME; }
-
-    inline float GetX() const noexcept { return m_X; }
-
-    inline float GetY() const noexcept { return m_Y; }
-
-    inline glm::vec2 GetPos() const noexcept { return glm::vec2(m_X, m_Y); }
-
-    inline static EventType GetStaticType() noexcept { return EventType::MouseMoved; }
+    float GetX() const noexcept { return m_X; }
+    float GetY() const noexcept { return m_Y; }
+    glm::vec2 GetPos() const noexcept { return glm::vec2(m_X, m_Y); }
 
 private:
-    float m_X, m_Y; ///< The x and y coordinates of the cursor position.
-    static constexpr const char* EVENT_NAME = "MouseMoved"; ///< Static event name for debugging.
+    float m_X, m_Y;
+    static constexpr const char* EVENT_NAME = "MouseMoved";
 };
 
 class MouseScrolledEvent : public Event {
 public:
+    MouseScrolledEvent(float xOffset, float yOffset) noexcept : m_XOffset(xOffset), m_YOffset(yOffset) {}
 
-    inline MouseScrolledEvent(float xOffset, float yOffset) noexcept : m_XOffset(xOffset), m_YOffset(yOffset) {}
+    EventType GetEventType() const noexcept override { return EventType::MouseScrolled; }
+    const char* GetName() const noexcept override { return EVENT_NAME; }
+    static EventType GetStaticType() noexcept { return EventType::MouseScrolled; }
 
-    inline EventType GetEventType() const noexcept override { return EventType::MouseScrolled; }
-
-    inline const char* GetName() const noexcept override { return EVENT_NAME; }
-
-    inline float GetXOffset() const noexcept { return m_XOffset; }
-
-    inline float GetYOffset() const noexcept { return m_YOffset; }
-
-    inline static EventType GetStaticType() noexcept { return EventType::MouseScrolled; }
+    float GetXOffset() const noexcept { return m_XOffset; }
+    float GetYOffset() const noexcept { return m_YOffset; }
 
 private:
-    float m_XOffset, m_YOffset; 
-    static constexpr const char* EVENT_NAME = "MouseScrolled"; 
+    float m_XOffset, m_YOffset;
+    static constexpr const char* EVENT_NAME = "MouseScrolled";
 };
 
 }

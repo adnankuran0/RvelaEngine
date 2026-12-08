@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "AudioEffectUI.h"
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"

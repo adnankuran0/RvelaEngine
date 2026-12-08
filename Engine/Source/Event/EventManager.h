@@ -7,11 +7,10 @@
 #include <cstdint>
 #include "Event.h"
 
-namespace rv { 
+namespace rv {
 
 class EventManager {
 public:
-
     template<typename T, typename... Args>
     static void Push(Args&&... args) {
         static_assert(std::is_base_of_v<Event, T>, "T must derive from Event");
@@ -24,20 +23,16 @@ public:
             }
         }
         else {
-            PushEvent(new T(std::forward<Args>(args)...));
+            PushHeapEvent(std::make_unique<T>(std::forward<Args>(args)...));
         }
     }
 
-    static const std::vector<Event*>& GetEventQueue() noexcept;
-
-    static void PushEvent(Event* event) noexcept;
-
     static void ClearEvents() noexcept;
-
-    static void DispatchEvents(const std::function<void(Event&)>& handler) noexcept;
+    static void DispatchEvents(const std::function<void(Event&)>& handler);
 
 private:
     static void* Allocate(size_t size, size_t alignment) noexcept;
+    static void PushHeapEvent(std::unique_ptr<Event> event);
 
     struct DestructorEntry {
         void (*fn)(void*);

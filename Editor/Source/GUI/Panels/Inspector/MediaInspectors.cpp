@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "MediaInspectors.h"
 #include "InspectorUIUtils.h"
 #include "InspectorContext.h"

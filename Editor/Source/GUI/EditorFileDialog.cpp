@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "EditorFileDialog.h"
 #include <imgui.h>
 #include "Render/IconLibrary.h"

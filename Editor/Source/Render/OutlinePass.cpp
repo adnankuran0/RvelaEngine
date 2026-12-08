@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "OutlinePass.h"
 #include "Scene/Scene.h"

@@ -2,20 +2,33 @@
 
 #include "Events.h"
 
-namespace rv { 
-
-enum class EventType;
+namespace rv {
 
 class Event {
 public:
     virtual ~Event() = default;
 
-    // Set by the first layer that owns the event to stop propagation.
     bool Handled = false;
 
-    virtual EventType GetEventType() const = 0;
+    virtual EventType GetEventType() const noexcept = 0;
+    virtual const char* GetName() const noexcept = 0;
+};
 
-    virtual const char* GetName() const = 0;
+class EventDispatcher {
+public:
+    explicit EventDispatcher(Event& event) noexcept : m_Event(event) {}
+
+    template<typename T, typename F>
+    bool Dispatch(const F& func) {
+        if (m_Event.GetEventType() == T::GetStaticType()) {
+            m_Event.Handled |= func(static_cast<T&>(m_Event));
+            return true;
+        }
+        return false;
+    }
+
+private:
+    Event& m_Event;
 };
 
 }

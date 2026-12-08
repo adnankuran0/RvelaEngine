@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "ProjectSelectorPanel.h"
 #include "Core/Engine.h"
 #include "EditorLayer.h"

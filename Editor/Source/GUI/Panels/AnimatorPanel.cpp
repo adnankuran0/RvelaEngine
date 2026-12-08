@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "AnimatorPanel.h"
 #include "Core/Engine.h"
 #include "Scene/Components/AnimatorComponent.h"

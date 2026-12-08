@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "MaterialEditorPanel.h"
 #include "Core/Engine.h"
 #include "Scene/Scene.h"

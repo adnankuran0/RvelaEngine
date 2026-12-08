@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "EditorUtils.h"
 #include "GUI/Dialogs.h"
 #include "GUI/EditorFileDialog.h"

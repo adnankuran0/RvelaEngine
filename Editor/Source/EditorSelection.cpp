@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "EditorSelection.h"
 
 using namespace rv;

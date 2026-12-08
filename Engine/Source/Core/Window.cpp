@@ -167,7 +167,7 @@ Window Window::Create(const std::string& title, int width, int height, bool maxi
 
 void Window::KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods) noexcept
 {
-    if (key >= 0 && key < 512)
+    if (key >= 0 && static_cast<size_t>(key) < Input::MAX_KEYS)
     {
         if (action == GLFW_PRESS) 
         {
@@ -186,7 +186,7 @@ void Window::KeyCallback(GLFWwindow* window, int key, int scancode, int action, 
 
 void Window::MouseButtonCallback(GLFWwindow* window, int button, int action, int mods) noexcept 
 {
-    if (button >= 0 && button < 16)
+    if (button >= 0 && static_cast<size_t>(button) < Input::MAX_MOUSE_BUTTONS)
     {
         if (action == GLFW_PRESS) 
         {

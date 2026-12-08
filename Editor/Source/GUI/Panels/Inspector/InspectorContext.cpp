@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "InspectorContext.h"
 
 namespace rv {

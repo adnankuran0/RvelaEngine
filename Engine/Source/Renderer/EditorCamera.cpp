@@ -164,23 +164,15 @@ void EditorCamera::OnMouseMoved(double xPosIn, double yPosIn, GLFWwindow* window
 
 void EditorCamera::BeginMouseCapture(GLFWwindow* window)
 {
-    if (window)
-    {
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-        if (glfwRawMouseMotionSupported())
-            glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
-    }
+    (void)window;
+    Input::ForceMouseMode(Input::MouseMode::CAPTURED);
     firstMouse = true;
 }
 
 void EditorCamera::EndMouseCapture(GLFWwindow* window)
 {
-    if (window)
-    {
-        if (glfwRawMouseMotionSupported())
-            glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    }
+    (void)window;
+    Input::ForceMouseMode(Input::MouseMode::VISIBLE);
     firstMouse = true;
 }
 

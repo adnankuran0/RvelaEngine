@@ -16,7 +16,7 @@ workspace "Rvela"
         linkoptions { "/DEBUG:FASTLINK", "/NODEFAULTLIB:LIBCMT", "/NODEFAULTLIB:LIBCMTD" }
 
     filter "configurations:Release"
-        linkoptions { "/LTCG:incremental", "/NODEFAULTLIB:LIBCMT" }
+        linkoptions { "/NODEFAULTLIB:LIBCMT" }
 
     filter {}
 

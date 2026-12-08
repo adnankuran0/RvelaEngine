@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "EditorSettings.h"
 #include "Utils/FileUtils.h"
 #include "Core/Log.h"

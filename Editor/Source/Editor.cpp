@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "Editor.h"
 #include "EditorLayer.h"
 #include "GUI/EditorConsoleSink.h"

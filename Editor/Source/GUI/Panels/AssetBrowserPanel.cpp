@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "AssetBrowserPanel.h"
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"

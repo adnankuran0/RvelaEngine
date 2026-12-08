@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "PhysicsInspectors.h"
 #include "InspectorUIUtils.h"
 #include "ImGui/imgui.h"

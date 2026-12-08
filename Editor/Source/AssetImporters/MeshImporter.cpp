@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "MeshImporter.h"
 #include "Asset/CacheTypes/MeshCacheHeader.h"

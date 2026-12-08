@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "ProfilerPanel.h"
 #include "Core/Profiler.h"
 #include "GUI/Style.h"

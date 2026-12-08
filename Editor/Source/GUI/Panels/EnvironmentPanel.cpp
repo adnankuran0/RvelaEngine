@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "EnvironmentPanel.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"

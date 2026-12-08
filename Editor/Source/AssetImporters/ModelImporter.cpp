@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "ModelImporter.h"
 #include "PrefabImporter.h"

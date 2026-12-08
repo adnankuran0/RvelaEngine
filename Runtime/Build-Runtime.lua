@@ -73,7 +73,7 @@ project "RvelaRuntime"
        links { "Jolt" }
        optimize "On"
        symbols "On"
-       linkoptions { "/LTCG:incremental", "/NODEFAULTLIB:LIBCMT" }
+       linkoptions { "/NODEFAULTLIB:LIBCMT" }
 
    filter "configurations:Dist"
        kind "WindowedApp"

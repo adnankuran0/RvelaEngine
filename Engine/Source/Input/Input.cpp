@@ -12,6 +12,9 @@ glm::vec2 Input::s_MouseDelta = { 0.0f, 0.0f };
 glm::vec2 Input::s_AccumulatedMouseDelta = { 0.0f, 0.0f };
 glm::vec2 Input::s_CurrentScrollDelta = { 0.0f, 0.0f };
 glm::vec2 Input::s_AccumulatedScrollDelta = { 0.0f, 0.0f };
+glm::vec2 Input::s_ViewportMousePos = { -1.0f, -1.0f };
+bool Input::s_ViewportMousePosValid = false;
+bool Input::s_IsMouseOverUI = false;
 std::vector<uint32_t> Input::s_TypedCharacters;
 bool Input::s_FirstMouse = true;
 bool Input::s_MouseMovedThisFrame = false;
@@ -19,16 +22,15 @@ bool Input::s_GameplayInputEnabled = true;
 Input::MouseMode Input::s_RequestedMouseMode = Input::MouseMode::VISIBLE;
 Input::MouseMode Input::s_ActiveMouseMode = Input::MouseMode::VISIBLE;
 
-std::array<bool, 512> Input::s_CurrentKeyState = {};
-std::array<bool, 512> Input::s_PreviousKeyState = {};
-std::array<bool, 16> Input::s_CurrentMouseButtonState = {};
-std::array<bool, 16> Input::s_PreviousMouseButtonState = {};
+std::array<bool, Input::MAX_KEYS> Input::s_CurrentKeyState = {};
+std::array<bool, Input::MAX_KEYS> Input::s_PreviousKeyState = {};
+std::array<bool, Input::MAX_MOUSE_BUTTONS> Input::s_CurrentMouseButtonState = {};
+std::array<bool, Input::MAX_MOUSE_BUTTONS> Input::s_PreviousMouseButtonState = {};
 
 void Input::BeginFrame() noexcept
 {
     s_CurrentScrollDelta = s_AccumulatedScrollDelta;
     s_AccumulatedScrollDelta = { 0.0f, 0.0f };
-    s_TypedCharacters.clear();
 
     if (s_FirstMouse)
     {
@@ -58,6 +60,13 @@ void Input::BeginFrame() noexcept
     }
 }
 
+void Input::Update() noexcept
+{
+    s_PreviousKeyState = s_CurrentKeyState;
+    s_PreviousMouseButtonState = s_CurrentMouseButtonState;
+    s_TypedCharacters.clear();
+}
+
 void Input::OnMouseMoved(float xpos, float ypos) noexcept
 {
     glm::vec2 currentPos = { xpos, ypos };
@@ -79,25 +88,25 @@ void Input::OnMouseMoved(float xpos, float ypos) noexcept
 
 void Input::OnKeyPressed(int key) noexcept
 {
-    if (key >= 0 && key < 512)
+    if (key >= 0 && static_cast<size_t>(key) < MAX_KEYS)
         s_CurrentKeyState[key] = true;
 }
 
 void Input::OnKeyReleased(int key) noexcept
 {
-    if (key >= 0 && key < 512)
+    if (key >= 0 && static_cast<size_t>(key) < MAX_KEYS)
         s_CurrentKeyState[key] = false;
 }
 
 void Input::OnMouseButtonPressed(int button) noexcept
 {
-    if (button >= 0 && button < 16)
+    if (button >= 0 && static_cast<size_t>(button) < MAX_MOUSE_BUTTONS)
         s_CurrentMouseButtonState[button] = true;
 }
 
 void Input::OnMouseButtonReleased(int button) noexcept
 {
-    if (button >= 0 && button < 16)
+    if (button >= 0 && static_cast<size_t>(button) < MAX_MOUSE_BUTTONS)
         s_CurrentMouseButtonState[button] = false;
 }
 
@@ -149,85 +158,87 @@ float Input::GetMouseScrollY() noexcept
     return GetMouseScrollDelta().y;
 }
 
-void Input::Update() noexcept
+bool Input::IsKeyPressed(KeyCode key) noexcept
 {
-    s_PreviousKeyState = s_CurrentKeyState;
-    s_PreviousMouseButtonState = s_CurrentMouseButtonState;
-}
-
-bool Input::IsKeyPressed(KeyCode key) noexcept {
     int k = static_cast<int>(key);
-    return (k >= 0 && k < 512) ? s_CurrentKeyState[k] : false;
+    return (k >= 0 && static_cast<size_t>(k) < MAX_KEYS) ? s_CurrentKeyState[k] : false;
 }
 
 bool Input::IsKeyJustPressed(KeyCode key) noexcept
 {
     int k = static_cast<int>(key);
-    return (k >= 0 && k < 512) ? (s_CurrentKeyState[k] && !s_PreviousKeyState[k]) : false;
+    return (k >= 0 && static_cast<size_t>(k) < MAX_KEYS) ? (s_CurrentKeyState[k] && !s_PreviousKeyState[k]) : false;
 }
 
 bool Input::IsKeyJustReleased(KeyCode key) noexcept
 {
     int k = static_cast<int>(key);
-    return (k >= 0 && k < 512) ? (!s_CurrentKeyState[k] && s_PreviousKeyState[k]) : false;
+    return (k >= 0 && static_cast<size_t>(k) < MAX_KEYS) ? (!s_CurrentKeyState[k] && s_PreviousKeyState[k]) : false;
 }
 
-bool Input::IsMouseButtonPressed(MouseCode button) noexcept {
+bool Input::IsMouseButtonPressed(MouseCode button) noexcept
+{
     int b = static_cast<int>(button);
-    return (b >= 0 && b < 16) ? s_CurrentMouseButtonState[b] : false;
+    return (b >= 0 && static_cast<size_t>(b) < MAX_MOUSE_BUTTONS) ? s_CurrentMouseButtonState[b] : false;
 }
 
 bool Input::IsMouseButtonJustPressed(MouseCode button) noexcept
 {
     int b = static_cast<int>(button);
-    return (b >= 0 && b < 16) ? (s_CurrentMouseButtonState[b] && !s_PreviousMouseButtonState[b]) : false;
+    return (b >= 0 && static_cast<size_t>(b) < MAX_MOUSE_BUTTONS) ? (s_CurrentMouseButtonState[b] && !s_PreviousMouseButtonState[b]) : false;
 }
 
 bool Input::IsMouseButtonJustReleased(MouseCode button) noexcept
 {
     int b = static_cast<int>(button);
-    return (b >= 0 && b < 16) ? (!s_CurrentMouseButtonState[b] && s_PreviousMouseButtonState[b]) : false;
+    return (b >= 0 && static_cast<size_t>(b) < MAX_MOUSE_BUTTONS) ? (!s_CurrentMouseButtonState[b] && s_PreviousMouseButtonState[b]) : false;
 }
 
-void rv::Input::SetMouseMode(MouseMode mode) noexcept
+void Input::SetMouseMode(MouseMode mode) noexcept
 {
-	s_RequestedMouseMode = mode;
-	s_FirstMouse = true;
-	ApplyMouseMode(s_GameplayInputEnabled ? mode : MouseMode::VISIBLE);
+    s_RequestedMouseMode = mode;
+    s_FirstMouse = true;
+    ApplyMouseMode(s_GameplayInputEnabled ? mode : MouseMode::VISIBLE);
+}
+
+void Input::ForceMouseMode(MouseMode mode) noexcept
+{
+    s_FirstMouse = true;
+    ApplyMouseMode(mode);
 }
 
 void Input::SetGameplayInputEnabled(bool enabled) noexcept
 {
-	if (s_GameplayInputEnabled == enabled)
-		return;
+    if (s_GameplayInputEnabled == enabled)
+        return;
 
-	s_GameplayInputEnabled = enabled;
-	s_FirstMouse = true;
-	ApplyMouseMode(enabled ? s_RequestedMouseMode : MouseMode::VISIBLE);
+    s_GameplayInputEnabled = enabled;
+    s_FirstMouse = true;
+    ApplyMouseMode(enabled ? s_RequestedMouseMode : MouseMode::VISIBLE);
 }
 
 bool Input::IsGameplayInputEnabled() noexcept
 {
-	return s_GameplayInputEnabled;
+    return s_GameplayInputEnabled;
 }
 
 bool Input::IsMouseCaptured() noexcept
 {
-	return s_ActiveMouseMode == MouseMode::CAPTURED;
+    return s_ActiveMouseMode == MouseMode::CAPTURED;
 }
 
 void Input::ApplyMouseMode(MouseMode mode) noexcept
 {
-    int glfwMode;
+    int glfwMode = GLFW_CURSOR_NORMAL;
     switch (mode)
     {
-    case rv::Input::MouseMode::VISIBLE:
+    case MouseMode::VISIBLE:
         glfwMode = GLFW_CURSOR_NORMAL;
         break;
-    case rv::Input::MouseMode::HIDDEN:
+    case MouseMode::HIDDEN:
         glfwMode = GLFW_CURSOR_HIDDEN;
         break;
-    case rv::Input::MouseMode::CAPTURED:
+    case MouseMode::CAPTURED:
         glfwMode = GLFW_CURSOR_DISABLED;
         break;
     default:
@@ -237,8 +248,16 @@ void Input::ApplyMouseMode(MouseMode mode) noexcept
 
     GLFWwindow* window = Engine::Get() ? Engine::Get()->GetWindow().GetGLFWWindow() : nullptr;
     if (window)
-		glfwSetInputMode(window, GLFW_CURSOR, glfwMode);
-	s_ActiveMouseMode = mode;
+    {
+        if (mode != MouseMode::CAPTURED && glfwRawMouseMotionSupported())
+            glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+
+        glfwSetInputMode(window, GLFW_CURSOR, glfwMode);
+
+        if (mode == MouseMode::CAPTURED && glfwRawMouseMotionSupported())
+            glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+    }
+    s_ActiveMouseMode = mode;
 }
 
 void Input::OnFocusChanged(bool focused) noexcept
@@ -265,10 +284,6 @@ void Input::OnFocusChanged(bool focused) noexcept
     }
 }
 
-// Viewport relative mouse position storage
-static glm::vec2 s_ViewportMousePos = { -1.0f, -1.0f };
-static bool s_ViewportMousePosValid = false;
-
 void Input::SetViewportMousePos(const glm::vec2& pos) noexcept
 {
     s_ViewportMousePos = pos;
@@ -283,13 +298,11 @@ glm::vec2 Input::GetViewportMousePosition(float viewportWidth, float viewportHei
     }
 
     WindowSize winSize = Engine::Get() ? Engine::Get()->GetWindow().GetSize() : WindowSize{ 0, 0 };
-    float winW = winSize.width > 0 ? (float)winSize.width : viewportWidth;
-    float winH = winSize.height > 0 ? (float)winSize.height : viewportHeight;
+    float winW = winSize.width > 0 ? static_cast<float>(winSize.width) : viewportWidth;
+    float winH = winSize.height > 0 ? static_cast<float>(winSize.height) : viewportHeight;
 
     return glm::vec2(s_CurrentMousePosition.x / winW * viewportWidth, s_CurrentMousePosition.y / winH * viewportHeight);
 }
-
-static bool s_IsMouseOverUI = false;
 
 void Input::SetMouseOverUI(bool state) noexcept
 {
@@ -298,11 +311,12 @@ void Input::SetMouseOverUI(bool state) noexcept
 
 bool Input::IsMouseOverUI() noexcept
 {
-	return s_GameplayInputEnabled && s_IsMouseOverUI;
+    return s_GameplayInputEnabled && s_IsMouseOverUI;
 }
 
-glm::vec2 Input::GetMousePosition() noexcept {
-	if (!s_GameplayInputEnabled)
-		return s_LastMousePosition;
+glm::vec2 Input::GetMousePosition() noexcept
+{
+    if (!s_GameplayInputEnabled)
+        return s_LastMousePosition;
     return s_CurrentMousePosition;
 }

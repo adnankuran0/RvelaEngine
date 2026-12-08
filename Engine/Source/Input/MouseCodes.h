@@ -2,7 +2,7 @@
 
 namespace rv {
 
-enum class MouseCode {
+enum class MouseCode : int {
     Button0 = 0,
     Button1 = 1,
     Button2 = 2,

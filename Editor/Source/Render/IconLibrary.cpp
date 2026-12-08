@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "IconLibrary.h"
 #include "stb/stb_image.h"
 #include "Renderer/Texture.h"

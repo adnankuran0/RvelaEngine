@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "Dialogs.h"
 #include <ImGui/tinyfiledialogs.h>
 #include "Core/ProjectManager.h"

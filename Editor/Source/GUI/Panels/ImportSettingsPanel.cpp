@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "ImportSettingsPanel.h"
 #include "AssetImporters/TextureImporter.h"
 #include "AssetImporters/ModelImporter.h"

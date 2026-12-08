@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "ThumbnailCache.h"
 #include <thread>
 #include <mutex>

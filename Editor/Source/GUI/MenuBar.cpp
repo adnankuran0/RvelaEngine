@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "MenuBar.h"
 #include "Core/PakWriter.h"
 #include "Core/Engine.h"

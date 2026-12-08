@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "TextureImporter.h"
 #include "Asset/CacheTypes/TextureCacheHeader.h"

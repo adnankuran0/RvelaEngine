@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "MaterialSerializer.h"
 #include <Core/Log.h>
 

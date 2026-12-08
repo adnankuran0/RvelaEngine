@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "PrefabImporter.h"
 #include "Asset/Types/PrefabAsset.h"

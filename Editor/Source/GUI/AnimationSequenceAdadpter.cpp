@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "AnimationSequenceAdapter.h"
 #include "Scene/Components/AnimatorComponent.h"
 #include "Scene/Components/TransformComponent.h"

@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "ProjectSettingsPanel.h"
 #include "Core/Engine.h"
 #include "Core/ProjectManager.h"

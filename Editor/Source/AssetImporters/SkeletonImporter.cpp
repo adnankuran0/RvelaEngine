@@ -1,3 +1,4 @@
+#include "editorpch.h"
 #include "rvelapch.h"
 #include "SkeletonImporter.h"
 #include "Asset/AssetRegistry.h"
