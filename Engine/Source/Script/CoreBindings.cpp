@@ -21,7 +21,7 @@
 #include "Core/Engine.h"
 #include "Core/ProjectSettings.h"
 #include "Core/ProjectManager.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include <vector>
 #include <unordered_set>
 #include <algorithm>

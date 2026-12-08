@@ -1,7 +1,6 @@
 #include "rvelapch.h"
 #include "RenderPipeline.h"
 #include "ReflectionProbeManager.h"
-#include "Utils/GPUTimer.h"
 #include "Core/Profiler.h"
 #include "Core/Engine.h"
 #include "Renderer/Camera.h"

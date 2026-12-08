@@ -9,7 +9,7 @@
 #include "Event/KeyEvents.h"
 #include "Event/MouseEvents.h"
 #include "Event/WindowEvents.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Core/ProjectManager.h"
 #include "Input/Input.h"
 #include "glm/vec2.hpp"

@@ -16,7 +16,7 @@
 #include "Commands/CommandHistory.h"
 #include "Core/Log.h"
 #include "Renderer/EditorCamera.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 
 namespace rv {
 

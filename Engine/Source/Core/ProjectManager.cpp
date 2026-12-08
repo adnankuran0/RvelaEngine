@@ -2,8 +2,7 @@
 #include "Core/ProjectManager.h"
 #include "Core/VFS.h"
 #include "Core/Time.h"
-#include "Utils/Serializer.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Audio/AudioManager.h"
 #include "json.hpp"
 #include <fstream>
@@ -11,6 +10,54 @@
 
 using namespace rv;
 using json = nlohmann::json;
+
+namespace {
+
+void SaveProjectFile(const Project& project, const std::string& path)
+{
+	try
+	{
+		std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+
+		std::ofstream file(path);
+		if (!file.is_open())
+		{
+			LOG_ERROR("File can not be opened: {}", path);
+			return;
+		}
+
+		file << project.Serialize();
+		file.close();
+	}
+	catch (const std::exception& e)
+	{
+		LOG_ERROR("ProjectManager::SaveProjectFile error: {}", e.what());
+	}
+}
+
+void LoadProjectFile(Project& project, const std::string& path)
+{
+	if (VFS::Get().IsMounted())
+	{
+		std::string str;
+		if (VFS::Get().ReadTextFile(path, str))
+		{
+			project.Deserialize(str);
+			return;
+		}
+	}
+
+	std::ifstream file(path);
+	if (!file.is_open())
+	{
+		LOG_ERROR("File can not be opened: {}", path);
+		return;
+	}
+	std::string str((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	project.Deserialize(str);
+}
+
+}
 
 std::shared_ptr<Project> ProjectManager::m_ActiveProject;
 std::filesystem::path ProjectManager::m_ProjectFolderPath;
@@ -72,7 +119,7 @@ bool ProjectManager::CreateProject(const std::string& name, const std::string& p
 	m_ActiveProject = project;
 	m_ProjectFolderPath = projectRoot;
 
-	Serializer::SaveToFile(*m_ActiveProject, projectFile.string());
+	SaveProjectFile(*m_ActiveProject, projectFile.string());
 	AddRecentProject(projectFile.string());
 
 	return true;
@@ -99,7 +146,7 @@ bool ProjectManager::LoadProject(const std::string& projectFilePath)
 		if (VFS::Get().FileExists(targetPath))
 		{
 			auto project = std::make_shared<Project>();
-			Serializer::LoadFromFile(*project, targetPath);
+			LoadProjectFile(*project, targetPath);
 			if (!project->GetBusLayoutJson().empty())
 				AudioManager::Get().LoadBusLayout(project->GetBusLayoutJson());
 			project->projectFolderPath = "";
@@ -120,7 +167,7 @@ bool ProjectManager::LoadProject(const std::string& projectFilePath)
 	}
 
 	auto project = std::make_shared<Project>();
-	Serializer::LoadFromFile(*project, projectFilePath);
+	LoadProjectFile(*project, projectFilePath);
 	if (!project->GetBusLayoutJson().empty())
 		AudioManager::Get().LoadBusLayout(project->GetBusLayoutJson());
 
@@ -140,7 +187,7 @@ void ProjectManager::SaveActiveProject()
 	{
 		m_ActiveProject->SetBusLayoutJson(AudioManager::Get().SaveBusLayout().dump());
 		std::filesystem::path filePath = m_ActiveProject->projectFolderPath / (m_ActiveProject->name + ".rproj");
-		Serializer::SaveToFile(*m_ActiveProject, filePath.string());
+		SaveProjectFile(*m_ActiveProject, filePath.string());
 	}
 }
 

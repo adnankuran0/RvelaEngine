@@ -13,7 +13,7 @@
 #include "Asset/AssetManager.h"
 #include "Core/ProjectManager.h"
 #include "AssetImporters/ModelImporter.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "EditorSelection.h"
 #include "EditorUtils.h"
 #include "Commands/CommandHistory.h"

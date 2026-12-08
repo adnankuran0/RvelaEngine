@@ -1,6 +1,6 @@
 #include "editorpch.h"
 #include "EditorSettings.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Core/Log.h"
 #include "Renderer/DebugRenderer.h"
 #include "Render/GizmoPass.h"

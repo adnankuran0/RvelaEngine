@@ -19,10 +19,10 @@ class Path
 {
 public:
 	Path() = default;
-	Path(const std::filesystem::path& path, bool isVirual = true, PathOrigin origin = PathOrigin::Project);
+	Path(const std::filesystem::path& path, bool isVirtual = true, PathOrigin origin = PathOrigin::Project);
 
 	static Path FromVirtual(const std::string& virtualPath);
-	static Path FromAbsolute(const std::string& absoulePath);
+	static Path FromAbsolute(const std::string& absolutePath);
 	static Path FromEngineResource(const std::string& relativePath);
 	static Path FromEditorResource(const std::string& relativePath);
 

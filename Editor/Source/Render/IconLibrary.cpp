@@ -2,7 +2,7 @@
 #include "IconLibrary.h"
 #include "stb/stb_image.h"
 #include "Renderer/Texture.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include <cassert>
 
 using namespace rv;

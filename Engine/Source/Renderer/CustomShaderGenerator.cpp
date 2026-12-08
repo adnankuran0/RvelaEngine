@@ -5,7 +5,7 @@
 #include <fstream>
 #include <algorithm>
 #include <cctype>
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Core/VFS.h"
 
 namespace rv {

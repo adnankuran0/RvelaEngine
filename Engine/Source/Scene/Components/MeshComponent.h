@@ -1,5 +1,5 @@
 #pragma once
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "nlohmann/json.hpp"
 #include "Asset/Types/MeshAsset.h"
 #include "Asset/AssetRegistry.h"

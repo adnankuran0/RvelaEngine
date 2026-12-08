@@ -1,7 +1,7 @@
 #include "rvelapch.h"
 #include "PakWriter.h"
 #include "Core/Log.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include <miniz/miniz.h>
 #include <nlohmann/json.hpp>
 #include <fstream>

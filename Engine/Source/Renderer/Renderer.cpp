@@ -3,7 +3,7 @@
 #include "Core/Log.h"
 #include "Core/Time.h"
 #include "Input/Input.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "ShaderManager.h"
 #include "ReflectionProbeManager.h"
 #include "TerrainCache.h"

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 #include "GLAD/gl.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Shader.h"
 #include "Asset/AssetUUID.h"
 #include "Renderer/DynamicSky.h"

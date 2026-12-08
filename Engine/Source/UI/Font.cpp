@@ -3,7 +3,7 @@
 #include "Font.h"
 #include <glad/gl.h>
 #include <fstream>
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Core/Log.h"
 #include "Core/VFS.h"
 

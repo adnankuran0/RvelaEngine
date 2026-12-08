@@ -2,7 +2,7 @@
 #include "RuntimeBlitLayer.h"
 #include "Core/Log.h"
 #include "Core/VFS.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include <filesystem>
 #include <iostream>
 #include <string>

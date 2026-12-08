@@ -32,7 +32,7 @@
 #include "Physics/PhysicsSystem.h"
 #include "Physics/PhysicsWorld.h"
 #include "AssetImporters/ModelImporter.h"
-#include "Utils/FileUtils.h"
+#include "Core/Path.h"
 #include "Scene/Components/MeshComponent.h"
 #include "Scene/Components/MaterialComponent.h"
 #include "Scene/Components/RigidbodyComponent.h"
