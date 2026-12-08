@@ -5,7 +5,7 @@
 #include "Scene/Entity.h"
 #include "Scene/Components.h"
 #include "Scene/Components/UIComponents.h"
-#include "Script/ScriptEngine.h"
+#include "Script/ScriptSystem.h"
 #include "Input/Input.h"
 #include "Core/Log.h"
 #include <algorithm>
@@ -500,11 +500,12 @@ void UIInteraction::DispatchLuaCallbackString(Scene* scene, entt::entity entity,
 {
     if (callbackName.empty() || !scene) return;
 
-    auto TryInvoke = [&](ScriptComponent& script, entt::entity targetScriptEntity) -> bool {
-        if (!script.luaInstance.valid()) return false;
-        sol::protected_function func = script.luaInstance[callbackName];
+    auto TryInvoke = [&](entt::entity targetScriptEntity) -> bool {
+        sol::table luaInst = scene->GetScriptSystem().GetScriptInstance(targetScriptEntity);
+        if (!luaInst.valid()) return false;
+        sol::protected_function func = luaInst[callbackName];
         if (func.valid()) {
-            sol::protected_function_result result = func(script.luaInstance, param, Entity(entity, scene));
+            sol::protected_function_result result = func(luaInst, param, Entity(entity, scene));
             if (!result.valid()) {
                 sol::error err = result;
                 LOG_ERROR("Lua UI callback error [{}] on entity {}: {}", callbackName, (uint32_t)entity, err.what());
@@ -515,13 +516,13 @@ void UIInteraction::DispatchLuaCallbackString(Scene* scene, entt::entity entity,
     };
 
     if (scene->HasComponent<ScriptComponent>(entity)) {
-        if (TryInvoke(scene->GetComponent<ScriptComponent>(entity), entity)) return;
+        if (TryInvoke(entity)) return;
     }
 
     entt::entity parent = scene->GetParent(entity);
     while (parent != entt::null) {
         if (scene->HasComponent<ScriptComponent>(parent)) {
-            if (TryInvoke(scene->GetComponent<ScriptComponent>(parent), parent)) return;
+            if (TryInvoke(parent)) return;
         }
         parent = scene->GetParent(parent);
     }
@@ -529,8 +530,7 @@ void UIInteraction::DispatchLuaCallbackString(Scene* scene, entt::entity entity,
     auto view = scene->GetRegistry().view<ScriptComponent>();
     for (auto scriptEntity : view) {
         if (scriptEntity != entity) {
-            auto& script = view.get<ScriptComponent>(scriptEntity);
-            if (TryInvoke(script, scriptEntity)) return;
+            if (TryInvoke(scriptEntity)) return;
         }
     }
 }
@@ -542,17 +542,18 @@ void UIInteraction::DispatchLuaCallback(Scene* scene, entt::entity entity, const
     bool isSlider = scene->HasComponent<UISliderComponent>(entity);
     bool isCheckbox = scene->HasComponent<UICheckboxComponent>(entity);
 
-    auto TryInvoke = [&](ScriptComponent& script, entt::entity targetScriptEntity) -> bool {
-        if (!script.luaInstance.valid()) return false;
-        sol::protected_function func = script.luaInstance[callbackName];
+    auto TryInvoke = [&](entt::entity targetScriptEntity) -> bool {
+        sol::table luaInst = scene->GetScriptSystem().GetScriptInstance(targetScriptEntity);
+        if (!luaInst.valid()) return false;
+        sol::protected_function func = luaInst[callbackName];
         if (func.valid()) {
             sol::protected_function_result result;
             if (isSlider) {
-                result = func(script.luaInstance, param, Entity(entity, scene));
+                result = func(luaInst, param, Entity(entity, scene));
             } else if (isCheckbox) {
-                result = func(script.luaInstance, param > 0.5f, Entity(entity, scene));
+                result = func(luaInst, param > 0.5f, Entity(entity, scene));
             } else {
-                result = func(script.luaInstance, Entity(entity, scene));
+                result = func(luaInst, Entity(entity, scene));
             }
 
             if (!result.valid()) {
@@ -565,13 +566,13 @@ void UIInteraction::DispatchLuaCallback(Scene* scene, entt::entity entity, const
     };
 
     if (scene->HasComponent<ScriptComponent>(entity)) {
-        if (TryInvoke(scene->GetComponent<ScriptComponent>(entity), entity)) return;
+        if (TryInvoke(entity)) return;
     }
 
     entt::entity parent = scene->GetParent(entity);
     while (parent != entt::null) {
         if (scene->HasComponent<ScriptComponent>(parent)) {
-            if (TryInvoke(scene->GetComponent<ScriptComponent>(parent), parent)) return;
+            if (TryInvoke(parent)) return;
         }
         parent = scene->GetParent(parent);
     }
@@ -579,8 +580,7 @@ void UIInteraction::DispatchLuaCallback(Scene* scene, entt::entity entity, const
     auto view = scene->GetRegistry().view<ScriptComponent>();
     for (auto scriptEntity : view) {
         if (scriptEntity != entity) {
-            auto& script = view.get<ScriptComponent>(scriptEntity);
-            if (TryInvoke(script, scriptEntity)) return;
+            if (TryInvoke(scriptEntity)) return;
         }
     }
 

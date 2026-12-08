@@ -102,11 +102,9 @@ namespace
             if (scene.HasComponent<ScriptComponent>(child))
             {
                 auto& sc = scene.GetComponent<ScriptComponent>(child);
-                if (!sc.luaInstance.valid())
+                if (!scene.GetScriptSystem().GetScriptInstance(child).valid())
                     scene.GetScriptSystem().BindLuaScript(sc, child);
-                sc.runtimeInitialized = true;
-                sc.runtimeEnabled = true;
-                sc.runtimeReady = true;
+                scene.GetScriptSystem().MarkRuntimeInitialized(child);
             }
             MarkAutoloadDescendantsReady(scene, child);
         }
@@ -511,9 +509,9 @@ void SceneManager::CaptureAutoloadStates(Scene& scene)
         json state = json::object();
         if (scene.HasComponent<ScriptComponent>(e))
         {
-            auto& sc = scene.GetComponent<ScriptComponent>(e);
-            if (sc.luaInstance.valid())
-                state["lua"] = ScriptUtils::SerializeLuaInstanceData(sc.luaInstance);
+            sol::table luaInst = scene.GetScriptSystem().GetScriptInstance(e);
+            if (luaInst.valid())
+                state["lua"] = ScriptUtils::SerializeLuaInstanceData(luaInst);
         }
         if (scene.HasComponent<TransformComponent>(e))
         {
@@ -560,19 +558,21 @@ void SceneManager::RestoreAutoloadStates(Scene& scene)
         if (scene.HasComponent<ScriptComponent>(e))
         {
             auto& sc = scene.GetComponent<ScriptComponent>(e);
-            if (!sc.luaInstance.valid())
+            sol::table luaInst = scene.GetScriptSystem().GetScriptInstance(e);
+            if (!luaInst.valid())
+            {
                 scene.GetScriptSystem().BindLuaScript(sc, e);
+                luaInst = scene.GetScriptSystem().GetScriptInstance(e);
+            }
 
-            if (state.contains("lua") && sc.luaInstance.valid())
-                ScriptUtils::DeserializeLuaInstanceData(state["lua"], sc.luaInstance);
+            if (state.contains("lua") && luaInst.valid())
+                ScriptUtils::DeserializeLuaInstanceData(state["lua"], luaInst);
 
-            sc.runtimeInitialized = true;
-            sc.runtimeEnabled = true;
-            sc.runtimeReady = true;
+            scene.GetScriptSystem().MarkRuntimeInitialized(e);
 
             sol::state& lua = scene.GetScriptSystem().GetLuaState();
-            if (sc.luaInstance.valid())
-                lua[ac.name] = sc.luaInstance;
+            if (luaInst.valid())
+                lua[ac.name] = luaInst;
             else
                 lua[ac.name] = Entity(e, &scene);
         }

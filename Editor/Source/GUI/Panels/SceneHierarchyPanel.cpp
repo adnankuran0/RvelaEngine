@@ -42,7 +42,7 @@
 #include "Inspector/TerrainInspectors.h"
 #include "Scene/SceneSerializer.h"
 #include "Commands/ComponentCommands.h"
-#include "Script/ScriptEngine.h"
+#include "Script/ScriptPropertyRegistry.h"
 #include "Asset/AssetMeta.h"
 
 using namespace rv;
@@ -1342,7 +1342,7 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                                 {
                                     scriptComp.scriptAssetUUID = scriptUUID;
                                     scriptComp.propertyValues = json::object();
-                                    ScriptEngine::InvalidateScriptPropertyDefs(scriptUUID);
+                                    ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
                                 }
                             }
                             else
@@ -1350,7 +1350,7 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                                 auto& scriptComp = scene.AddComponent<ScriptComponent>(entity);
                                 scriptComp.scriptAssetUUID = scriptUUID;
                                 scriptComp.propertyValues = json::object();
-                                ScriptEngine::InvalidateScriptPropertyDefs(scriptUUID);
+                                ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
                             }
                             json after = SceneSerializer::SerializeEntity(scene, entity, false);
 

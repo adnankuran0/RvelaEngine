@@ -107,31 +107,31 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             return sol::nullopt;
         },
         "GetScriptType", [](Entity& e) -> std::string {
-            if (!e.HasComponent<ScriptComponent>()) return "";
-            auto& sc = e.GetComponent<ScriptComponent>();
-            if (sc.luaInstance.valid() && sc.luaInstance["className"].valid()) {
-                return sc.luaInstance["className"];
+            if (!e.HasComponent<ScriptComponent>() || !e.GetScene()) return "";
+            sol::table luaInst = e.GetScene()->GetScriptSystem().GetScriptInstance(e.GetHandle());
+            if (luaInst.valid() && luaInst["className"].valid()) {
+                return luaInst["className"];
             }
             return "";
         },
         "HasMethod", [](Entity& e, const std::string& methodName) -> bool {
-            if (!e.HasComponent<ScriptComponent>()) return false;
-            auto& sc = e.GetComponent<ScriptComponent>();
-            return sc.luaInstance.valid() && sc.luaInstance[methodName].valid();
+            if (!e.HasComponent<ScriptComponent>() || !e.GetScene()) return false;
+            sol::table luaInst = e.GetScene()->GetScriptSystem().GetScriptInstance(e.GetHandle());
+            return luaInst.valid() && luaInst[methodName].valid();
         },
         "CallMethod", [](Entity& e, const std::string& methodName, sol::variadic_args va) -> sol::object {
-            if (!e.HasComponent<ScriptComponent>()) return sol::nil;
-            auto& sc = e.GetComponent<ScriptComponent>();
+            if (!e.HasComponent<ScriptComponent>() || !e.GetScene()) return sol::nil;
+            sol::table luaInst = e.GetScene()->GetScriptSystem().GetScriptInstance(e.GetHandle());
 
-            if (sc.luaInstance.valid() && sc.luaInstance[methodName].valid()) {
-                sol::protected_function func = sc.luaInstance[methodName];
+            if (luaInst.valid() && luaInst[methodName].valid()) {
+                sol::protected_function func = luaInst[methodName];
 
                 std::vector<sol::object> args;
                 for (auto arg : va) {
                     args.push_back(arg.get<sol::object>());
                 }
 
-                sol::protected_function_result result = func(sc.luaInstance, sol::as_args(args));
+                sol::protected_function_result result = func(luaInst, sol::as_args(args));
 
                 if (result.valid()) {
                     return result;

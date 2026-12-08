@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "sol/sol.hpp"
 #include "NavMeshBindings.h"
 #include "ComponentHandle.h"
 #include "Core/Engine.h"

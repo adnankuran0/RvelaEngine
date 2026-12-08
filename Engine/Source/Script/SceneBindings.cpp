@@ -9,6 +9,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include "Scene/Components/AutoloadComponent.h"
 #include "Scene/Components/ScriptComponent.h"
+#include "ScriptSystem.h"
 
 using namespace rv;
 
@@ -373,8 +374,8 @@ void LuaBindings::RegisterSceneAPI(sol::state& lua, SceneManager* sceneManager)
             {
                 if (scene.HasComponent<ScriptComponent>(e))
                 {
-                    auto& sc = scene.GetComponent<ScriptComponent>(e);
-                    if (sc.luaInstance.valid()) return sc.luaInstance;
+                    sol::table luaInst = scene.GetScriptSystem().GetScriptInstance(e);
+                    if (luaInst.valid()) return luaInst;
                 }
                 return sol::make_object(s, Entity(e, &scene));
             }
@@ -398,8 +399,8 @@ void LuaBindings::RegisterSceneAPI(sol::state& lua, SceneManager* sceneManager)
                 {
                     if (scene.HasComponent<ScriptComponent>(e))
                     {
-                        auto& sc = scene.GetComponent<ScriptComponent>(e);
-                        if (sc.luaInstance.valid()) return sc.luaInstance;
+                        sol::table luaInst = scene.GetScriptSystem().GetScriptInstance(e);
+                        if (luaInst.valid()) return luaInst;
                     }
                     return sol::make_object(s, Entity(e, &scene));
                 }

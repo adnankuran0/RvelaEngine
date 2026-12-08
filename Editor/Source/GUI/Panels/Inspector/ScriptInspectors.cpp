@@ -6,7 +6,8 @@
 #include "EditorUtils.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
-#include "Script/ScriptEngine.h"
+#include "Script/ScriptPropertyRegistry.h"
+#include "Script/ScriptSystem.h"
 #include "Script/ScriptProperty.h"
 #include "Scene/Entity.h"
 #include <cstring>
@@ -34,7 +35,7 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				{
 					scriptComp.scriptAssetUUID = scriptUUID;
 					scriptComp.propertyValues = json::object();
-					ScriptEngine::InvalidateScriptPropertyDefs(scriptUUID);
+					ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
 				}
 			}
 		});
@@ -52,16 +53,18 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		const bool refreshProperties = ImGui::SmallButton("Refresh");
 		if (refreshProperties)
 		{
-			ScriptEngine::InvalidateScriptPropertyDefs(scriptComp.scriptAssetUUID);
+			ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptComp.scriptAssetUUID);
 		}
 
 		ImGui::Spacing();
-		const auto& propDefs = ScriptEngine::GetScriptPropertyDefs(scriptComp.scriptAssetUUID);
+		const auto& propDefs = ScriptPropertyRegistry::GetScriptPropertyDefs(scriptComp.scriptAssetUUID);
 		if (propDefs.empty())
 		{
 			ImGui::TextDisabled("No exported properties.");
 			return;
 		}
+
+		sol::table luaInstance = scene.GetScriptSystem().GetScriptInstance(selectedEntity);
 
 		if (UI::BeginPropertyTable("ScriptPropertiesTable", 0.40f))
 		{
@@ -86,8 +89,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (changed)
 					{
 						scriptComp.propertyValues[prop.name] = val;
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -108,8 +111,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (changed)
 					{
 						scriptComp.propertyValues[prop.name] = val;
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -124,8 +127,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (ImGui::Checkbox(id.c_str(), &val))
 					{
 						scriptComp.propertyValues[prop.name] = val;
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -143,8 +146,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (ImGui::InputText(id.c_str(), buf, sizeof(buf)))
 					{
 						scriptComp.propertyValues[prop.name] = std::string(buf);
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = std::string(buf);
+						if (luaInstance.valid())
+							luaInstance[prop.name] = std::string(buf);
 					}
 					break;
 				}
@@ -162,8 +165,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (val != prevVal)
 					{
 						scriptComp.propertyValues[prop.name] = { val.x, val.y };
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -182,8 +185,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (val != prevVal)
 					{
 						scriptComp.propertyValues[prop.name] = { val.x, val.y, val.z };
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -203,8 +206,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (ImGui::DragFloat4(id.c_str(), &val.x, prop.step, 0.0f, 0.0f, "%.2f"))
 					{
 						scriptComp.propertyValues[prop.name] = { val.x, val.y, val.z, val.w };
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -224,8 +227,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (ImGui::ColorEdit4(id.c_str(), &val.r))
 					{
 						scriptComp.propertyValues[prop.name] = { val.r, val.g, val.b, val.a };
-						if (scriptComp.luaInstance.valid())
-							scriptComp.luaInstance[prop.name] = val;
+						if (luaInstance.valid())
+							luaInstance[prop.name] = val;
 					}
 					break;
 				}
@@ -258,8 +261,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 							{
 								InspectorContext::ApplyEntityChange(selectedEntity, "Set Script Property: " + prop.name, [&]() {
 									scriptComp.propertyValues[prop.name] = droppedUUID.ToString();
-									if (scriptComp.luaInstance.valid())
-										scriptComp.luaInstance[prop.name] = droppedUUID;
+									if (luaInstance.valid())
+										luaInstance[prop.name] = droppedUUID;
 								});
 							}
 						}
@@ -272,8 +275,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					{
 						InspectorContext::ApplyEntityChange(selectedEntity, "Clear Script Property: " + prop.name, [&]() {
 							scriptComp.propertyValues[prop.name] = AssetUUID{}.ToString();
-							if (scriptComp.luaInstance.valid())
-								scriptComp.luaInstance[prop.name] = AssetUUID{};
+							if (luaInstance.valid())
+								luaInstance[prop.name] = AssetUUID{};
 						});
 					}
 					break;
@@ -348,8 +351,8 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 						InspectorContext::ApplyEntityChange(selectedEntity, "Set Entity Property: " + prop.name, [&]() {
 							scriptComp.propertyValues[prop.name] = value.IsValid() ? std::to_string(value.uuid) : std::string{};
 							Entity resolved = value.Resolve(scene);
-							if (scriptComp.luaInstance.valid())
-								scriptComp.luaInstance[prop.name] = resolved;
+							if (luaInstance.valid())
+								luaInstance[prop.name] = resolved;
 						});
 					}
 					break;

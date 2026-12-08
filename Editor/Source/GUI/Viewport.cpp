@@ -47,7 +47,7 @@
 #include "Panels/Inspector/TerrainInspectors.h"
 #include "Scene/SceneSerializer.h"
 #include "Commands/ComponentCommands.h"
-#include "Script/ScriptEngine.h"
+#include "Script/ScriptPropertyRegistry.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetMeta.h"
 #include "Math/RvelaMath.h"
@@ -2328,7 +2328,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                                         {
                                             scriptComp.scriptAssetUUID = scriptUUID;
                                             scriptComp.propertyValues = json::object();
-                                            ScriptEngine::InvalidateScriptPropertyDefs(scriptUUID);
+                                            ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
                                         }
                                     }
                                     else
@@ -2336,7 +2336,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                                         auto& scriptComp = scene.AddComponent<ScriptComponent>(targetEntity);
                                         scriptComp.scriptAssetUUID = scriptUUID;
                                         scriptComp.propertyValues = json::object();
-                                        ScriptEngine::InvalidateScriptPropertyDefs(scriptUUID);
+                                        ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
                                     }
                                     json after = SceneSerializer::SerializeEntity(scene, targetEntity, false);
 
