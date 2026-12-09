@@ -38,6 +38,21 @@ enum class ScalingFilter
 	Nearest = 1
 };
 
+enum class AntiAliasingMode
+{
+	None = 0,
+	FXAA = 1,
+	SMAA = 2
+};
+
+enum class SMAAQuality
+{
+	Low = 0,
+	Medium = 1,
+	High = 2,
+	Ultra = 3
+};
+
 struct AutoloadEntry
 {
 	std::string name;
@@ -78,6 +93,8 @@ struct ProjectSettings
 	ScalingFilter scalingFilter = ScalingFilter::Nearest;
 
 	uint32_t msaaSamples = 1;
+	AntiAliasingMode aaMode = AntiAliasingMode::FXAA;
+	SMAAQuality smaaQuality = SMAAQuality::High;
 	bool fxaaEnabled = true;
 
 	// Shadows Quality

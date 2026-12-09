@@ -2,6 +2,7 @@
 #include "Renderer/RenderPass.h"
 #include "Renderer/RenderFrame.h"
 #include "Renderer/Framebuffer.h"
+#include "Core/ProjectSettings.h"
 
 namespace rv {
 
@@ -62,12 +63,35 @@ private:
         GLint texelSize = -1;
     };
 
+    struct SMAAUniforms
+    {
+        Shader* edgeShaders[4] = {};
+        GLuint edgeProgramIDs[4] = {};
+        GLint edgeRTMetrics[4] = { -1, -1, -1, -1 };
+
+        Shader* blendShaders[4] = {};
+        GLuint blendProgramIDs[4] = {};
+        GLint blendRTMetrics[4] = { -1, -1, -1, -1 };
+
+        Shader* neighborhoodShader = nullptr;
+        GLuint neighborhoodProgramID = 0;
+        GLint neighborhoodRTMetrics = -1;
+    };
+
     void RefreshAutoExposureUniforms();
     void RefreshCompositeUniforms();
     void RefreshFXAAUniforms();
+    void RefreshSMAAUniforms(SMAAQuality quality);
+    void EnsureSMAAResources(uint32_t width, uint32_t height);
 
     Framebuffer m_Framebuffer;
     Framebuffer m_FXAAFramebuffer;
+    Framebuffer m_SMAAEdgesFramebuffer;
+    Framebuffer m_SMAABlendFramebuffer;
+
+    GLuint m_SMAAAreaTex = 0;
+    GLuint m_SMAASearchTex = 0;
+    bool m_SMAAResourcesInitialized = false;
 
     GLuint m_AutoExposureSSBO = 0;
     bool m_FirstFrame = true;
@@ -81,6 +105,7 @@ private:
     AutoExposureUniforms m_AutoExposureUniforms;
     CompositeUniforms m_CompositeUniforms;
     FXAAUniforms m_FXAAUniforms;
+    SMAAUniforms m_SMAAUniforms;
 };
 
 }

@@ -38,7 +38,9 @@ std::string Project::Serialize() const
 	s["scalingFilter"] = static_cast<int>(m_Settings.scalingFilter);
 
 	s["msaaSamples"] = m_Settings.msaaSamples;
-	s["fxaaEnabled"] = m_Settings.fxaaEnabled;
+	s["aaMode"] = static_cast<int>(m_Settings.aaMode);
+	s["smaaQuality"] = static_cast<int>(m_Settings.smaaQuality);
+	s["fxaaEnabled"] = (m_Settings.aaMode == AntiAliasingMode::FXAA);
 	s["shadowResolution"] = m_Settings.shadowResolution;
 	s["pointShadowResolution"] = m_Settings.pointShadowResolution;
 	s["spotShadowResolution"] = m_Settings.spotShadowResolution;
@@ -159,6 +161,15 @@ void Project::Deserialize(const std::string& jsonStr)
 
 		m_Settings.msaaSamples = s.value("msaaSamples", 1u);
 		m_Settings.fxaaEnabled = s.value("fxaaEnabled", true);
+		if (s.contains("aaMode"))
+		{
+			m_Settings.aaMode = static_cast<AntiAliasingMode>(std::clamp(s.value("aaMode", static_cast<int>(AntiAliasingMode::FXAA)), 0, 2));
+		}
+		else
+		{
+			m_Settings.aaMode = m_Settings.fxaaEnabled ? AntiAliasingMode::FXAA : AntiAliasingMode::None;
+		}
+		m_Settings.smaaQuality = static_cast<SMAAQuality>(std::clamp(s.value("smaaQuality", static_cast<int>(SMAAQuality::High)), 0, 3));
 		m_Settings.shadowResolution = s.value("shadowResolution", 2048u);
 		m_Settings.pointShadowResolution = s.value("pointShadowResolution", 512u);
 		m_Settings.spotShadowResolution = s.value("spotShadowResolution", 1024u);

@@ -785,11 +785,36 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
     };
     projSettingsTable["IsFXAAEnabled"] = []() -> bool {
         auto activeProj = ProjectManager::GetActiveProject();
-        return activeProj ? activeProj->GetSettings().fxaaEnabled : true;
+        return activeProj ? (activeProj->GetSettings().aaMode == AntiAliasingMode::FXAA) : true;
     };
     projSettingsTable["SetFXAAEnabled"] = [](bool enabled) {
         auto activeProj = ProjectManager::GetActiveProject();
-        if (activeProj) activeProj->GetSettings().fxaaEnabled = enabled;
+        if (activeProj)
+        {
+            activeProj->GetSettings().aaMode = enabled ? AntiAliasingMode::FXAA : AntiAliasingMode::None;
+            activeProj->GetSettings().fxaaEnabled = enabled;
+        }
+    };
+    projSettingsTable["GetAntiAliasingMode"] = []() -> int {
+        auto activeProj = ProjectManager::GetActiveProject();
+        return activeProj ? static_cast<int>(activeProj->GetSettings().aaMode) : static_cast<int>(AntiAliasingMode::FXAA);
+    };
+    projSettingsTable["SetAntiAliasingMode"] = [](int mode) {
+        auto activeProj = ProjectManager::GetActiveProject();
+        if (activeProj)
+        {
+            activeProj->GetSettings().aaMode = static_cast<AntiAliasingMode>(std::clamp(mode, 0, 2));
+            activeProj->GetSettings().fxaaEnabled = (activeProj->GetSettings().aaMode == AntiAliasingMode::FXAA);
+        }
+    };
+    projSettingsTable["GetSMAAQuality"] = []() -> int {
+        auto activeProj = ProjectManager::GetActiveProject();
+        return activeProj ? static_cast<int>(activeProj->GetSettings().smaaQuality) : static_cast<int>(SMAAQuality::High);
+    };
+    projSettingsTable["SetSMAAQuality"] = [](int quality) {
+        auto activeProj = ProjectManager::GetActiveProject();
+        if (activeProj)
+            activeProj->GetSettings().smaaQuality = static_cast<SMAAQuality>(std::clamp(quality, 0, 3));
     };
     projSettingsTable["IsSSAOHalfResolution"] = []() -> bool {
         auto activeProj = ProjectManager::GetActiveProject();
@@ -1032,7 +1057,9 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         if (key == "rendering/shadows/directional_resolution" || key == "rendering/shadow_resolution") return sol::make_object(s, settings.shadowResolution);
         if (key == "rendering/shadows/point_resolution") return sol::make_object(s, settings.pointShadowResolution);
         if (key == "rendering/shadows/spot_resolution") return sol::make_object(s, settings.spotShadowResolution);
-        if (key == "rendering/anti_aliasing/fxaa" || key == "rendering/fxaa") return sol::make_object(s, settings.fxaaEnabled);
+        if (key == "rendering/anti_aliasing/fxaa" || key == "rendering/fxaa") return sol::make_object(s, settings.aaMode == AntiAliasingMode::FXAA);
+        if (key == "rendering/anti_aliasing/mode") return sol::make_object(s, static_cast<int>(settings.aaMode));
+        if (key == "rendering/anti_aliasing/smaa_quality") return sol::make_object(s, static_cast<int>(settings.smaaQuality));
         if (key == "rendering/ssao/half_resolution") return sol::make_object(s, settings.ssaoHalfResolution);
         if (key == "rendering/ssao/slice_count") return sol::make_object(s, settings.ssaoSliceCount);
         if (key == "rendering/ssao/step_count") return sol::make_object(s, settings.ssaoStepCount);
@@ -1140,7 +1167,25 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             if (val.is<uint32_t>()) { settings.spotShadowResolution = val.as<uint32_t>(); return true; }
         }
         else if (key == "rendering/anti_aliasing/fxaa" || key == "rendering/fxaa") {
-            if (val.is<bool>()) { settings.fxaaEnabled = val.as<bool>(); return true; }
+            if (val.is<bool>()) {
+                bool enabled = val.as<bool>();
+                settings.aaMode = enabled ? AntiAliasingMode::FXAA : AntiAliasingMode::None;
+                settings.fxaaEnabled = enabled;
+                return true;
+            }
+        }
+        else if (key == "rendering/anti_aliasing/mode") {
+            if (val.is<int>()) {
+                settings.aaMode = static_cast<AntiAliasingMode>(std::clamp(val.as<int>(), 0, 2));
+                settings.fxaaEnabled = (settings.aaMode == AntiAliasingMode::FXAA);
+                return true;
+            }
+        }
+        else if (key == "rendering/anti_aliasing/smaa_quality") {
+            if (val.is<int>()) {
+                settings.smaaQuality = static_cast<SMAAQuality>(std::clamp(val.as<int>(), 0, 3));
+                return true;
+            }
         }
         else if (key == "rendering/ssao/half_resolution") {
             if (val.is<bool>()) { settings.ssaoHalfResolution = val.as<bool>(); return true; }
@@ -1226,6 +1271,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             "rendering/shadows/directional_resolution", "rendering/shadow_resolution",
             "rendering/shadows/point_resolution", "rendering/shadows/spot_resolution",
             "rendering/anti_aliasing/fxaa", "rendering/fxaa",
+            "rendering/anti_aliasing/mode", "rendering/anti_aliasing/smaa_quality",
             "rendering/ssao/half_resolution", "rendering/ssao/slice_count", "rendering/ssao/step_count",
             "rendering/contact_shadows/half_resolution", "rendering/contact_shadows/steps",
             "rendering/ssr/half_resolution", "rendering/ssr/max_steps",
@@ -1258,6 +1304,17 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
     auto scalingFilterEnum = lua.create_named_table("ScalingFilter");
     scalingFilterEnum["Linear"] = static_cast<int>(ScalingFilter::Linear);
     scalingFilterEnum["Nearest"] = static_cast<int>(ScalingFilter::Nearest);
+
+    auto aaModeEnum = lua.create_named_table("AntiAliasingMode");
+    aaModeEnum["None"] = static_cast<int>(AntiAliasingMode::None);
+    aaModeEnum["FXAA"] = static_cast<int>(AntiAliasingMode::FXAA);
+    aaModeEnum["SMAA"] = static_cast<int>(AntiAliasingMode::SMAA);
+
+    auto smaaQualityEnum = lua.create_named_table("SMAAQuality");
+    smaaQualityEnum["Low"] = static_cast<int>(SMAAQuality::Low);
+    smaaQualityEnum["Medium"] = static_cast<int>(SMAAQuality::Medium);
+    smaaQualityEnum["High"] = static_cast<int>(SMAAQuality::High);
+    smaaQualityEnum["Ultra"] = static_cast<int>(SMAAQuality::Ultra);
 
     auto textureFilterEnum = lua.create_named_table("TextureFilter");
     textureFilterEnum["Default"] = static_cast<int>(TextureFilter::Default);

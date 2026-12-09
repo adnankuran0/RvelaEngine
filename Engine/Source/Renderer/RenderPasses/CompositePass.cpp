@@ -10,6 +10,8 @@
 #include "Asset/AssetManager.h"
 #include "Asset/Types/TextureAsset.h"
 #include "Core/ProjectManager.h"
+#include "smaa/AreaTex.h"
+#include "smaa/SearchTex.h"
 #include <algorithm>
 
 using namespace rv;
@@ -20,6 +22,16 @@ CompositePass::~CompositePass()
     {
         glDeleteBuffers(1, &m_AutoExposureSSBO);
         m_AutoExposureSSBO = 0;
+    }
+    if (m_SMAAAreaTex != 0)
+    {
+        glDeleteTextures(1, &m_SMAAAreaTex);
+        m_SMAAAreaTex = 0;
+    }
+    if (m_SMAASearchTex != 0)
+    {
+        glDeleteTextures(1, &m_SMAASearchTex);
+        m_SMAASearchTex = 0;
     }
 }
 
@@ -86,6 +98,96 @@ void CompositePass::RefreshFXAAUniforms()
     m_FXAAUniforms.texelSize = s.GetUniformLocation("u_TexelSize");
 }
 
+void CompositePass::RefreshSMAAUniforms(SMAAQuality quality)
+{
+    static const char* s_EdgeNames[4] = { "SMAAEdge_Low", "SMAAEdge_Medium", "SMAAEdge_High", "SMAAEdge_Ultra" };
+    static const char* s_BlendNames[4] = { "SMAABlend_Low", "SMAABlend_Medium", "SMAABlend_High", "SMAABlend_Ultra" };
+
+    int qIdx = std::clamp(static_cast<int>(quality), 0, 3);
+
+    if (!m_SMAAUniforms.edgeShaders[qIdx])
+        m_SMAAUniforms.edgeShaders[qIdx] = &ShaderManager::Get(s_EdgeNames[qIdx]);
+    Shader& edgeS = *m_SMAAUniforms.edgeShaders[qIdx];
+    if (m_SMAAUniforms.edgeProgramIDs[qIdx] != edgeS.ID)
+    {
+        m_SMAAUniforms.edgeProgramIDs[qIdx] = edgeS.ID;
+        m_SMAAUniforms.edgeRTMetrics[qIdx] = edgeS.GetUniformLocation("u_SMAARTMetrics");
+    }
+
+    if (!m_SMAAUniforms.blendShaders[qIdx])
+        m_SMAAUniforms.blendShaders[qIdx] = &ShaderManager::Get(s_BlendNames[qIdx]);
+    Shader& blendS = *m_SMAAUniforms.blendShaders[qIdx];
+    if (m_SMAAUniforms.blendProgramIDs[qIdx] != blendS.ID)
+    {
+        m_SMAAUniforms.blendProgramIDs[qIdx] = blendS.ID;
+        m_SMAAUniforms.blendRTMetrics[qIdx] = blendS.GetUniformLocation("u_SMAARTMetrics");
+    }
+
+    if (!m_SMAAUniforms.neighborhoodShader)
+        m_SMAAUniforms.neighborhoodShader = &ShaderManager::Get("SMAANeighborhood");
+    Shader& neighS = *m_SMAAUniforms.neighborhoodShader;
+    if (m_SMAAUniforms.neighborhoodProgramID != neighS.ID)
+    {
+        m_SMAAUniforms.neighborhoodProgramID = neighS.ID;
+        m_SMAAUniforms.neighborhoodRTMetrics = neighS.GetUniformLocation("u_SMAARTMetrics");
+    }
+}
+
+void CompositePass::EnsureSMAAResources(uint32_t width, uint32_t height)
+{
+    if (!m_SMAAResourcesInitialized)
+    {
+        FramebufferDesc edgesDesc;
+        edgesDesc.width = width;
+        edgesDesc.height = height;
+        edgesDesc.hasDepth = false;
+        edgesDesc.colorAttachments = {
+            { FramebufferTextureFormat::RG8, FramebufferFilterMode::Linear, FramebufferWrapMode::ClampToEdge }
+        };
+        m_SMAAEdgesFramebuffer = Framebuffer(edgesDesc);
+
+        FramebufferDesc blendDesc;
+        blendDesc.width = width;
+        blendDesc.height = height;
+        blendDesc.hasDepth = false;
+        blendDesc.colorAttachments = {
+            { FramebufferTextureFormat::RGBA8, FramebufferFilterMode::Linear, FramebufferWrapMode::ClampToEdge }
+        };
+        m_SMAABlendFramebuffer = Framebuffer(blendDesc);
+
+        GLint prevAlign = 4;
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlign);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+        glCreateTextures(GL_TEXTURE_2D, 1, &m_SMAAAreaTex);
+        glTextureStorage2D(m_SMAAAreaTex, 1, GL_RG8, AREATEX_WIDTH, AREATEX_HEIGHT);
+        glTextureSubImage2D(m_SMAAAreaTex, 0, 0, 0, AREATEX_WIDTH, AREATEX_HEIGHT, GL_RG, GL_UNSIGNED_BYTE, areaTexBytes);
+        glTextureParameteri(m_SMAAAreaTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(m_SMAAAreaTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTextureParameteri(m_SMAAAreaTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(m_SMAAAreaTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        RV_GPU_OBJECT_LABEL(GL_TEXTURE, m_SMAAAreaTex, "SMAAAreaTex");
+
+        glCreateTextures(GL_TEXTURE_2D, 1, &m_SMAASearchTex);
+        glTextureStorage2D(m_SMAASearchTex, 1, GL_R8, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT);
+        glTextureSubImage2D(m_SMAASearchTex, 0, 0, 0, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, GL_RED, GL_UNSIGNED_BYTE, searchTexBytes);
+        glTextureParameteri(m_SMAASearchTex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(m_SMAASearchTex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTextureParameteri(m_SMAASearchTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(m_SMAASearchTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        RV_GPU_OBJECT_LABEL(GL_TEXTURE, m_SMAASearchTex, "SMAASearchTex");
+
+        glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
+
+        m_SMAAResourcesInitialized = true;
+    }
+    else if (m_SMAAEdgesFramebuffer.GetWidth() != width || m_SMAAEdgesFramebuffer.GetHeight() != height)
+    {
+        m_SMAAEdgesFramebuffer.Resize(width, height);
+        m_SMAABlendFramebuffer.Resize(width, height);
+    }
+}
+
 void CompositePass::Init(const RenderContext& ctx, RenderFrame& frame)
 {
     FramebufferDesc desc;
@@ -131,6 +233,11 @@ void CompositePass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame
 
     m_Framebuffer.Resize(width, height);
     m_FXAAFramebuffer.Resize(width, height);
+    if (m_SMAAResourcesInitialized)
+    {
+        m_SMAAEdgesFramebuffer.Resize(width, height);
+        m_SMAABlendFramebuffer.Resize(width, height);
+    }
 
     GLuint compTex = m_Framebuffer.GetColorAttachment(0);
     GLuint compFbo = m_Framebuffer.GetID();
@@ -297,19 +404,29 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     Renderer::DrawFullScreenQuad();
 
-    bool useFXAA = false;
+    AntiAliasingMode aaMode = AntiAliasingMode::None;
+    SMAAQuality smaaQuality = SMAAQuality::High;
     GLenum filterMode = GL_NEAREST;
     if (ProjectManager::IsProjectLoaded())
     {
         const auto& settings = ProjectManager::GetActiveProject()->GetSettings();
-        useFXAA = settings.fxaaEnabled;
+        aaMode = settings.aaMode;
+        smaaQuality = settings.smaaQuality;
         filterMode = (settings.scalingFilter == ScalingFilter::Linear) ? GL_LINEAR : GL_NEAREST;
     }
 
     GLuint finalTex = m_Framebuffer.GetColorAttachment(0);
     GLuint finalFBO = m_Framebuffer.GetID();
 
-    if (useFXAA)
+    if (aaMode != AntiAliasingMode::None && m_FilteredFinalTex == finalTex && m_AppliedFilterMode != GL_LINEAR)
+    {
+        glTextureParameteri(finalTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(finalTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        m_FilteredFinalTex = 0;
+        m_AppliedFilterMode = 0;
+    }
+
+    if (aaMode == AntiAliasingMode::FXAA)
     {
         m_FXAAFramebuffer.BindViewport();
 
@@ -323,6 +440,57 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
             glUniform2f(m_FXAAUniforms.texelSize, 1.0f / static_cast<float>(ctx.viewportWidth), 1.0f / static_cast<float>(ctx.viewportHeight));
 
         glBindTextureUnit(0, finalTex);
+        Renderer::DrawFullScreenQuad();
+
+        finalTex = m_FXAAFramebuffer.GetColorAttachment(0);
+        finalFBO = m_FXAAFramebuffer.GetID();
+    }
+    else if (aaMode == AntiAliasingMode::SMAA)
+    {
+        EnsureSMAAResources(ctx.viewportWidth, ctx.viewportHeight);
+        RefreshSMAAUniforms(smaaQuality);
+
+        int qIdx = std::clamp(static_cast<int>(smaaQuality), 0, 3);
+        float w = static_cast<float>(ctx.viewportWidth);
+        float h = static_cast<float>(ctx.viewportHeight);
+        float invW = 1.0f / w;
+        float invH = 1.0f / h;
+
+        m_SMAAEdgesFramebuffer.BindViewport();
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        Shader& edgeShader = *m_SMAAUniforms.edgeShaders[qIdx];
+        edgeShader.use();
+        if (m_SMAAUniforms.edgeRTMetrics[qIdx] != -1)
+            glUniform4f(m_SMAAUniforms.edgeRTMetrics[qIdx], invW, invH, w, h);
+        glBindSampler(0, 0);
+        glBindTextureUnit(0, finalTex);
+        Renderer::DrawFullScreenQuad();
+
+        m_SMAABlendFramebuffer.BindViewport();
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        Shader& blendShader = *m_SMAAUniforms.blendShaders[qIdx];
+        blendShader.use();
+        if (m_SMAAUniforms.blendRTMetrics[qIdx] != -1)
+            glUniform4f(m_SMAAUniforms.blendRTMetrics[qIdx], invW, invH, w, h);
+        glBindSampler(0, 0);
+        glBindSampler(1, 0);
+        glBindSampler(2, 0);
+        glBindTextureUnit(0, m_SMAAEdgesFramebuffer.GetColorAttachment(0));
+        glBindTextureUnit(1, m_SMAAAreaTex);
+        glBindTextureUnit(2, m_SMAASearchTex);
+        Renderer::DrawFullScreenQuad();
+
+        m_FXAAFramebuffer.BindViewport();
+        Shader& neighborhoodShader = *m_SMAAUniforms.neighborhoodShader;
+        neighborhoodShader.use();
+        if (m_SMAAUniforms.neighborhoodRTMetrics != -1)
+            glUniform4f(m_SMAAUniforms.neighborhoodRTMetrics, invW, invH, w, h);
+        glBindSampler(0, 0);
+        glBindSampler(1, 0);
+        glBindTextureUnit(0, finalTex);
+        glBindTextureUnit(1, m_SMAABlendFramebuffer.GetColorAttachment(0));
         Renderer::DrawFullScreenQuad();
 
         finalTex = m_FXAAFramebuffer.GetColorAttachment(0);

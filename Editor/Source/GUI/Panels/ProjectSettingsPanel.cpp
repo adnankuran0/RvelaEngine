@@ -462,7 +462,22 @@ void ProjectSettingsPanel::Draw(Engine* engine)
             ImGui::TextColored(GetAccentColor(), "Post-Processing & Anti-Aliasing");
             ImGui::Spacing();
 
-            ImGui::Checkbox("FXAA", &settings.fxaaEnabled);
+            const char* aaModes[] = { "None", "FXAA", "SMAA" };
+            int currentAAMode = std::clamp(static_cast<int>(settings.aaMode), 0, 2);
+            if (ImGui::Combo("Anti-Aliasing", &currentAAMode, aaModes, IM_ARRAYSIZE(aaModes)))
+            {
+                settings.aaMode = static_cast<AntiAliasingMode>(currentAAMode);
+                settings.fxaaEnabled = (settings.aaMode == AntiAliasingMode::FXAA);
+            }
+            if (settings.aaMode == AntiAliasingMode::SMAA)
+            {
+                const char* smaaQualities[] = { "Low", "Medium", "High", "Ultra" };
+                int currentSMAAQuality = std::clamp(static_cast<int>(settings.smaaQuality), 0, 3);
+                if (ImGui::Combo("SMAA Quality", &currentSMAAQuality, smaaQualities, IM_ARRAYSIZE(smaaQualities)))
+                {
+                    settings.smaaQuality = static_cast<SMAAQuality>(currentSMAAQuality);
+                }
+            }
             ImGui::SliderInt("Motion Blur Samples", &settings.motionBlurSamples, 4, 32);
 
             ImGui::Spacing();

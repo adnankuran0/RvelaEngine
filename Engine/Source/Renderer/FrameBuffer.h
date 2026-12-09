@@ -8,6 +8,8 @@ enum class FramebufferTextureFormat
 {
     RGBA16F,
     RGB16F,
+    RGBA8,
+    RG8,
     R16F,
     R8,
     R32UI,

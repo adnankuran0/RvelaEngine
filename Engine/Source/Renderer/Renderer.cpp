@@ -71,6 +71,15 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("AutoExposure", ENGINE_PATH("Shaders\\autoExposure.glsl")));
     ShaderManager::Add(Shader("Composite", ENGINE_PATH("Shaders\\composite.glsl")));
     ShaderManager::Add(Shader("FXAA", ENGINE_PATH("Shaders\\fxaa.glsl")));
+    ShaderManager::Add(Shader("SMAAEdge_Low", ENGINE_PATH("Shaders\\smaaEdge.glsl"), { "SMAA_PRESET_LOW" }));
+    ShaderManager::Add(Shader("SMAAEdge_Medium", ENGINE_PATH("Shaders\\smaaEdge.glsl"), { "SMAA_PRESET_MEDIUM" }));
+    ShaderManager::Add(Shader("SMAAEdge_High", ENGINE_PATH("Shaders\\smaaEdge.glsl"), { "SMAA_PRESET_HIGH" }));
+    ShaderManager::Add(Shader("SMAAEdge_Ultra", ENGINE_PATH("Shaders\\smaaEdge.glsl"), { "SMAA_PRESET_ULTRA" }));
+    ShaderManager::Add(Shader("SMAABlend_Low", ENGINE_PATH("Shaders\\smaaBlend.glsl"), { "SMAA_PRESET_LOW" }));
+    ShaderManager::Add(Shader("SMAABlend_Medium", ENGINE_PATH("Shaders\\smaaBlend.glsl"), { "SMAA_PRESET_MEDIUM" }));
+    ShaderManager::Add(Shader("SMAABlend_High", ENGINE_PATH("Shaders\\smaaBlend.glsl"), { "SMAA_PRESET_HIGH" }));
+    ShaderManager::Add(Shader("SMAABlend_Ultra", ENGINE_PATH("Shaders\\smaaBlend.glsl"), { "SMAA_PRESET_ULTRA" }));
+    ShaderManager::Add(Shader("SMAANeighborhood", ENGINE_PATH("Shaders\\smaaNeighborhood.glsl")));
     ShaderManager::Add(Shader("Outline", ENGINE_PATH("Shaders\\outline.glsl")));
     ShaderManager::Add(Shader("MaterialMask", ENGINE_PATH("Shaders\\materialMask.glsl")));
     ShaderManager::Add(Shader("MaterialMask_Skeletal", ENGINE_PATH("Shaders\\materialMask.glsl"), { "SKELETAL" }));
