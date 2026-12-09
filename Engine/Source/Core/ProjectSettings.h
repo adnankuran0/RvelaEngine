@@ -42,7 +42,8 @@ enum class AntiAliasingMode
 {
 	None = 0,
 	FXAA = 1,
-	SMAA = 2
+	SMAA = 2,
+	TAA = 3
 };
 
 enum class SMAAQuality
@@ -95,6 +96,7 @@ struct ProjectSettings
 	uint32_t msaaSamples = 1;
 	AntiAliasingMode aaMode = AntiAliasingMode::FXAA;
 	SMAAQuality smaaQuality = SMAAQuality::High;
+	float taaSharpness = 0.25f;
 	bool fxaaEnabled = true;
 
 	// Shadows Quality

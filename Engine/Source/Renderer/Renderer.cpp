@@ -66,6 +66,8 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("VolumetricFog", ENGINE_PATH("Shaders\\volumetricFog.glsl")));
     ShaderManager::Add(Shader("VolumetricFogBlend", ENGINE_PATH("Shaders\\volumetricFogBlend.glsl")));
     ShaderManager::Add(Shader("MotionBlur", ENGINE_PATH("Shaders\\motionBlur.glsl")));
+    ShaderManager::Add(Shader("Velocity", ENGINE_PATH("Shaders\\velocity.glsl")));
+    ShaderManager::Add(Shader("TAA", ENGINE_PATH("Shaders\\taa.glsl")));
     ShaderManager::Add(Shader("LensFlareOcclusion", ENGINE_PATH("Shaders\\lensFlareOcclusion.glsl")));
     ShaderManager::Add(Shader("LensFlare", ENGINE_PATH("Shaders\\lensFlare.glsl")));
     ShaderManager::Add(Shader("AutoExposure", ENGINE_PATH("Shaders\\autoExposure.glsl")));

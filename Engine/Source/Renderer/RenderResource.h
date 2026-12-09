@@ -46,6 +46,8 @@ enum class RenderTargetID : uint16_t
     MaterialMaskColor,
     MaterialMaskInfo,
     VolumetricFogTexture,
+    VelocityTexture,
+    TAATexture,
     BrightTexture,
     BloomTexture,
     LensFlareTexture,

@@ -25,6 +25,7 @@
 #include "Renderer/RenderPasses/DebugPass.h"
 #include "Renderer/RenderPasses/TransparentPass.h"
 #include "Renderer/RenderPasses/VolumetricFogPass.h"
+#include "Renderer/RenderPasses/TAAPass.h"
 #include "Renderer/RenderPasses/ParticlePass.h"
 #include "Renderer/RenderPasses/DecalPass.h"
 #include "Renderer/RenderPasses/DebugBufferPass.h"
@@ -54,6 +55,7 @@ RenderPipeline::RenderPipeline()
 	PushRenderPass(std::make_unique<ParticlePass>());
 	PushRenderPass(std::make_unique<TransparentPass>());
 	PushRenderPass(std::make_unique<VolumetricFogPass>());
+	PushRenderPass(std::make_unique<TAAPass>());
 	PushRenderPass(std::make_unique<BrightPass>());
 	PushRenderPass(std::make_unique<BloomPass>());
 	PushRenderPass(std::make_unique<LensFlarePass>());
@@ -119,14 +121,51 @@ RenderPass* RenderPipeline::GetRenderPass(RenderPassHandle id)
 	return nullptr;
 }
 
+namespace {
+float HaltonSequence(uint32_t index, uint32_t base)
+{
+	float f = 1.0f;
+	float r = 0.0f;
+	uint32_t i = index;
+	while (i > 0)
+	{
+		f /= static_cast<float>(base);
+		r += f * static_cast<float>(i % base);
+		i /= base;
+	}
+	return r;
+}
+}
+
 void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 {
 	if (!ctx.camera)
 		return;
 
+	bool useTAA = false;
+	if (auto project = ProjectManager::GetActiveProject())
+	{
+		useTAA = (project->GetSettings().aaMode == AntiAliasingMode::TAA);
+	}
+
 	CameraUBOData camData;
 	camData.view = ctx.camera->GetViewMatrix();
 	camData.projection = ctx.camera->GetProjectionMatrix();
+
+	if (useTAA && ctx.viewportWidth > 0 && ctx.viewportHeight > 0)
+	{
+		uint32_t sampleIdx = (ctx.camera->jitterIndex % 8) + 1;
+		float jitterX = (HaltonSequence(sampleIdx, 2) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportWidth);
+		float jitterY = (HaltonSequence(sampleIdx, 3) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportHeight);
+		ctx.camera->jitterOffset = glm::vec2(jitterX, jitterY);
+		camData.projection[2][0] += jitterX;
+		camData.projection[2][1] += jitterY;
+	}
+	else
+	{
+		ctx.camera->jitterOffset = glm::vec2(0.0f);
+	}
+
 	camData.invView = glm::inverse(camData.view);
 	camData.invProjection = glm::inverse(camData.projection);
 	camData.camPos = ctx.camera->Position;
@@ -234,6 +273,14 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 		RV_PROFILE_CPU(pass->GetName());
 		m_RenderFrame.stateCache.Reset();
 		pass->Execute(ctx, m_RenderFrame);
+	}
+
+	if (ctx.camera)
+	{
+		ctx.camera->prevViewProj = ctx.camera->GetProjectionMatrix() * ctx.camera->GetViewMatrix();
+		ctx.camera->prevViewProjValid = true;
+		ctx.camera->prevJitterOffset = ctx.camera->jitterOffset;
+		ctx.camera->jitterIndex = (ctx.camera->jitterIndex + 1) % 8;
 	}
 	GLenum afterErr = glGetError();
 

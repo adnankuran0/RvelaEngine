@@ -10,6 +10,7 @@ GLenum Framebuffer::ToGLInternalFormat(FramebufferTextureFormat fmt)
     {
     case FramebufferTextureFormat::RGBA16F:         return GL_RGBA16F;
     case FramebufferTextureFormat::RGB16F:          return GL_RGB16F;
+    case FramebufferTextureFormat::RG16F:           return GL_RG16F;
     case FramebufferTextureFormat::RGBA8:           return GL_RGBA8;
     case FramebufferTextureFormat::RG8:             return GL_RG8;
     case FramebufferTextureFormat::R16F:            return GL_R16F;
@@ -29,6 +30,7 @@ GLenum Framebuffer::ToGLBaseFormat(FramebufferTextureFormat fmt)
     {
     case FramebufferTextureFormat::RGBA16F:         return GL_RGBA;
     case FramebufferTextureFormat::RGB16F:          return GL_RGB;
+    case FramebufferTextureFormat::RG16F:           return GL_RG;
     case FramebufferTextureFormat::RGBA8:           return GL_RGBA;
     case FramebufferTextureFormat::RG8:             return GL_RG;
     case FramebufferTextureFormat::R16F:            return GL_RED;

@@ -803,9 +803,18 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         auto activeProj = ProjectManager::GetActiveProject();
         if (activeProj)
         {
-            activeProj->GetSettings().aaMode = static_cast<AntiAliasingMode>(std::clamp(mode, 0, 2));
+            activeProj->GetSettings().aaMode = static_cast<AntiAliasingMode>(std::clamp(mode, 0, 3));
             activeProj->GetSettings().fxaaEnabled = (activeProj->GetSettings().aaMode == AntiAliasingMode::FXAA);
         }
+    };
+    projSettingsTable["GetTAASharpness"] = []() -> float {
+        auto activeProj = ProjectManager::GetActiveProject();
+        return activeProj ? activeProj->GetSettings().taaSharpness : 0.25f;
+    };
+    projSettingsTable["SetTAASharpness"] = [](float sharpness) {
+        auto activeProj = ProjectManager::GetActiveProject();
+        if (activeProj)
+            activeProj->GetSettings().taaSharpness = std::clamp(sharpness, 0.0f, 1.0f);
     };
     projSettingsTable["GetSMAAQuality"] = []() -> int {
         auto activeProj = ProjectManager::GetActiveProject();
@@ -1060,6 +1069,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         if (key == "rendering/anti_aliasing/fxaa" || key == "rendering/fxaa") return sol::make_object(s, settings.aaMode == AntiAliasingMode::FXAA);
         if (key == "rendering/anti_aliasing/mode") return sol::make_object(s, static_cast<int>(settings.aaMode));
         if (key == "rendering/anti_aliasing/smaa_quality") return sol::make_object(s, static_cast<int>(settings.smaaQuality));
+        if (key == "rendering/anti_aliasing/taa_sharpness") return sol::make_object(s, settings.taaSharpness);
         if (key == "rendering/ssao/half_resolution") return sol::make_object(s, settings.ssaoHalfResolution);
         if (key == "rendering/ssao/slice_count") return sol::make_object(s, settings.ssaoSliceCount);
         if (key == "rendering/ssao/step_count") return sol::make_object(s, settings.ssaoStepCount);
@@ -1176,7 +1186,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         }
         else if (key == "rendering/anti_aliasing/mode") {
             if (val.is<int>()) {
-                settings.aaMode = static_cast<AntiAliasingMode>(std::clamp(val.as<int>(), 0, 2));
+                settings.aaMode = static_cast<AntiAliasingMode>(std::clamp(val.as<int>(), 0, 3));
                 settings.fxaaEnabled = (settings.aaMode == AntiAliasingMode::FXAA);
                 return true;
             }
@@ -1184,6 +1194,12 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         else if (key == "rendering/anti_aliasing/smaa_quality") {
             if (val.is<int>()) {
                 settings.smaaQuality = static_cast<SMAAQuality>(std::clamp(val.as<int>(), 0, 3));
+                return true;
+            }
+        }
+        else if (key == "rendering/anti_aliasing/taa_sharpness") {
+            if (val.is<float>()) {
+                settings.taaSharpness = std::clamp(val.as<float>(), 0.0f, 1.0f);
                 return true;
             }
         }
@@ -1271,7 +1287,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             "rendering/shadows/directional_resolution", "rendering/shadow_resolution",
             "rendering/shadows/point_resolution", "rendering/shadows/spot_resolution",
             "rendering/anti_aliasing/fxaa", "rendering/fxaa",
-            "rendering/anti_aliasing/mode", "rendering/anti_aliasing/smaa_quality",
+            "rendering/anti_aliasing/mode", "rendering/anti_aliasing/smaa_quality", "rendering/anti_aliasing/taa_sharpness",
             "rendering/ssao/half_resolution", "rendering/ssao/slice_count", "rendering/ssao/step_count",
             "rendering/contact_shadows/half_resolution", "rendering/contact_shadows/steps",
             "rendering/ssr/half_resolution", "rendering/ssr/max_steps",
@@ -1309,6 +1325,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
     aaModeEnum["None"] = static_cast<int>(AntiAliasingMode::None);
     aaModeEnum["FXAA"] = static_cast<int>(AntiAliasingMode::FXAA);
     aaModeEnum["SMAA"] = static_cast<int>(AntiAliasingMode::SMAA);
+    aaModeEnum["TAA"] = static_cast<int>(AntiAliasingMode::TAA);
 
     auto smaaQualityEnum = lua.create_named_table("SMAAQuality");
     smaaQualityEnum["Low"] = static_cast<int>(SMAAQuality::Low);

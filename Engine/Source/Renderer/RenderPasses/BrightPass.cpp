@@ -45,7 +45,8 @@ void BrightPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         OnResize(ctx.viewportWidth, ctx.viewportHeight, frame);
     }
 
-    auto i_ScreenTexture = frame.registry.Get(RenderTargetID::ScreenTexture)->id;
+    auto* taaRes = frame.registry.Get(RenderTargetID::TAATexture);
+    auto i_ScreenTexture = (taaRes && taaRes->id != 0) ? taaRes->id : frame.registry.Get(RenderTargetID::ScreenTexture)->id;
     auto& env = *ctx.environment;
 
     glDisable(GL_DEPTH_TEST);

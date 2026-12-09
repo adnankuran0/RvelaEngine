@@ -38,40 +38,24 @@ void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (!ctx.camera)
         return;
 
-    glm::mat4 currentView = ctx.camera->GetViewMatrix();
-    glm::mat4 currentProj = ctx.camera->GetProjectionMatrix();
-    glm::mat4 currentViewProj = currentProj * currentView;
-
-    if (!ctx.camera->prevViewProjValid)
-    {
-        ctx.camera->prevViewProj = currentViewProj;
-        ctx.camera->prevViewProjValid = true;
-    }
-
+    auto* taaRes = frame.registry.Get(RenderTargetID::TAATexture);
     auto* screenRes = frame.registry.Get(RenderTargetID::ScreenTexture);
-    if (!screenRes || screenRes->id == 0)
+    GLuint i_ScreenTexture = (taaRes && taaRes->id != 0) ? taaRes->id : ((screenRes && screenRes->id != 0) ? screenRes->id : 0);
+    if (i_ScreenTexture == 0)
         return;
-
-    GLuint i_ScreenTexture = screenRes->id;
 
     auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!depthRes || depthRes->id == 0)
         return;
 
     GLuint i_DepthTexture = depthRes->id;
+    GLuint i_VelocityTexture = frame.registry.GetID(RenderTargetID::VelocityTexture);
 
     auto& env = *ctx.environment;
 
-    float dt = Time::GetDeltaTime();
-    if (dt > 0.1f)
-    {
-        ctx.camera->prevViewProj = currentViewProj;
-    }
-
-    if (!env.MotionBlur || env.MotionBlur_Intensity <= 0.0f)
+    if (!env.MotionBlur || env.MotionBlur_Intensity <= 0.0f || i_VelocityTexture == 0)
     {
         frame.registry.Register(RenderTargetID::MotionBlurTexture, { RenderResourceType::Texture, i_ScreenTexture });
-        ctx.camera->prevViewProj = currentViewProj;
         return;
     }
 
@@ -89,28 +73,26 @@ void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     Shader& mbShader = ShaderManager::Get("MotionBlur");
     mbShader.use();
 
-    glm::mat4 invViewProj = glm::inverse(currentViewProj);
-
     int samples = env.MotionBlur_Samples;
     if (ProjectManager::IsProjectLoaded())
         samples = ProjectManager::GetActiveProject()->GetSettings().motionBlurSamples;
 
-    mbShader.setMat4("u_InvViewProj", invViewProj);
-    mbShader.setMat4("u_PrevViewProj", ctx.camera->prevViewProj);
+    mbShader.setVec2("u_TexelSize", glm::vec2(1.0f / static_cast<float>(ctx.viewportWidth), 1.0f / static_cast<float>(ctx.viewportHeight)));
     mbShader.setFloat("u_Intensity", env.MotionBlur_Intensity);
     mbShader.setInt("u_Samples", samples);
     mbShader.setFloat("u_MaxVelocity", env.MotionBlur_MaxVelocity);
+    mbShader.setFloat("u_NearPlane", ctx.camera->NearClip);
+    mbShader.setFloat("u_FarPlane", ctx.camera->FarClip);
 
-    mbShader.setInt("u_ScreenTexture", 0);
-    mbShader.setInt("u_DepthTexture", 1);
+    for (GLuint u = 0; u < 3; ++u)
+        glBindSampler(u, 0);
 
     glBindTextureUnit(0, i_ScreenTexture);
     glBindTextureUnit(1, i_DepthTexture);
+    glBindTextureUnit(2, i_VelocityTexture);
 
     Renderer::DrawFullScreenQuad();
 
     glEnable(GL_DEPTH_TEST);
     Framebuffer::BindDefault();
-
-    ctx.camera->prevViewProj = currentViewProj;
 }

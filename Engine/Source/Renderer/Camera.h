@@ -31,7 +31,17 @@ public:
     bool prevPosValid = false;
     glm::mat4 prevViewProj = glm::mat4(1.0f);
     bool prevViewProjValid = false;
-    void ResetMotion() { prevViewProjValid = false; prevPosValid = false; }
+    glm::vec2 jitterOffset = { 0.0f, 0.0f };
+    glm::vec2 prevJitterOffset = { 0.0f, 0.0f };
+    uint32_t jitterIndex = 0;
+    void ResetMotion()
+    {
+        prevViewProjValid = false;
+        prevPosValid = false;
+        jitterOffset = { 0.0f, 0.0f };
+        prevJitterOffset = { 0.0f, 0.0f };
+        jitterIndex = 0;
+    }
     glm::vec3 Front{ 0.0f, 0.0f, -1.0f };
     glm::vec3 Up{ 0.0f, 1.0f, 0.0f };
     glm::vec3 Right{1.0f,0.0f,0.0f};
