@@ -9,7 +9,20 @@ namespace rv {
 
 inline constexpr int MaxPointLights = 20;
 inline constexpr int MaxSpotLights = 8;
-inline constexpr int MaxShadowCascades = 3;
+inline constexpr int MaxShadowCascades = 4;
+
+enum class ShadowFilterMode : uint8_t
+{
+    PCF = 0,
+    PCSS = 1
+};
+
+enum class ShadowFilterQuality : uint8_t
+{
+    Low = 0,
+    Medium = 1,
+    High = 2
+};
 
 enum class DebugBufferMode : uint8_t
 {

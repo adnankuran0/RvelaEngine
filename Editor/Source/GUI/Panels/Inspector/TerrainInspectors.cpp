@@ -2250,6 +2250,23 @@ void DrawSettingsTab(Scene& scene, TerrainComponent& comp, const Ref<TerrainAsse
         UI::PropertyLabel("Draw Props");
         ImGui::Checkbox("##TerrainDrawTrees", &comp.drawTrees);
 
+        const char* shadowCascadeOptions[] = { "Disabled", "Cascade 0", "Cascade 0 - 1", "Cascade 0 - 2", "Cascade 0 - 3" };
+        if (comp.castShadows && comp.drawTrees)
+        {
+            UI::PropertyLabel("Prop Shadow Cascade");
+            int propIdx = std::clamp(comp.propShadowMaxCascade + 1, 0, MaxShadowCascades);
+            if (ImGui::Combo("##TerrainPropShadowCascade", &propIdx, shadowCascadeOptions, MaxShadowCascades + 1))
+                comp.propShadowMaxCascade = propIdx - 1;
+        }
+
+        if (comp.castShadows && comp.drawGrass)
+        {
+            UI::PropertyLabel("Foliage Shadow Cascade");
+            int foliageIdx = std::clamp(comp.foliageShadowMaxCascade + 1, 0, MaxShadowCascades);
+            if (ImGui::Combo("##TerrainFoliageShadowCascade", &foliageIdx, shadowCascadeOptions, MaxShadowCascades + 1))
+                comp.foliageShadowMaxCascade = foliageIdx - 1;
+        }
+
         UI::PropertyLabel("Wind Direction");
         ImGui::SliderFloat("##WindDir", &comp.windDirectionDeg, 0.0f, 360.0f, "%.0f deg");
 

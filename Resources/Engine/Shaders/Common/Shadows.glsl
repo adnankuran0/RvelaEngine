@@ -14,6 +14,63 @@ const vec2 POISSON_DISK[16] = vec2[](
     vec2(0.19984126, 0.78641367), vec2(0.14383161, -0.14100790)
 );
 
+float shadowIGN(vec2 screenPos)
+{
+    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+    return fract(magic.z * fract(dot(screenPos, magic.xy)));
+}
+
+mat2 getShadowRotation(vec2 screenPos)
+{
+    float angle = shadowIGN(screenPos) * 6.28318530718;
+    float s = sin(angle);
+    float c = cos(angle);
+    return mat2(c, -s, s, c);
+}
+
+int getShadowFilterMode()
+{
+    return shadowSettings & 0xFF;
+}
+
+int getShadowFilterQuality()
+{
+    return clamp((shadowSettings >> 8) & 0xFF, 0, 2);
+}
+
+float sampleShadowBilinear2DArray(sampler2DArray shadowMap, vec2 uv, float layer, float currentDepth, vec2 shadowMapSize)
+{
+    vec2 texelPos = uv * shadowMapSize - 0.5;
+    vec2 fracPart = fract(texelPos);
+    vec2 gatherUV = (floor(texelPos) + 1.0) / shadowMapSize;
+    vec4 depths = textureGather(shadowMap, vec3(gatherUV, layer), 0);
+    vec4 cmp = vec4(greaterThan(vec4(currentDepth), depths));
+    return mix(mix(cmp.w, cmp.z, fracPart.x), mix(cmp.x, cmp.y, fracPart.x), fracPart.y);
+}
+
+float pcssPenumbra2DArray(sampler2DArray shadowMap, vec2 uv, float layer, float currentDepth, vec2 searchRadius, mat2 rot, int blockerSamples)
+{
+    float blockerSum = 0.0;
+    int blockerCount = 0;
+
+    for (int i = 0; i < blockerSamples; ++i)
+    {
+        vec2 offset = (rot * POISSON_DISK[i]) * searchRadius;
+        float d = texture(shadowMap, vec3(uv + offset, layer)).r;
+        if (d < currentDepth)
+        {
+            blockerSum += d;
+            blockerCount++;
+        }
+    }
+
+    if (blockerCount == 0)
+        return -1.0;
+
+    float avgBlocker = blockerSum / float(blockerCount);
+    return clamp((currentDepth - avgBlocker) / max(avgBlocker, 0.001) * 12.0, 0.35, 3.0);
+}
+
 float sampleCascadeShadow(sampler2DArray shadowMap, int cascadeIndex, vec3 worldPos, vec3 normal, vec3 lightDir, float shadowBias, float normalBias, float blurRadius)
 {
     float cascadeTexelScale = 1.0 + float(cascadeIndex) * 1.5;
@@ -30,19 +87,37 @@ float sampleCascadeShadow(sampler2DArray shadowMap, int cascadeIndex, vec3 world
     float slopeBias = max(shadowBias * (1.0 - NdotL), shadowBias * 0.1) * (1.0 + float(cascadeIndex) * 0.5);
     float currentDepth = projCoords.z - slopeBias;
 
-    if (blurRadius <= 0.0) {
-        float d = texture(shadowMap, vec3(projCoords.xy, float(cascadeIndex))).r;
-        return (currentDepth > d) ? 1.0 : 0.0;
+    vec2 shadowMapSize = vec2(textureSize(shadowMap, 0).xy);
+
+    if (blurRadius <= 0.0)
+        return sampleShadowBilinear2DArray(shadowMap, projCoords.xy, float(cascadeIndex), currentDepth, shadowMapSize);
+
+    int filterMode = getShadowFilterMode();
+    int quality = getShadowFilterQuality();
+    mat2 rot = getShadowRotation(gl_FragCoord.xy);
+
+    vec2 texelSize = (blurRadius * (1.0 + float(cascadeIndex) * 0.25)) / shadowMapSize;
+
+    if (filterMode == 1)
+    {
+        int blockerSamples = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
+        float penumbra = pcssPenumbra2DArray(shadowMap, projCoords.xy, float(cascadeIndex), currentDepth, texelSize * 2.5, rot, blockerSamples);
+        if (penumbra < 0.0)
+            return 0.0;
+        texelSize *= penumbra;
     }
 
-    vec2 texelSize = (blurRadius * (1.0 + float(cascadeIndex) * 0.25)) / vec2(textureSize(shadowMap, 0).xy);
-    float shadow = 0.0;
-    int sampleCount = (cascadeIndex == 0) ? 8 : 4;
+    int sampleCount;
+    if (cascadeIndex == 0)
+        sampleCount = (quality == 0) ? 4 : ((quality == 1) ? 8 : 16);
+    else
+        sampleCount = (quality == 0) ? 2 : ((quality == 1) ? 4 : 8);
 
-    for (int i = 0; i < sampleCount; ++i) {
-        vec2 offset = POISSON_DISK[i] * texelSize;
-        float pcfDepth = texture(shadowMap, vec3(projCoords.xy + offset, float(cascadeIndex))).r;
-        shadow += (currentDepth > pcfDepth) ? 1.0 : 0.0;
+    float shadow = 0.0;
+    for (int i = 0; i < sampleCount; ++i)
+    {
+        vec2 offset = (rot * POISSON_DISK[i]) * texelSize;
+        shadow += sampleShadowBilinear2DArray(shadowMap, projCoords.xy + offset, float(cascadeIndex), currentDepth, shadowMapSize);
     }
 
     return shadow / float(sampleCount);
@@ -50,9 +125,13 @@ float sampleCascadeShadow(sampler2DArray shadowMap, int cascadeIndex, vec3 world
 
 float calculateDirectionalShadow(sampler2DArray shadowMap, vec3 worldPos, vec3 normal, vec3 lightDir, float viewDepth, float shadowBias, float normalBias, float blurRadius)
 {
-    int cascadeIndex = NUM_CASCADES - 1;
-    for (int i = 0; i < NUM_CASCADES - 1; ++i) {
-        if (viewDepth < cascadeSplits[i]) {
+    int numCascades = clamp(directionalLight.cascadeCount, 1, NUM_CASCADES);
+
+    int cascadeIndex = numCascades - 1;
+    for (int i = 0; i < numCascades - 1; ++i)
+    {
+        if (viewDepth < cascadeSplits[i])
+        {
             cascadeIndex = i;
             break;
         }
@@ -60,22 +139,25 @@ float calculateDirectionalShadow(sampler2DArray shadowMap, vec3 worldPos, vec3 n
 
     float shadow = sampleCascadeShadow(shadowMap, cascadeIndex, worldPos, normal, lightDir, shadowBias, normalBias, blurRadius);
 
-    if (cascadeIndex < NUM_CASCADES - 1) {
+    if (cascadeIndex < numCascades - 1)
+    {
         float splitDist = cascadeSplits[cascadeIndex];
         float prevDist = (cascadeIndex == 0) ? 0.0 : cascadeSplits[cascadeIndex - 1];
         float cascadeRange = splitDist - prevDist;
         float blendThreshold = splitDist - cascadeRange * 0.15;
 
-        if (viewDepth > blendThreshold) {
+        if (viewDepth > blendThreshold)
+        {
             float blendFactor = clamp((viewDepth - blendThreshold) / max(0.0001, (splitDist - blendThreshold)), 0.0, 1.0);
             float nextShadow = sampleCascadeShadow(shadowMap, cascadeIndex + 1, worldPos, normal, lightDir, shadowBias, normalBias, blurRadius);
             shadow = mix(shadow, nextShadow, blendFactor);
         }
     }
 
-    float maxDist = cascadeSplits[NUM_CASCADES - 1];
+    float maxDist = cascadeSplits[numCascades - 1];
     float fadeStart = maxDist * 0.85;
-    if (viewDepth > fadeStart) {
+    if (viewDepth > fadeStart)
+    {
         float fade = clamp((maxDist - viewDepth) / max(0.0001, (maxDist - fadeStart)), 0.0, 1.0);
         shadow *= fade;
     }
@@ -92,23 +174,69 @@ float calculatePointLightShadow(samplerCubeArray pointShadowMap, int index, vec3
     vec3 fragToLight = biasedFragPos - lightPos;
     float currentDepth = length(fragToLight);
 
-    if (currentDepth > farPlane) return 0.0;
+    if (currentDepth > farPlane || currentDepth < 0.0001) return 0.0;
 
     float NdotL = max(dot(normal, L), 0.0);
     float bias = max(shadowBias * (1.0 - NdotL), shadowBias * 0.1);
     float shadowDepth = (currentDepth - bias) / farPlane;
 
-    if (blurRadius <= 0.0) {
+    if (blurRadius <= 0.0)
+    {
         float closestDepth = texture(pointShadowMap, vec4(fragToLight, float(index))).r;
         return (shadowDepth > closestDepth) ? 1.0 : 0.0;
     }
 
-    float diskRadius = blurRadius * (1.0 + (currentDepth / farPlane));
-    float shadow = 0.0;
-    int sampleCount = (currentDepth < farPlane * 0.4) ? 8 : 4;
+    vec3 dir = fragToLight / currentDepth;
+    vec3 upRef = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(upRef, dir));
+    vec3 bitangent = cross(dir, tangent);
 
-    for (int i = 0; i < sampleCount; ++i) {
-        vec3 sampleDir = fragToLight + vec3(POISSON_DISK[i] * diskRadius, POISSON_DISK[15 - i].x * diskRadius);
+    float cubeSize = float(textureSize(pointShadowMap, 0).x);
+    float texelWorldSize = (2.0 * currentDepth) / max(cubeSize, 1.0);
+    float filterRadius = texelWorldSize * (1.0 + blurRadius * 60.0);
+
+    int filterMode = getShadowFilterMode();
+    int quality = getShadowFilterQuality();
+    mat2 rot = getShadowRotation(gl_FragCoord.xy);
+
+    if (filterMode == 1)
+    {
+        int blockerSamples = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
+        float blockerSum = 0.0;
+        int blockerCount = 0;
+        float searchRadius = filterRadius * 2.0;
+
+        for (int i = 0; i < blockerSamples; ++i)
+        {
+            vec2 disk = (rot * POISSON_DISK[i]) * searchRadius;
+            vec3 sampleDir = fragToLight + tangent * disk.x + bitangent * disk.y;
+            float d = texture(pointShadowMap, vec4(sampleDir, float(index))).r;
+            if (d < shadowDepth)
+            {
+                blockerSum += d;
+                blockerCount++;
+            }
+        }
+
+        if (blockerCount == 0)
+            return 0.0;
+
+        float avgBlocker = blockerSum / float(blockerCount);
+        float penumbra = clamp((shadowDepth - avgBlocker) / max(avgBlocker, 0.001) * 8.0, 0.35, 2.5);
+        filterRadius *= penumbra;
+    }
+
+    int sampleCount;
+    if (currentDepth < farPlane * 0.45)
+        sampleCount = (quality == 0) ? 4 : ((quality == 1) ? 8 : 16);
+    else
+        sampleCount = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
+
+    float shadow = 0.0;
+    for (int i = 0; i < sampleCount; ++i)
+    {
+        vec2 disk = (rot * POISSON_DISK[i]) * filterRadius;
+        vec3 sampleDir = fragToLight + tangent * disk.x + bitangent * disk.y;
         float closestDepth = texture(pointShadowMap, vec4(sampleDir, float(index))).r;
         shadow += (shadowDepth > closestDepth) ? 1.0 : 0.0;
     }
@@ -127,20 +255,36 @@ float calculateSpotLightShadow(sampler2DArray spotShadowMap, int shadowIndex, ve
         return 0.0;
 
     float currentDepth = projCoords.z - shadowBias;
+    vec2 shadowMapSize = vec2(textureSize(spotShadowMap, 0).xy);
 
-    if (blurRadius <= 0.0) {
-        float d = texture(spotShadowMap, vec3(projCoords.xy, float(shadowIndex))).r;
-        return (currentDepth > d) ? 1.0 : 0.0;
+    if (blurRadius <= 0.0)
+        return sampleShadowBilinear2DArray(spotShadowMap, projCoords.xy, float(shadowIndex), currentDepth, shadowMapSize);
+
+    int filterMode = getShadowFilterMode();
+    int quality = getShadowFilterQuality();
+    mat2 rot = getShadowRotation(gl_FragCoord.xy);
+    vec2 texelSize = blurRadius / shadowMapSize;
+
+    if (filterMode == 1)
+    {
+        int blockerSamples = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
+        float penumbra = pcssPenumbra2DArray(spotShadowMap, projCoords.xy, float(shadowIndex), currentDepth, texelSize * 2.5, rot, blockerSamples);
+        if (penumbra < 0.0)
+            return 0.0;
+        texelSize *= penumbra;
     }
 
-    vec2 texelSize = blurRadius / vec2(textureSize(spotShadowMap, 0).xy);
-    float shadow = 0.0;
-    int sampleCount = (projCoords.z < 0.4) ? 8 : 4;
+    int sampleCount;
+    if (projCoords.z < 0.4)
+        sampleCount = (quality == 0) ? 4 : ((quality == 1) ? 8 : 16);
+    else
+        sampleCount = (quality == 0) ? 2 : ((quality == 1) ? 4 : 8);
 
-    for (int i = 0; i < sampleCount; ++i) {
-        vec2 offset = POISSON_DISK[i] * texelSize;
-        float pcfDepth = texture(spotShadowMap, vec3(projCoords.xy + offset, float(shadowIndex))).r;
-        shadow += (currentDepth > pcfDepth) ? 1.0 : 0.0;
+    float shadow = 0.0;
+    for (int i = 0; i < sampleCount; ++i)
+    {
+        vec2 offset = (rot * POISSON_DISK[i]) * texelSize;
+        shadow += sampleShadowBilinear2DArray(spotShadowMap, projCoords.xy + offset, float(shadowIndex), currentDepth, shadowMapSize);
     }
 
     return shadow / float(sampleCount);

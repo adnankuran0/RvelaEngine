@@ -52,7 +52,7 @@ struct LightUBOData {
     int pointLightCount;
     int spotLightCount;
     int hasDirLight;
-    float padding;
+    int shadowSettings;
 };
 
 }

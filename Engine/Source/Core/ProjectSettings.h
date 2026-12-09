@@ -84,6 +84,11 @@ struct ProjectSettings
 	uint32_t shadowResolution = 2048; // Directional shadow map resolution
 	uint32_t pointShadowResolution = 512;
 	uint32_t spotShadowResolution = 1024;
+	int shadowCascadeCount = 3;
+	ShadowFilterMode shadowFilterMode = ShadowFilterMode::PCF;
+	ShadowFilterQuality shadowFilterQuality = ShadowFilterQuality::Medium;
+	bool shadowCacheFarCascades = true;
+	int shadowFarCascadeInterval = 8;
 
 	// SSAO Quality
 	bool ssaoHalfResolution = true;

@@ -10,6 +10,8 @@
 #include "Math/AABB.h"
 #include "Scene/Components/MeshRendererComponent.h"
 #include "Scene/Components/SkeletalMeshRendererComponent.h"
+#include "Core/ProjectManager.h"
+#include <algorithm>
 #include <limits>
 #include <cmath>
 
@@ -234,26 +236,65 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			return data;
 		}
 
+		int cascadeCount = 3;
+		uint32_t shadowResolution = 2048;
+		bool cacheFarCascades = true;
+		int farCascadeInterval = 3;
+		if (auto project = ProjectManager::GetActiveProject())
+		{
+			const auto& settings = project->GetSettings();
+			cascadeCount = std::clamp(settings.shadowCascadeCount, 1, NUM_SHADOW_CASCADES);
+			shadowResolution = std::max(256u, settings.shadowResolution);
+			cacheFarCascades = settings.shadowCacheFarCascades;
+			farCascadeInterval = std::max(1, settings.shadowFarCascadeInterval);
+		}
+		data.cascadeCount = cascadeCount;
+
 		float nearClip = camera ? camera->NearClip : 0.1f;
 		float farClip = camera ? camera->FarClip : 1000.0f;
-		float shadowDistance = std::min(farClip, 150.0f);
+		float shadowDistance = std::min(farClip, std::max(10.0f, light.shadowDistance));
+		float lambda = std::clamp(light.cascadeLambda, 0.0f, 1.0f);
 
-		constexpr float lambda = 0.85f;
-		for (int i = 0; i < NUM_SHADOW_CASCADES; ++i)
+		for (int i = 0; i < cascadeCount; ++i)
 		{
-			float p = static_cast<float>(i + 1) / static_cast<float>(NUM_SHADOW_CASCADES);
+			float p = static_cast<float>(i + 1) / static_cast<float>(cascadeCount);
 			float logSplit = nearClip * std::pow(shadowDistance / nearClip, p);
 			float uniformSplit = nearClip + (shadowDistance - nearClip) * p;
 			data.cascadeSplits[i] = lambda * logSplit + (1.0f - lambda) * uniformSplit;
 		}
+		for (int i = cascadeCount; i < NUM_SHADOW_CASCADES; ++i)
+			data.cascadeSplits[i] = shadowDistance;
+
+		bool forceAll = !m_CascadeCache.valid ||
+			data.shadowDirty ||
+			m_CascadeCache.lightID != data.lightID ||
+			m_CascadeCache.direction != data.direction ||
+			m_CascadeCache.cascadeCount != cascadeCount ||
+			m_CascadeCache.shadowResolution != shadowResolution ||
+			m_CascadeCache.shadowDistance != shadowDistance ||
+			m_CascadeCache.cascadeLambda != lambda;
 
 		glm::vec3 lightDir = data.direction;
 		glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
 		if (std::abs(glm::dot(up, lightDir)) > 0.99f)
 			up = glm::vec3(0.0f, 0.0f, 1.0f);
 
-		for (int i = 0; i < NUM_SHADOW_CASCADES; ++i)
+		for (int i = 0; i < cascadeCount; ++i)
 		{
+			bool needsUpdate = forceAll || i == 0 || !cacheFarCascades || farCascadeInterval <= 1;
+			if (!needsUpdate)
+			{
+				uint64_t period = static_cast<uint64_t>(farCascadeInterval);
+				needsUpdate = ((m_CascadeCache.frameIndex + static_cast<uint64_t>(i - 1)) % period) == 0;
+			}
+			data.cascadeNeedsUpdate[i] = needsUpdate;
+
+			if (!needsUpdate)
+			{
+				data.cascadeMatrices[i] = m_CascadeCache.cascadeMatrices[i];
+				continue;
+			}
+
 			float prevSplit = (i == 0) ? nearClip : data.cascadeSplits[i - 1];
 			float currSplit = data.cascadeSplits[i];
 
@@ -294,7 +335,7 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			}
 			radius = std::ceil(radius * 16.0f) / 16.0f;
 
-			constexpr float shadowMapResolution = 2048.0f;
+			const float shadowMapResolution = static_cast<float>(shadowResolution);
 			float worldUnitsPerTexel = (2.0f * radius) / shadowMapResolution;
 			radius = std::ceil(radius / worldUnitsPerTexel) * worldUnitsPerTexel;
 			worldUnitsPerTexel = (2.0f * radius) / shadowMapResolution;
@@ -321,7 +362,23 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			glm::mat4 lightProj = glm::ortho(minX, maxX, minY, maxY, zNear, zFar);
 
 			data.cascadeMatrices[i] = lightProj * lightView;
+			m_CascadeCache.cascadeMatrices[i] = data.cascadeMatrices[i];
 		}
+
+		for (int i = cascadeCount; i < NUM_SHADOW_CASCADES; ++i)
+		{
+			data.cascadeNeedsUpdate[i] = false;
+			data.cascadeMatrices[i] = data.cascadeMatrices[cascadeCount - 1];
+		}
+
+		m_CascadeCache.valid = true;
+		m_CascadeCache.lightID = data.lightID;
+		m_CascadeCache.direction = data.direction;
+		m_CascadeCache.cascadeCount = cascadeCount;
+		m_CascadeCache.shadowResolution = shadowResolution;
+		m_CascadeCache.shadowDistance = shadowDistance;
+		m_CascadeCache.cascadeLambda = lambda;
+		m_CascadeCache.frameIndex++;
 
 		data.lightSpace = data.cascadeMatrices[0];
 

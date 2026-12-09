@@ -385,6 +385,42 @@ void ProjectSettingsPanel::Draw(Engine* engine)
                 ProjectManager::SaveActiveProject();
             }
 
+            if (ImGui::SliderInt("Directional Cascade Count", &settings.shadowCascadeCount, 1, MaxShadowCascades))
+            {
+                settings.shadowCascadeCount = std::clamp(settings.shadowCascadeCount, 1, MaxShadowCascades);
+                ProjectManager::SaveActiveProject();
+            }
+
+            const char* filterModeOptions[] = { "PCF", "PCSS (Contact Hardening)" };
+            int currentFilterMode = static_cast<int>(settings.shadowFilterMode);
+            if (ImGui::Combo("Shadow Filter Mode", &currentFilterMode, filterModeOptions, IM_ARRAYSIZE(filterModeOptions)))
+            {
+                settings.shadowFilterMode = static_cast<ShadowFilterMode>(currentFilterMode);
+                ProjectManager::SaveActiveProject();
+            }
+
+            const char* filterQualityOptions[] = { "Low", "Medium", "High" };
+            int currentFilterQuality = static_cast<int>(settings.shadowFilterQuality);
+            if (ImGui::Combo("Shadow Smoothing Quality", &currentFilterQuality, filterQualityOptions, IM_ARRAYSIZE(filterQualityOptions)))
+            {
+                settings.shadowFilterQuality = static_cast<ShadowFilterQuality>(currentFilterQuality);
+                ProjectManager::SaveActiveProject();
+            }
+
+            if (ImGui::Checkbox("Cache Far Cascades", &settings.shadowCacheFarCascades))
+            {
+                ProjectManager::SaveActiveProject();
+            }
+
+            if (settings.shadowCacheFarCascades)
+            {
+                if (ImGui::SliderInt("Far Cascade Update Interval (Frames)", &settings.shadowFarCascadeInterval, 1, 16))
+                {
+                    settings.shadowFarCascadeInterval = std::clamp(settings.shadowFarCascadeInterval, 1, 16);
+                    ProjectManager::SaveActiveProject();
+                }
+            }
+
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::TextColored(GetAccentColor(), "Screen-Space Effects Quality");

@@ -42,6 +42,11 @@ std::string Project::Serialize() const
 	s["shadowResolution"] = m_Settings.shadowResolution;
 	s["pointShadowResolution"] = m_Settings.pointShadowResolution;
 	s["spotShadowResolution"] = m_Settings.spotShadowResolution;
+	s["shadowCascadeCount"] = m_Settings.shadowCascadeCount;
+	s["shadowFilterMode"] = static_cast<int>(m_Settings.shadowFilterMode);
+	s["shadowFilterQuality"] = static_cast<int>(m_Settings.shadowFilterQuality);
+	s["shadowCacheFarCascades"] = m_Settings.shadowCacheFarCascades;
+	s["shadowFarCascadeInterval"] = m_Settings.shadowFarCascadeInterval;
 
 	s["ssaoHalfResolution"] = m_Settings.ssaoHalfResolution;
 	s["ssaoSliceCount"] = m_Settings.ssaoSliceCount;
@@ -157,6 +162,11 @@ void Project::Deserialize(const std::string& jsonStr)
 		m_Settings.shadowResolution = s.value("shadowResolution", 2048u);
 		m_Settings.pointShadowResolution = s.value("pointShadowResolution", 512u);
 		m_Settings.spotShadowResolution = s.value("spotShadowResolution", 1024u);
+		m_Settings.shadowCascadeCount = std::clamp(s.value("shadowCascadeCount", 3), 1, MaxShadowCascades);
+		m_Settings.shadowFilterMode = static_cast<ShadowFilterMode>(std::clamp(s.value("shadowFilterMode", 0), 0, 1));
+		m_Settings.shadowFilterQuality = static_cast<ShadowFilterQuality>(std::clamp(s.value("shadowFilterQuality", 1), 0, 2));
+		m_Settings.shadowCacheFarCascades = s.value("shadowCacheFarCascades", true);
+		m_Settings.shadowFarCascadeInterval = std::clamp(s.value("shadowFarCascadeInterval", 8), 1, 16);
 
 		m_Settings.ssaoHalfResolution = s.value("ssaoHalfResolution", true);
 		m_Settings.ssaoSliceCount = s.value("ssaoSliceCount", 3);

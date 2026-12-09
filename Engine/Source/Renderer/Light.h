@@ -55,6 +55,8 @@ struct DirectionalLight {
     glm::mat4 lightSpace;
     glm::mat4 cascadeMatrices[NUM_SHADOW_CASCADES];
     float cascadeSplits[NUM_SHADOW_CASCADES];
+    int cascadeCount = NUM_SHADOW_CASCADES;
+    bool cascadeNeedsUpdate[NUM_SHADOW_CASCADES]{ true, true, true, true };
     float intensity;
     bool castShadows;
     bool contactShadows = true;

@@ -4,6 +4,7 @@
 #include "ReflectionProbeManager.h"
 #include "Core/Profiler.h"
 #include "Core/Engine.h"
+#include "Core/ProjectManager.h"
 #include "Renderer/Camera.h"
 #include "RenderContext.h"
 #include "Renderer/RenderTypes.h"
@@ -138,6 +139,16 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 
 	LightUBOData lightData{};
 
+	int filterMode = 0;
+	int filterQuality = 1;
+	if (auto project = ProjectManager::GetActiveProject())
+	{
+		const auto& settings = project->GetSettings();
+		filterMode = static_cast<int>(settings.shadowFilterMode);
+		filterQuality = static_cast<int>(settings.shadowFilterQuality);
+	}
+	lightData.shadowSettings = (filterMode & 0xFF) | ((filterQuality & 0xFF) << 8);
+
 	if (ctx.directionalLight.has_value())
 	{
 		const auto& dir = ctx.directionalLight.value();
@@ -147,8 +158,8 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 		lightData.dirLight.shadowBias = dir.shadowBias;
 		lightData.dirLight.blurRadius = dir.blurRadius;
 		lightData.dirLight.normalBias = dir.normalBias;
-		lightData.dirLight.cascadeCount = NUM_SHADOW_CASCADES;
-		for (int c = 0; c < NUM_SHADOW_CASCADES; ++c)
+		lightData.dirLight.cascadeCount = std::clamp(dir.cascadeCount, 1, MaxShadowCascades);
+		for (int c = 0; c < MaxShadowCascades; ++c)
 		{
 			lightData.cascadeMatrices[c] = dir.cascadeMatrices[c];
 		}
@@ -156,7 +167,7 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 			dir.cascadeSplits[0],
 			dir.cascadeSplits[1],
 			dir.cascadeSplits[2],
-			dir.cascadeSplits[2]
+			dir.cascadeSplits[3]
 		);
 	}
 	else

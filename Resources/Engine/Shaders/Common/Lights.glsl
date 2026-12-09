@@ -3,7 +3,7 @@
 
 #define MAX_POINT_LIGHTS 20
 #define MAX_SPOT_LIGHTS 8
-#define NUM_CASCADES 3
+#define NUM_CASCADES 4
 
 struct PointLight {
     vec4 position;       // xyz: pos, w: falloff
@@ -40,7 +40,7 @@ layout(std140, binding = 1) uniform LightData {
     int pointLightCount;
     int spotLightCount;
     int hasDirectionalLight;
-    float lightPadding;
+    int shadowSettings;
 };
 
 #endif

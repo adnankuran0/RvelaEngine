@@ -152,6 +152,17 @@ void LightInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				UI::PropertyLabel("Blur Radius");
 				ImGui::SliderFloat("##DirBlurRadius", &dirLight.blurRadius, 0.0f, 3.0f, "%.3f");
 
+				if (!dirLight.staticShadow)
+				{
+					UI::PropertyLabel("Shadow Distance");
+					if (ImGui::DragFloat("##DirShadowDistance", &dirLight.shadowDistance, 1.0f, 10.0f, 1000.0f, "%.1f m"))
+						dirLight.shadowDirty = true;
+
+					UI::PropertyLabel("Cascade Split Lambda");
+					if (ImGui::SliderFloat("##DirCascadeLambda", &dirLight.cascadeLambda, 0.0f, 1.0f, "%.2f"))
+						dirLight.shadowDirty = true;
+				}
+
 				UI::PropertyLabel("Reverse Cull Face");
 				if (ImGui::Checkbox("##DirReverseCullFace", &dirLight.reverseCullFace))
 					dirLight.shadowDirty = true;

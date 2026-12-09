@@ -87,6 +87,8 @@ json TerrainComponent::Serialize() const
     j["triplanarSlopeThreshold"] = triplanarSlopeThreshold;
     j["drawGrass"] = drawGrass;
     j["drawTrees"] = drawTrees;
+    j["propShadowMaxCascade"] = propShadowMaxCascade;
+    j["foliageShadowMaxCascade"] = foliageShadowMaxCascade;
     j["windDirectionDeg"] = windDirectionDeg;
     j["globalWindMultiplier"] = globalWindMultiplier;
     return j;
@@ -111,6 +113,8 @@ void TerrainComponent::Deserialize(const json& j)
     triplanarSlopeThreshold = std::clamp(j.value("triplanarSlopeThreshold", triplanarSlopeThreshold), 0.0f, 1.0f);
     drawGrass = j.value("drawGrass", drawGrass);
     drawTrees = j.value("drawTrees", drawTrees);
+    propShadowMaxCascade = std::clamp(j.value("propShadowMaxCascade", propShadowMaxCascade), -1, MaxShadowCascades - 1);
+    foliageShadowMaxCascade = std::clamp(j.value("foliageShadowMaxCascade", foliageShadowMaxCascade), -1, MaxShadowCascades - 1);
     windDirectionDeg = j.value("windDirectionDeg", windDirectionDeg);
     globalWindMultiplier = std::max(0.0f, j.value("globalWindMultiplier", globalWindMultiplier));
 }

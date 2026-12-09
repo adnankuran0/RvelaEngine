@@ -3,6 +3,7 @@
 #include "Asset/Types/TerrainAsset.h"
 #include "Asset/AssetManager.h"
 #include "Scene/Components/TransformComponent.h"
+#include "Core/GraphicsTypes.h"
 #include "Math/AABB.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
@@ -25,6 +26,8 @@ struct TerrainComponent
 
     bool drawGrass = true;
     bool drawTrees = true;
+    int propShadowMaxCascade = 1;
+    int foliageShadowMaxCascade = 1;
     float windDirectionDeg = 35.0f;
     float globalWindMultiplier = 1.0f;
 

@@ -22,9 +22,6 @@ using namespace rv;
 
 namespace
 {
-    constexpr int kTreeShadowMaxCascade = 2;
-    constexpr int kGrassShadowMaxCascade = 1;
-
     struct ShadowCaster
     {
         const ShaderAsset* custom = nullptr;
@@ -549,6 +546,7 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
     if (!ctx.directionalLight || !ctx.directionalLight->castShadows) return;
 
     const auto light = ctx.directionalLight;
+    const int activeCascades = std::clamp(light->cascadeCount, 1, NUM_SHADOW_CASCADES);
 
     bool globalSame = false;
     if (light->staticShadow)
@@ -562,11 +560,14 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
             m_CachedDirectionalShadow.reverseCullFace == light->reverseCullFace;
     }
 
-    bool cascadeDirty[NUM_SHADOW_CASCADES];
+    bool cascadeDirty[NUM_SHADOW_CASCADES]{};
     bool anyDirty = false;
-    for (int i = 0; i < NUM_SHADOW_CASCADES; ++i)
+    for (int i = 0; i < activeCascades; ++i)
     {
-        cascadeDirty[i] = !globalSame || (m_CachedDirectionalShadow.cascadeMatrices[i] != light->cascadeMatrices[i]);
+        if (light->staticShadow)
+            cascadeDirty[i] = !globalSame || (m_CachedDirectionalShadow.cascadeMatrices[i] != light->cascadeMatrices[i]);
+        else
+            cascadeDirty[i] = !m_CachedDirectionalShadow.valid || light->cascadeNeedsUpdate[i];
         anyDirty = anyDirty || cascadeDirty[i];
     }
     if (!anyDirty) return;
@@ -604,7 +605,7 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
     Shader& skeletalShadowShader = ShaderManager::Get("DirectionalShadow_Skeletal");
     const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
-    for (int cascade = 0; cascade < NUM_SHADOW_CASCADES; ++cascade)
+    for (int cascade = 0; cascade < activeCascades; ++cascade)
     {
         if (!cascadeDirty[cascade]) continue;
 
@@ -679,36 +680,35 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
 
             ApplyCull(CullMode::Back);
 
-            const bool doTrees = (cascade <= kTreeShadowMaxCascade);
-            const bool doGrass = (cascade <= kGrassShadowMaxCascade);
-
-            if (doTrees || doGrass)
+            for (const auto& command : frame.terrainCommands)
             {
-                for (const auto& command : frame.terrainCommands)
-                {
-                    if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
-                        continue;
-                    TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
-                    if (!gpu)
-                        continue;
+                if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
+                    continue;
+                const bool doTrees = (cascade <= command.terrain->propShadowMaxCascade);
+                const bool doGrass = (cascade <= command.terrain->foliageShadowMaxCascade);
+                if (!doTrees && !doGrass)
+                    continue;
 
-                    if (doTrees)
-                    {
-                        TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
-                            *gpu,
-                            *command.asset,
-                            *command.transform,
-                            *command.terrain,
-                            morphOrigin,
-                            cascadeFrustum,
-                            cascadeMatrix,
-                            reverseCull
-                        );
-                    }
-                    if (doGrass)
-                    {
-                        TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
-                    }
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+
+                if (doTrees)
+                {
+                    TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
+                        *gpu,
+                        *command.asset,
+                        *command.transform,
+                        *command.terrain,
+                        morphOrigin,
+                        cascadeFrustum,
+                        cascadeMatrix,
+                        reverseCull
+                    );
+                }
+                if (doGrass)
+                {
+                    TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
                 }
             }
         }
