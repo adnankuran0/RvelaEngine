@@ -29,7 +29,7 @@ void VolumetricFogPass::Init(const RenderContext& ctx, RenderFrame& frame)
     desc.hasDepth = false;
 
     m_FogFramebuffer = Framebuffer(desc);
-    frame.registry.Register("VolumetricFogTexture", { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::VolumetricFogTexture, { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
 }
 
 void VolumetricFogPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -41,7 +41,7 @@ void VolumetricFogPass::OnResize(uint32_t width, uint32_t height, RenderFrame& f
         return;
 
     m_FogFramebuffer.Resize(w, h);
-    frame.registry.Register("VolumetricFogTexture", { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::VolumetricFogTexture, { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
 }
 
 void VolumetricFogPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -73,13 +73,13 @@ void VolumetricFogPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (m_FogFramebuffer.GetWidth() != targetWidth || m_FogFramebuffer.GetHeight() != targetHeight)
     {
         m_FogFramebuffer.Resize(targetWidth, targetHeight);
-        frame.registry.Register("VolumetricFogTexture", { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
+        frame.registry.Register(RenderTargetID::VolumetricFogTexture, { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
     }
 
-    auto* depthRes = frame.registry.Get("DepthTexture");
-    auto* shadowRes = frame.registry.Get("DirectionalShadowMap");
-    auto* screenBufferRes = frame.registry.Get("ScreenBuffer");
-    auto* intermediateBufferRes = frame.registry.Get("IntermediateBuffer");
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
+    auto* shadowRes = frame.registry.Get(RenderTargetID::DirectionalShadowMap);
+    auto* screenBufferRes = frame.registry.Get(RenderTargetID::ScreenBuffer);
+    auto* intermediateBufferRes = frame.registry.Get(RenderTargetID::IntermediateBuffer);
 
     if (!depthRes || !screenBufferRes || !intermediateBufferRes)
         return;
@@ -161,5 +161,5 @@ void VolumetricFogPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    frame.registry.Register("VolumetricFogTexture", { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::VolumetricFogTexture, { RenderResourceType::Texture, m_FogFramebuffer.GetColorAttachment(0) });
 }

@@ -8,6 +8,7 @@
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
 #include "Asset/Types/ShaderAsset.h"
+#include "Renderer/Renderer.h"
 #include "AssetImporters/MaterialSerializer.h"
 #include "Scene/Entity.h"
 #include <array>
@@ -294,7 +295,8 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				{
 					AssetUUID sUUID = material.GetCustomShaderUUID();
 					auto sPath = sUUID.IsValid() ? AssetManager::Get().GetRegistry().GetPath(sUUID) : std::filesystem::path{};
-					shaderAsset->ReloadAndCompile(sPath);
+					shaderAsset->ReloadSource(sPath);
+					Renderer::GetResourceManager().GetOrCompileShader(shaderAsset);
 				}
 
 				if (!shaderAsset->compileSuccess && !shaderAsset->compileError.empty())

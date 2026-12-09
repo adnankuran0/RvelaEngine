@@ -2,6 +2,7 @@
 #include "Command.h"
 #include "Scene/Scene.h"
 #include "Scene/EntityUUID.h"
+#include "Scene/Components/TransformComponent.h"
 #include <string>
 
 namespace rv {

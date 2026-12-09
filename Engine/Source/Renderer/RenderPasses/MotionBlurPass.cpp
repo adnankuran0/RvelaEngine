@@ -21,7 +21,7 @@ void MotionBlurPass::Init(const RenderContext& ctx, RenderFrame& frame)
     };
 
     m_Framebuffer = Framebuffer(desc);
-    frame.registry.Register("MotionBlurTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::MotionBlurTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 void MotionBlurPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -30,7 +30,7 @@ void MotionBlurPass::OnResize(uint32_t width, uint32_t height, RenderFrame& fram
         return;
 
     m_Framebuffer.Resize(width, height);
-    frame.registry.Register("MotionBlurTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::MotionBlurTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -48,13 +48,13 @@ void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         ctx.camera->prevViewProjValid = true;
     }
 
-    auto* screenRes = frame.registry.Get("ScreenTexture");
+    auto* screenRes = frame.registry.Get(RenderTargetID::ScreenTexture);
     if (!screenRes || screenRes->id == 0)
         return;
 
     GLuint i_ScreenTexture = screenRes->id;
 
-    auto* depthRes = frame.registry.Get("DepthTexture");
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!depthRes || depthRes->id == 0)
         return;
 
@@ -70,7 +70,7 @@ void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     if (!env.MotionBlur || env.MotionBlur_Intensity <= 0.0f)
     {
-        frame.registry.Register("MotionBlurTexture", { RenderResourceType::Texture, i_ScreenTexture });
+        frame.registry.Register(RenderTargetID::MotionBlurTexture, { RenderResourceType::Texture, i_ScreenTexture });
         ctx.camera->prevViewProj = currentViewProj;
         return;
     }
@@ -80,7 +80,7 @@ void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         OnResize(ctx.viewportWidth, ctx.viewportHeight, frame);
     }
 
-    frame.registry.Register("MotionBlurTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::MotionBlurTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 
     glDisable(GL_DEPTH_TEST);
     m_Framebuffer.BindViewport();

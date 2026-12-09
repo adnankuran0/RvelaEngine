@@ -2,7 +2,7 @@
 #include "Asset/Asset.h"
 #include "Asset/AssetUUID.h"
 #include "Math/AABB.h"
-#include "Renderer/Sampler.h"
+#include "Core/GraphicsTypes.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 #include <array>
@@ -276,6 +276,23 @@ public:
 
     uint64_t GetHeightRevision() const { return m_HeightRevision; }
     uint64_t GetHoleRevision() const { return m_HoleRevision; }
+    bool HasAnyHoles() const
+    {
+        if (m_CachedHoleRevision != m_HoleRevision)
+        {
+            m_CachedHoleRevision = m_HoleRevision;
+            m_HasAnyHoles = false;
+            for (uint8_t h : m_HoleMask)
+            {
+                if (h != 0)
+                {
+                    m_HasAnyHoles = true;
+                    break;
+                }
+            }
+        }
+        return m_HasAnyHoles;
+    }
     uint64_t GetSplatRevision() const { return m_SplatRevision; }
     uint64_t GetLayerRevision() const { return m_LayerRevision; }
     uint64_t GetGrassRevision() const { return m_GrassRevision; }
@@ -325,6 +342,8 @@ private:
 
     uint64_t m_HeightRevision = 1;
     uint64_t m_HoleRevision = 1;
+    mutable uint64_t m_CachedHoleRevision = 0;
+    mutable bool m_HasAnyHoles = false;
     uint64_t m_SplatRevision = 1;
     uint64_t m_LayerRevision = 1;
     uint64_t m_GrassRevision = 1;

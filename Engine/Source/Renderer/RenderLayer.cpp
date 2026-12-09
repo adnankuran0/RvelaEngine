@@ -10,6 +10,7 @@
 #include "Asset/Types/ShaderAsset.h"
 #include "Scene/Components/VisibilityRangeComponent.h"
 #include "Renderer/TerrainCache.h"
+#include "Renderer/Renderer.h"
 #include <algorithm>
 
 using namespace rv;
@@ -206,11 +207,27 @@ void RenderLayer::OnRender()
 
 void RenderLayer::CollectRenderCommands(Scene* scene)
 {
-
 	Camera* camera = m_Context.camera;
 	glm::vec3 camPos = camera->Position;
+	auto& resMgr = Renderer::GetResourceManager();
 
-	auto view = scene->GetRegistry().view<TransformComponent, MeshComponent, MeshRendererComponent, MaterialComponent> (entt::exclude<ParticleEmitterComponent>);
+	auto computeMaterialKey = [](const MaterialComponent& matComp, entt::entity entity) -> uint64_t {
+		if (!matComp.GetInstance().HasAnyOverride())
+		{
+			AssetUUID uuid = matComp.GetMaterialUUID();
+			if (!uuid.IsValid())
+				return 0ULL;
+			return std::hash<AssetUUID>{}(uuid) & 0x7FFFFFFFFFFFFFFFULL;
+		}
+		return (static_cast<uint64_t>(static_cast<uint32_t>(entity)) | (1ULL << 63));
+	};
+
+	auto quantizeDepth = [](float distSq) -> uint16_t {
+		float clamped = std::clamp(distSq * 0.25f, 0.0f, 65535.0f);
+		return static_cast<uint16_t>(clamped);
+	};
+
+	auto view = scene->GetRegistry().view<TransformComponent, MeshComponent, MeshRendererComponent, MaterialComponent>(entt::exclude<ParticleEmitterComponent>);
 	for (auto entity : view)
 	{
 		if (!scene->IsEntityActive(entity))
@@ -223,30 +240,34 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			meshRenderer.RecreateFromMesh(meshComp.GetMesh());
 			meshComp.SetDirty(false);
 		}
-		
+		if (!meshRenderer.gpuMesh || meshRenderer.indexCount == 0)
+			continue;
+
 		TransformComponent& transform = scene->GetComponent<TransformComponent>(entity);
 		MaterialComponent& matComp = scene->GetComponent<MaterialComponent>(entity);
 
-		RenderCommand cmd;
-		cmd.transform = &scene->GetComponent<TransformComponent>(entity);
-		cmd.mesh = &scene->GetComponent<MeshRendererComponent>(entity);
-		cmd.material = &scene->GetComponent<MaterialComponent>(entity);
-		cmd.entityID = entity;
+		auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), computeMaterialKey(matComp, entity));
+		if (!gpuMat)
+			continue;
 
-		bool isTransparent = (matComp.GetTransparencyMode() == TransparencyMode::Alpha);
-		auto customShader = matComp.GetInstance().GetCustomShaderAsset();
-		if (customShader && customShader->IsValid())
+		RenderCommand cmd;
+		cmd.entityId = static_cast<uint32_t>(entity);
+		cmd.worldMatrix = transform.GetWorldMatrix();
+		cmd.normalMatrix = transform.GetNormalMatrix();
+		cmd.worldAABB = meshRenderer.worldAABB;
+		cmd.mesh = meshRenderer.gpuMesh;
+		cmd.material = gpuMat;
+
+		bool isTransparent = (gpuMat->data.transparencyMode == TransparencyMode::Alpha);
+		if (gpuMat->customShaderSet && gpuMat->customShaderSet->IsValid() && gpuMat->customShaderAsset)
 		{
-			if (customShader->renderModes.hasBlendMode || customShader->renderModes.depthDrawDisabled)
-			{
+			if (gpuMat->customShaderAsset->renderModes.hasBlendMode || gpuMat->customShaderAsset->renderModes.depthDrawDisabled)
 				isTransparent = true;
-			}
 		}
 
-		glm::vec3 objPos = glm::vec3(transform.GetWorldMatrix()[3]);
+		glm::vec3 objPos = glm::vec3(cmd.worldMatrix[3]);
 		cmd.distanceToCamera = glm::length2(camPos - objPos);
 
-		//Calculate LOD based on screen size ratio
 		uint32_t chosenLOD = 0;
 		uint32_t chosenIndexOffset = 0;
 		uint32_t chosenIndexCount = meshRenderer.indexCount;
@@ -256,51 +277,27 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			const auto& lods = meshRenderer.gpuMesh->lods;
 			if (meshRenderer.enableAutoLOD && lods.size() > 1)
 			{
-				glm::vec3 meshCenter = meshRenderer.worldAABB.IsValid()
-					? meshRenderer.worldAABB.Center()
-					: objPos;
-				float linearDist = glm::distance(camPos, meshCenter);
-				linearDist = std::max(linearDist, 0.001f);
-
-				float radius = meshRenderer.worldAABB.IsValid()
-					? glm::length(meshRenderer.worldAABB.Size()) * 0.5f
-					: 1.0f;
-				radius = std::max(radius, 0.001f);
+				glm::vec3 meshCenter = meshRenderer.worldAABB.IsValid() ? meshRenderer.worldAABB.Center() : objPos;
+				float linearDist = std::max(glm::distance(camPos, meshCenter), 0.001f);
+				float radius = meshRenderer.worldAABB.IsValid() ? std::max(glm::length(meshRenderer.worldAABB.Size()) * 0.5f, 0.001f) : 1.0f;
 
 				float projFactor = 1.0f;
 				if (camera->ProjectionType == Camera::Projection::Perspective)
-				{
-					float fovRad = glm::radians(camera->FOV);
-					projFactor = 1.0f / (2.0f * std::tan(fovRad * 0.5f));
-				}
+					projFactor = 1.0f / (2.0f * std::tan(glm::radians(camera->FOV) * 0.5f));
 				else
-				{
 					projFactor = 1.0f / std::max(camera->OrthoSize, 0.001f);
-				}
 
 				float combinedBias = std::max(camera->LODBias * meshRenderer.lodBias, 0.001f);
+				float screenRatio = (camera->ProjectionType == Camera::Projection::Perspective)
+					? (2.0f * radius / linearDist) * projFactor * combinedBias
+					: (2.0f * radius) * projFactor * combinedBias;
 
-				float screenRatio = 0.0f;
-				if (camera->ProjectionType == Camera::Projection::Perspective)
-				{
-					screenRatio = (2.0f * radius / linearDist) * projFactor * combinedBias;
-				}
-				else
-				{
-					screenRatio = (2.0f * radius) * projFactor * combinedBias;
-				}
-
-				chosenLOD = 0;
 				for (size_t i = 1; i < lods.size(); ++i)
 				{
 					if (screenRatio < lods[i].screenRatio)
-					{
 						chosenLOD = static_cast<uint32_t>(i);
-					}
 					else
-					{
 						break;
-					}
 				}
 			}
 
@@ -312,6 +309,12 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		cmd.lodIndex = chosenLOD;
 		cmd.indexOffset = chosenIndexOffset;
 		cmd.indexCount = chosenIndexCount;
+
+		uint32_t shaderKey = (gpuMat->customShaderSet && gpuMat->customShaderSet->staticShader)
+			? static_cast<uint32_t>(gpuMat->customShaderSet->staticShader->ID)
+			: 0u;
+		uint32_t meshKey = static_cast<uint32_t>(cmd.mesh->VAO.getID());
+		cmd.sortKey = BuildRenderSortKey(shaderKey, gpuMat->sortId, meshKey, quantizeDepth(cmd.distanceToCamera));
 
 		if (!isTransparent && meshRenderer.IsCastShadow())
 		{
@@ -332,6 +335,9 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			m_RenderPipeline->m_RenderFrame.shadowOpaqueCommands.push_back(shadowCmd);
 		}
 
+		if (camera && cmd.worldAABB.IsValid() && !camera->Intersects(cmd.worldAABB))
+			continue;
+
 		glm::vec3 visPivotPos = objPos;
 		if (const auto* vis = FindVisibilityRangeInHierarchy(scene, entity, visPivotPos))
 		{
@@ -341,28 +347,10 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		}
 
 		if (isTransparent)
-		{
 			m_RenderPipeline->m_RenderFrame.transparentCommands.push_back(cmd);
-		}
 		else
-		{
 			m_RenderPipeline->m_RenderFrame.opaqueCommands.push_back(cmd);
-		}
 	}
-	std::sort(
-		m_RenderPipeline->m_RenderFrame.transparentCommands.begin(),
-		m_RenderPipeline->m_RenderFrame.transparentCommands.end(),
-		[](const RenderCommand& a, const RenderCommand& b) {
-			return a.distanceToCamera > b.distanceToCamera;
-		}
-	);
-	std::sort(
-		m_RenderPipeline->m_RenderFrame.opaqueCommands.begin(),
-		m_RenderPipeline->m_RenderFrame.opaqueCommands.end(),
-		[](const RenderCommand& a, const RenderCommand& b) {
-			return a.distanceToCamera < b.distanceToCamera;
-		}
-	);
 
 	auto skeletalView = scene->GetRegistry().view<TransformComponent, SkeletalMeshComponent, SkeletalMeshRendererComponent, MaterialComponent>(entt::exclude<ParticleEmitterComponent>);
 	for (auto entity : skeletalView)
@@ -377,6 +365,8 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			skelRenderer.RecreateFromMesh(meshComp.GetMesh());
 			meshComp.SetDirty(false);
 		}
+		if (!skelRenderer.gpuMesh || skelRenderer.indexCount == 0)
+			continue;
 
 		TransformComponent& transform = scene->GetComponent<TransformComponent>(entity);
 		MaterialComponent& matComp = scene->GetComponent<MaterialComponent>(entity);
@@ -386,7 +376,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 
 		if (auto meshAsset = meshComp.GetMesh())
 		{
-			if (skeletonComp && !skeletonComp->skinningPalette.empty())
+			if (!skeletonComp->skinningPalette.empty())
 			{
 				AABB animatedAABB = meshAsset->CalculateAnimatedAABB(skeletonComp->skinningPalette);
 				skelRenderer.worldAABB = animatedAABB.CalculateWorldAABB(transform.GetWorldMatrix());
@@ -397,25 +387,36 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			}
 		}
 
-		SkeletalRenderCommand cmd;
-		cmd.transform = &scene->GetComponent<TransformComponent>(entity);
-		cmd.mesh = &scene->GetComponent<SkeletalMeshRendererComponent>(entity);
-		cmd.material = &scene->GetComponent<MaterialComponent>(entity);
-		cmd.entityID = entity;
-		cmd.skeleton = skeletonComp;
+		auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), computeMaterialKey(matComp, entity));
+		if (!gpuMat)
+			continue;
 
-		bool isSkeletalTransparent = (matComp.GetTransparencyMode() == TransparencyMode::Alpha);
-		auto skeletalCustomShader = matComp.GetInstance().GetCustomShaderAsset();
-		if (skeletalCustomShader && skeletalCustomShader->IsValid())
+		SkeletalRenderCommand cmd;
+		cmd.entityId = static_cast<uint32_t>(entity);
+		cmd.worldMatrix = transform.GetWorldMatrix();
+		cmd.normalMatrix = transform.GetNormalMatrix();
+		cmd.worldAABB = skelRenderer.worldAABB;
+		cmd.mesh = skelRenderer.gpuMesh;
+		cmd.material = gpuMat;
+		cmd.boneMatrices = skeletonComp->skinningPalette.empty() ? nullptr : skeletonComp->skinningPalette.data();
+		cmd.boneCount = static_cast<uint32_t>(skeletonComp->skinningPalette.size());
+		cmd.skeletonSortId = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(skeletonComp) >> 4);
+
+		bool isSkeletalTransparent = (gpuMat->data.transparencyMode == TransparencyMode::Alpha);
+		if (gpuMat->customShaderSet && gpuMat->customShaderSet->IsValid() && gpuMat->customShaderAsset)
 		{
-			if (skeletalCustomShader->renderModes.hasBlendMode || skeletalCustomShader->renderModes.depthDrawDisabled)
-			{
+			if (gpuMat->customShaderAsset->renderModes.hasBlendMode || gpuMat->customShaderAsset->renderModes.depthDrawDisabled)
 				isSkeletalTransparent = true;
-			}
 		}
 
-		glm::vec3 objPos = glm::vec3(transform.GetWorldMatrix()[3]);
+		glm::vec3 objPos = glm::vec3(cmd.worldMatrix[3]);
 		cmd.distanceToCamera = glm::length2(camPos - objPos);
+
+		uint32_t shaderKey = (gpuMat->customShaderSet && gpuMat->customShaderSet->skeletalShader)
+			? static_cast<uint32_t>(gpuMat->customShaderSet->skeletalShader->ID)
+			: 0u;
+		uint32_t meshKey = static_cast<uint32_t>(cmd.mesh->VAO.getID());
+		cmd.sortKey = BuildRenderSortKey(shaderKey, gpuMat->sortId, meshKey, quantizeDepth(cmd.distanceToCamera));
 
 		if (!isSkeletalTransparent && skelRenderer.IsCastShadow())
 		{
@@ -423,6 +424,9 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			shadowCmd.visibilityFade = 1.0f;
 			m_RenderPipeline->m_RenderFrame.shadowSkeletalOpaqueCommands.push_back(shadowCmd);
 		}
+
+		if (camera && cmd.worldAABB.IsValid() && !camera->Intersects(cmd.worldAABB))
+			continue;
 
 		glm::vec3 visPivotPos = objPos;
 		if (const auto* vis = FindVisibilityRangeInHierarchy(scene, entity, visPivotPos))
@@ -433,28 +437,10 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		}
 
 		if (isSkeletalTransparent)
-		{
 			m_RenderPipeline->m_RenderFrame.skeletalTransparentCommands.push_back(cmd);
-		}
 		else
-		{
 			m_RenderPipeline->m_RenderFrame.skeletalOpaqueCommands.push_back(cmd);
-		}
 	}
-	std::sort(
-		m_RenderPipeline->m_RenderFrame.skeletalTransparentCommands.begin(),
-		m_RenderPipeline->m_RenderFrame.skeletalTransparentCommands.end(),
-		[](const SkeletalRenderCommand& a, const SkeletalRenderCommand& b) {
-			return a.distanceToCamera > b.distanceToCamera;
-		}
-	);
-	std::sort(
-		m_RenderPipeline->m_RenderFrame.skeletalOpaqueCommands.begin(),
-		m_RenderPipeline->m_RenderFrame.skeletalOpaqueCommands.end(),
-		[](const SkeletalRenderCommand& a, const SkeletalRenderCommand& b) {
-			return a.distanceToCamera < b.distanceToCamera;
-		}
-	);
 
 	const auto& particleBatches = scene->GetParticleSystem().GetBatches();
 	for (const auto& batch : particleBatches)
@@ -478,9 +464,13 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			if (meshRendererComp.indexCount == 0 || !meshRendererComp.gpuMesh)
 				continue;
 
+			auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), computeMaterialKey(matComp, batch.entity));
+			if (!gpuMat)
+				continue;
+
 			ParticleRenderCommand cmd;
-			cmd.mesh = &meshRendererComp;
-			cmd.material = &matComp;
+			cmd.mesh = meshRendererComp.gpuMesh;
+			cmd.material = gpuMat;
 			cmd.instanceOffset = batch.instanceOffset;
 			cmd.instanceCount = batch.instanceCount;
 			cmd.localCoords = batch.localCoords;
@@ -510,19 +500,34 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		auto& decal = scene->GetComponent<DecalComponent>(entity);
 
 		if (!decal.worldAABB.IsValid())
-		{
 			decal.worldAABB = decal.localAABB.CalculateWorldAABB(transform.GetWorldMatrix());
-		}
 
 		if (camera && !camera->Intersects(decal.worldAABB))
 			continue;
 
 		DecalRenderCommand cmd;
-		cmd.entityID = entity;
-		cmd.transform = &transform;
-		cmd.decal = &decal;
+		cmd.entityId = static_cast<uint32_t>(entity);
+		cmd.worldMatrix = transform.GetWorldMatrix();
+		cmd.invWorldMatrix = glm::inverse(cmd.worldMatrix);
+		cmd.color = decal.color;
+		cmd.opacity = decal.opacity;
+		cmd.angleCutoff = decal.angleCutoff;
+		cmd.lit = decal.lit;
+		cmd.receiveShadows = decal.receiveShadows;
+		cmd.upperFade = decal.upperFade;
+		cmd.lowerFade = decal.lowerFade;
+		cmd.distanceFade = decal.distanceFade;
+		cmd.fadeStart = decal.fadeStart;
+		cmd.fadeEnd = decal.fadeEnd;
+		cmd.renderOrder = decal.renderOrder;
 		cmd.distanceToCamera = glm::length2(camPos - transform.GetWorldPosition());
 		cmd.worldAABB = decal.worldAABB;
+
+		if (auto texAsset = decal.GetTexture())
+		{
+			cmd.textureID = resMgr.GetOrUploadTexture(texAsset).GetID();
+			cmd.hasTexture = true;
+		}
 
 		m_RenderPipeline->m_RenderFrame.decalCommands.push_back(cmd);
 	}
@@ -547,7 +552,8 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			TerrainCache::Get().DispatchGrassForCamera(*terrainGPU, *asset, transform, terrain, *camera);
 
 		TerrainRenderCommand cmd;
-		cmd.entityID = entity;
+		cmd.entityId = static_cast<uint32_t>(entity);
+		cmd.worldMatrix = transform.GetWorldMatrix();
 		cmd.transform = &transform;
 		cmd.terrain = &terrain;
 		cmd.asset = asset;

@@ -93,10 +93,12 @@ private:
         uint32_t depth;
     };
 
+    static constexpr int QUERY_BUFFER_COUNT = 4;
+
     struct GPUQueryData
     {
-        uint32_t queries[2] = { 0, 0 };
-        bool queryIssued[2] = { false, false };
+        uint32_t queries[QUERY_BUFFER_COUNT] = {};
+        bool queryIssued[QUERY_BUFFER_COUNT] = {};
         float lastDurationMs = 0.0f;
         float avgMs = 0.0f;
         float minMs = 999999.0f;
@@ -123,7 +125,6 @@ private:
     std::unordered_map<std::string, CPUSample> m_CPUAggregates;
 
     int m_CurrentBuffer = 0;
-    int m_PreviousBuffer = 1;
     const char* m_ActiveGPUSample = nullptr;
     std::unordered_map<std::string, GPUQueryData> m_GPUQueries;
     std::vector<std::string> m_GPUSampleOrder;

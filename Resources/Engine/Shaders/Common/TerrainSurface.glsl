@@ -22,7 +22,7 @@ vec3 TerrainUnpackNormal(vec2 rg, float scale)
 vec4 SampleArrayAntiTiled(sampler2DArray texArr, float layerIdx, vec2 baseUV, vec2 ddx, vec2 ddy, float macroBlend)
 {
     vec4 nearS = textureGrad(texArr, vec3(baseUV, layerIdx), ddx, ddy);
-    if (macroBlend <= 0.001)
+    if (macroBlend <= 0.03)
         return nearS;
 
     vec2 farUV = baseUV * 0.23 + vec2(0.37, 0.71);
@@ -33,7 +33,7 @@ vec4 SampleArrayAntiTiled(sampler2DArray texArr, float layerIdx, vec2 baseUV, ve
 vec2 SampleNormalArrayAntiTiled(float layerIdx, vec2 baseUV, vec2 ddx, vec2 ddy, float macroBlend)
 {
     vec2 nearN = textureGrad(u_NormalArray, vec3(baseUV, layerIdx), ddx, ddy).rg;
-    if (macroBlend <= 0.001)
+    if (macroBlend <= 0.03)
         return nearN;
 
     vec2 farUV = baseUV * 0.23 + vec2(0.37, 0.71);
@@ -47,7 +47,8 @@ TerrainSurfaceSample EvaluateTerrainLayers(
     vec3 geomN,
     vec3 geomT,
     vec3 geomB,
-    float distToCam)
+    float distToCam,
+    bool skipNormalAndARM)
 {
     vec4 s0 = texture(u_SplatMap0, terrainUV);
     vec4 s1 = texture(u_SplatMap1, terrainUV);
@@ -126,7 +127,7 @@ TerrainSurfaceSample EvaluateTerrainLayers(
 
     for (int i = 0; i < 8; ++i)
     {
-        if (rawW[i] <= 0.005)
+        if (rawW[i] <= 0.02)
         {
             sampledAlbedoH[i] = vec4(0.0);
             sampledWorldN[i] = geomN;
@@ -139,14 +140,14 @@ TerrainSurfaceSample EvaluateTerrainLayers(
         vec2 tileScale = u_LayerTile[i].xy;
         vec2 tileOffset = u_LayerTile[i].zw;
         float normalScale = u_LayerPBR[i].w;
-        bool hasNormalTex = (u_LayerTexFlags[i].y > 0.5) && (normalScale > 0.001);
-        bool hasARMTex = (u_LayerTexFlags[i].z > 0.5);
+        bool hasNormalTex = !skipNormalAndARM && (u_LayerTexFlags[i].y > 0.5) && (normalScale > 0.001);
+        bool hasARMTex = !skipNormalAndARM && (u_LayerTexFlags[i].z > 0.5);
 #ifdef TERRAIN_GBUFFER_ONLY
         bool needAlbedoH = (u_LayerBlend[i].x > 0.01) && (u_LayerTexFlags[i].w > 0.5);
 #else
         bool needAlbedoH = (u_LayerTexFlags[i].x > 0.5) || (u_LayerTexFlags[i].w > 0.5);
 #endif
-        bool allowTriplanar = (u_LayerBlend[i].y > 0.5) && (cliffMask > 0.01) && (needAlbedoH || hasNormalTex || hasARMTex);
+        bool allowTriplanar = (u_LayerBlend[i].y > 0.5) && (cliffMask > 0.02) && (distToCam < 180.0) && (needAlbedoH || hasNormalTex || hasARMTex);
 
         vec2 uvY = worldPos.xz * tileScale + tileOffset;
         vec2 ddxY = dPosX.xz * tileScale;
@@ -176,11 +177,20 @@ TerrainSurfaceSample EvaluateTerrainLayers(
             triW /= max(0.00001, triW.x + triW.y + triW.z);
             triW = mix(vec3(0.0, 1.0, 0.0), triW, cliffMask);
 
+            // Prune negligible triplanar axes (< 5%) and renormalize to avoid redundant texture taps
+            vec3 activeAxis = step(vec3(0.05), triW);
+            triW *= activeAxis;
+            float triWSum = triW.x + triW.y + triW.z;
+            if (triWSum > 0.0001)
+                triW /= triWSum;
+            else
+                triW = vec3(0.0, 1.0, 0.0);
+
             vec4 albH = needAlbedoH ? vec4(0.0) : vec4(1.0, 1.0, 1.0, 0.5);
             vec3 arm = hasARMTex ? vec3(0.0) : vec3(1.0);
             vec3 triNorm = hasNormalTex ? vec3(0.0) : geomN;
 
-            if (triW.y > 0.002)
+            if (triW.y > 0.04)
             {
                 if (needAlbedoH) albH += SampleArrayAntiTiled(u_AlbedoHeightArray, fLayer, uvY, ddxY, ddyY, macroBlend) * triW.y;
                 if (hasARMTex)   arm  += SampleArrayAntiTiled(u_ARMArray, fLayer, uvY, ddxY, ddyY, macroBlend).rgb * triW.y;
@@ -192,7 +202,7 @@ TerrainSurfaceSample EvaluateTerrainLayers(
                     triNorm += tNormY * triW.y;
                 }
             }
-            if (triW.x > 0.002)
+            if (triW.x > 0.04)
             {
                 vec2 uvX = worldPos.zy * vec2(-1.0, 1.0) * tileScale + tileOffset;
                 vec2 ddxX = dPosX.zy * vec2(-1.0, 1.0) * tileScale;
@@ -207,7 +217,7 @@ TerrainSurfaceSample EvaluateTerrainLayers(
                     triNorm += tNormX * triW.x;
                 }
             }
-            if (triW.z > 0.002)
+            if (triW.z > 0.04)
             {
                 vec2 uvZ = worldPos.xy * tileScale + tileOffset;
                 vec2 ddxZ = dPosX.xy * tileScale;
@@ -280,6 +290,17 @@ TerrainSurfaceSample EvaluateTerrainLayers(
     surf.metallic = clamp(surf.metallic, 0.0, 1.0);
     surf.ao = clamp(surf.ao, 0.0, 1.0);
     return surf;
+}
+
+TerrainSurfaceSample EvaluateTerrainLayers(
+    vec2 terrainUV,
+    vec3 worldPos,
+    vec3 geomN,
+    vec3 geomT,
+    vec3 geomB,
+    float distToCam)
+{
+    return EvaluateTerrainLayers(terrainUV, worldPos, geomN, geomT, geomB, distToCam, false);
 }
 
 #endif

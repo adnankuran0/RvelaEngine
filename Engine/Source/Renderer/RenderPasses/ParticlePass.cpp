@@ -33,20 +33,19 @@ void ParticlePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (pCommands.empty()) return;
 
     auto& resourceRegistry = frame.registry;
-    auto screenFBO = resourceRegistry.Get("ScreenBuffer")->id;
-    auto intermediateFBO = resourceRegistry.Get("IntermediateBuffer")->id;
+    auto screenFBO = resourceRegistry.GetID(RenderTargetID::ScreenBuffer);
+    auto intermediateFBO = resourceRegistry.GetID(RenderTargetID::IntermediateBuffer);
 
     glBindFramebuffer(GL_FRAMEBUFFER, screenFBO);
     glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
 
     auto& packedData = ctx.scene->GetParticleSystem().GetPackedInstanceBuffer();
 
-    // Particle sorting (mix mode only)
     glm::vec3 camPos = ctx.camera->Position;
     for (const auto& cmd : pCommands)
     {
-        if (cmd.instanceCount <= 1) continue;
-        if (cmd.material->GetBlendMode() != BlendMode::Mix) continue;
+        if (cmd.instanceCount <= 1 || !cmd.material) continue;
+        if (cmd.material->data.blendMode != BlendMode::Mix) continue;
 
         auto begin = packedData.begin() + cmd.instanceOffset;
         auto end = begin + cmd.instanceCount;
@@ -68,8 +67,8 @@ void ParticlePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     shader.setVec3("ambientColor", env.Lighting_AmbientColor);
     shader.setFloat("ambientIntensity", env.Lighting_AmbientIntensity);
 
-    auto i_DirectionalShadowMap = resourceRegistry.Get("DirectionalShadowMap")->id;
-    auto i_PointShadowMap = resourceRegistry.Get("PointShadowMap")->id;
+    auto i_DirectionalShadowMap = resourceRegistry.GetID(RenderTargetID::DirectionalShadowMap);
+    auto i_PointShadowMap = resourceRegistry.GetID(RenderTargetID::PointShadowMap);
 
     constexpr int DIR_SHADOW_MAP_SLOT = 6;
     constexpr int POINT_SHADOW_MAP_SLOT = 7;
@@ -80,85 +79,54 @@ void ParticlePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     shader.setInt("pointShadowMap", POINT_SHADOW_MAP_SLOT);
     glBindTextureUnit(POINT_SHADOW_MAP_SLOT, i_PointShadowMap);
 
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-
-    auto ApplyCullMode = [](CullMode mode) {
-        if (mode == CullMode::Disabled) {
-            glDisable(GL_CULL_FACE);
-        }
-        else {
-            glEnable(GL_CULL_FACE);
-            glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
-        }
-        };
-
-    auto ApplyBlendMode = [](BlendMode mode) {
-        switch (mode) {
-        case BlendMode::Mix:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glBlendEquation(GL_FUNC_ADD);
-            break;
-        case BlendMode::Add:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glBlendEquation(GL_FUNC_ADD);
-            break;
-        case BlendMode::Subtract:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glBlendEquation(GL_FUNC_REVERSE_SUBTRACT);
-            break;
-        case BlendMode::Multiply:
-            glBlendFunc(GL_DST_COLOR, GL_ZERO);
-            glBlendEquation(GL_FUNC_ADD);
-            break;
-        }
-        };
+    frame.stateCache.SetDepthTest(true);
+    frame.stateCache.SetDepthWrite(false);
 
     for (const auto& cmd : pCommands) {
-        auto* material = cmd.material;
+        if (!cmd.material || !cmd.mesh) continue;
+        const auto& mat = *cmd.material;
+        const auto& d = mat.data;
 
-        ApplyCullMode(material->GetCullMode());
-        ApplyBlendMode(material->GetBlendMode());
+        frame.stateCache.SetCullMode(d.cullMode);
+        frame.stateCache.SetBlend(true, d.blendMode);
 
-        shader.setVec4("albedoColor", material->GetAlbedoColor());
-        shader.setVec3("emmisiveColor", material->GetEmissiveColor());
-        shader.setFloat("emmisiveIntensity", material->GetEmissiveIntensity());
-        shader.setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
-        shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
+        shader.setVec4("albedoColor", d.albedoColor);
+        shader.setVec3("emmisiveColor", d.emissiveColor);
+        shader.setFloat("emmisiveIntensity", d.emissiveIntensity);
+        shader.setInt("transparencyMode", static_cast<int>(d.transparencyMode));
+        shader.setFloat("alphaCutoff", d.alphaCutoff);
 
-        shader.setVec2("UVScale", material->GetUVScale());
-        shader.setVec2("UVOffset", material->GetUVOffset());
+        shader.setVec2("UVScale", d.UVScale);
+        shader.setVec2("UVOffset", d.UVOffset);
 
-        shader.setBool("receiveShadows", material->GetReceiveShadows());
-        shader.setInt("shadingMode", static_cast<int>(material->GetShadingMode()));
-        shader.setInt("billboardMode", static_cast<int>(material->GetBillboardMode()));
+        shader.setBool("receiveShadows", d.receiveShadows);
+        shader.setInt("shadingMode", static_cast<int>(d.shadingMode));
+        shader.setInt("billboardMode", static_cast<int>(d.billboardMode));
         shader.setInt("instanceOffset", cmd.instanceOffset);
 
-        if (material->IsUsingAlbedoMap() && material->GetAlbedoTexture()) {
+        if (mat.usesAlbedoMap && mat.albedoTexID != 0) {
             shader.setInt("albedoMap", 0);
-            TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-            material->GetSampler().Bind(0);
+            frame.stateCache.BindTexture2D(0, mat.albedoTexID);
+            frame.stateCache.BindSampler(0, mat.samplerID);
             shader.setBool("useAlbedoMap", true);
         }
         else {
             shader.setBool("useAlbedoMap", false);
-            glBindSampler(0, 0);
+            frame.stateCache.BindSampler(0, 0);
         }
 
         cmd.mesh->Bind();
         glDrawElementsInstanced(GL_TRIANGLES, cmd.mesh->indexCount, GL_UNSIGNED_INT, 0, cmd.instanceCount);
 
-        glBindSampler(0, 0);
+        frame.stateCache.BindSampler(0, 0);
     }
 
-    glBindSampler(0, 0);
-    glBindTextureUnit(0, 0);
+    frame.stateCache.BindSampler(0, 0);
+    frame.stateCache.BindTexture2D(0, 0);
 
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
+    frame.stateCache.SetDepthWrite(true);
+    frame.stateCache.SetBlend(false);
+    frame.stateCache.SetCullMode(CullMode::Back);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, intermediateFBO);

@@ -92,8 +92,8 @@ glm::mat4 GizmoPass::CalculateBillboardTransform(const glm::vec3& worldPos, cons
 
 void GizmoPass::DrawEditorIconsVisual(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes) return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, finalFboRes->id);
@@ -155,7 +155,7 @@ void GizmoPass::DrawEditorIconsVisual(const RenderContext& ctx, RenderFrame& fra
 }
 void GizmoPass::DrawEditorIconsPicking(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* entityBufferRes = frame.registry.Get("EntityBuffer");
+    auto* entityBufferRes = frame.registry.Get(RenderTargetID::EntityBuffer);
     if (entityBufferRes) {
         GLenum pickBuffer = GL_COLOR_ATTACHMENT3;
         glNamedFramebufferDrawBuffers(entityBufferRes->id, 1, &pickBuffer);
@@ -219,8 +219,8 @@ void GizmoPass::DrawEditorIconsPicking(const RenderContext& ctx, RenderFrame& fr
 }
 void GizmoPass::DrawCameraFrustum(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes) return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, finalFboRes->id);
@@ -256,8 +256,8 @@ void GizmoPass::DrawCameraFrustum(const RenderContext& ctx, RenderFrame& frame)
 
 void GizmoPass::DrawDirectionalLightArrow(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes) return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, finalFboRes->id);
@@ -320,8 +320,8 @@ void GizmoPass::DrawDirectionalLightArrow(const RenderContext& ctx, RenderFrame&
 
 void GizmoPass::DrawSpotLightCone(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes) return;
 
     auto& registry = ctx.scene->GetRegistry();
@@ -423,8 +423,8 @@ void GizmoPass::DrawSpotLightCone(const RenderContext& ctx, RenderFrame& frame)
 
 void GizmoPass::DrawDecalGizmo(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes) return;
 
     auto& registry = ctx.scene->GetRegistry();
@@ -516,8 +516,8 @@ void GizmoPass::DrawDecalGizmo(const RenderContext& ctx, RenderFrame& frame)
 
 void GizmoPass::DrawReflectionProbeGizmo(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes) return;
 
     auto& registry = ctx.scene->GetRegistry();
@@ -583,8 +583,8 @@ void GizmoPass::DrawSelectionAABB(const RenderContext& ctx, RenderFrame& frame)
     if (selected.empty() || !ctx.camera || !ctx.scene)
         return;
 
-    auto* finalFboRes = frame.registry.Get("FinalFramebuffer");
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!finalFboRes || !depthTexRes)
         return;
 

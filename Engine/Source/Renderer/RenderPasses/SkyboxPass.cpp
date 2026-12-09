@@ -38,7 +38,7 @@ void SkyboxPass::Init(const RenderContext& ctx, RenderFrame& frame)
         }
     }
 
-    frame.registry.Register("SkyboxTexture", { RenderResourceType::Texture, skybox.GetEnvironmentMap() });
+    frame.registry.Register(RenderTargetID::SkyboxTexture, { RenderResourceType::Texture, skybox.GetEnvironmentMap() });
 }
 
 SkyboxPass::~SkyboxPass()
@@ -47,7 +47,7 @@ SkyboxPass::~SkyboxPass()
 
 void SkyboxPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto screenFBO = frame.registry.Get("ScreenBuffer")->id;
+    auto screenFBO = frame.registry.Get(RenderTargetID::ScreenBuffer)->id;
     auto& skybox = ctx.environment->GetSkybox();
     skybox.SetSkyMode(ctx.environment->Sky_Mode);
 
@@ -76,6 +76,6 @@ void SkyboxPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         skybox.Render(proj, ctx.camera->GetViewMatrix(), screenFBO);
     }
 
-    frame.registry.Register("SkyboxTexture", { RenderResourceType::Texture, skybox.GetEnvironmentMap() });
+    frame.registry.Register(RenderTargetID::SkyboxTexture, { RenderResourceType::Texture, skybox.GetEnvironmentMap() });
 }
 

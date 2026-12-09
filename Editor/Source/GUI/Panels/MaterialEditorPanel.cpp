@@ -6,6 +6,7 @@
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
 #include "Asset/Types/ShaderAsset.h"
+#include "Renderer/Renderer.h"
 #include "Asset/Types/TextureAsset.h"
 #include "AssetImporters/MaterialSerializer.h"
 #include "GUI/Panels/Inspector/InspectorUIUtils.h"
@@ -113,6 +114,8 @@ void MaterialEditorPanel::RevertCurrentMaterial()
 void MaterialEditorPanel::MarkDirty(Engine* engine)
 {
     m_IsDirty = true;
+    if (m_CurrentMaterial)
+        m_CurrentMaterial->BumpVersion();
 
     if (m_AutoSave)
     {
@@ -454,7 +457,8 @@ void MaterialEditorPanel::Draw(Engine* engine)
                 if (ImGui::SmallButton("Recompile##matshaderrecompile"))
                 {
                     auto sPath = AssetManager::Get().GetRegistry().GetPath(asset->customShaderUUID);
-                    shaderAsset->ReloadAndCompile(sPath);
+                    shaderAsset->ReloadSource(sPath);
+                    Renderer::GetResourceManager().GetOrCompileShader(shaderAsset);
                 }
 
                 if (!shaderAsset->compileSuccess && !shaderAsset->compileError.empty())

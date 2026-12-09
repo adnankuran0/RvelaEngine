@@ -1,19 +1,16 @@
 #pragma once
 #include "Asset/Asset.h"
 #include "Asset/AssetUUID.h"
+#include "Asset/Types/MaterialData.h"
 #include "Core/Ref.h"
-#include "Renderer/Sampler.h"
-#include <glm/glm.hpp>
-#include "Renderer/RenderTypes.h"
-#include "Renderer/CustomShaderGenerator.h"
-#include <unordered_map>
+#include <atomic>
 
 namespace rv {
 
 class TextureAsset;
 class ShaderAsset;
 
-class MaterialAsset : public Asset
+class MaterialAsset : public Asset, public MaterialData
 {
 public:
     explicit MaterialAsset(AssetUUID uuid) : Asset(uuid) {}
@@ -22,105 +19,16 @@ public:
     {
         if (this == &other) return *this;
         InvalidateTextureCache();
-        customShaderUUID = other.customShaderUUID;
-        customUniforms = other.customUniforms;
-        albedoTextureUUID = other.albedoTextureUUID;
-        normalTextureUUID = other.normalTextureUUID;
-        metallicTextureUUID = other.metallicTextureUUID;
-        roughnessTextureUUID = other.roughnessTextureUUID;
-        aoTextureUUID = other.aoTextureUUID;
-        heightTextureUUID = other.heightTextureUUID;
-        armTextureUUID = other.armTextureUUID;
-        shadingMode = other.shadingMode;
-        receiveShadows = other.receiveShadows;
-        transparencyMode = other.transparencyMode;
-        blendMode = other.blendMode;
-        cullMode = other.cullMode;
-        alphaCutoff = other.alphaCutoff;
-        billboardMode = other.billboardMode;
-        albedoColor = other.albedoColor;
-        emissiveColor = other.emissiveColor;
-        emissiveIntensity = other.emissiveIntensity;
-        metallic = other.metallic;
-        specular = other.specular;
-        roughness = other.roughness;
-        ao = other.ao;
-        normalScale = other.normalScale;
-        heightScale = other.heightScale;
-        invertHeight = other.invertHeight;
-        UVScale = other.UVScale;
-        UVOffset = other.UVOffset;
-        useTriplanar = other.useTriplanar;
-        useWorldTriplanar = other.useWorldTriplanar;
-        triplanarSharpness = other.triplanarSharpness;
-        useAlbedoMap = other.useAlbedoMap;
-        useNormalMap = other.useNormalMap;
-        useMetallicMap = other.useMetallicMap;
-        useRoughnessMap = other.useRoughnessMap;
-        useAOMap = other.useAOMap;
-        useHeightMap = other.useHeightMap;
-        useARMMap = other.useARMMap;
-        samplerDesc = other.samplerDesc;
-        hasOutline = other.hasOutline;
-        outlineColor = other.outlineColor;
-        outlineWidth = other.outlineWidth;
-        outlineFixedSize = other.outlineFixedSize;
-        outlineXRay = other.outlineXRay;
+        static_cast<MaterialData&>(*this) = static_cast<const MaterialData&>(other);
+        BumpVersion();
         return *this;
     }
 
-    AssetUUID customShaderUUID = AssetUUID::Invalid();
-    std::unordered_map<std::string, CustomUniformValue> customUniforms;
+    MaterialData& GetData() noexcept { return *this; }
+    const MaterialData& GetData() const noexcept { return *this; }
 
-    AssetUUID albedoTextureUUID;
-    AssetUUID normalTextureUUID;
-    AssetUUID metallicTextureUUID;
-    AssetUUID roughnessTextureUUID;
-    AssetUUID aoTextureUUID;
-    AssetUUID heightTextureUUID;
-    AssetUUID armTextureUUID;
-
-    ShadingMode shadingMode = ShadingMode::Lit;
-    bool receiveShadows = true;
-
-    TransparencyMode transparencyMode = TransparencyMode::Opaque;
-    BlendMode blendMode = BlendMode::Mix;
-    CullMode cullMode = CullMode::Back;
-    float alphaCutoff = 0.5f;
-
-    BillboardMode billboardMode = BillboardMode::Disabled;
-
-    glm::vec4 albedoColor = glm::vec4(1.0f);
-    glm::vec3 emissiveColor = glm::vec3(0.0f);
-    float emissiveIntensity = 0.0f;
-    float metallic = 0.0f;
-    float specular = 1.0f;
-    float roughness = 1.0f;
-    float ao = 1.0f;
-    float normalScale = 1.0f;
-    float heightScale = 0.05f;
-    bool invertHeight = false;
-    glm::vec2 UVScale = glm::vec2(1.0f);
-    glm::vec2 UVOffset = glm::vec2(0.0f);
-    bool useTriplanar = false;
-    bool useWorldTriplanar = false;
-    float triplanarSharpness = 4.0f;
-
-    bool useAlbedoMap = false;
-    bool useNormalMap = false;
-    bool useMetallicMap = false;
-    bool useRoughnessMap = false;
-    bool useAOMap = false;
-    bool useHeightMap = false;
-    bool useARMMap = false;
-
-    SamplerDesc samplerDesc;
-
-    bool hasOutline = false;
-    glm::vec4 outlineColor = glm::vec4(1.0f, 0.7f, 0.1f, 1.0f);
-    float outlineWidth = 2.0f;
-    bool outlineFixedSize = true;
-    bool outlineXRay = false;
+    uint64_t GetVersion() const noexcept { return m_Version.load(std::memory_order_acquire); }
+    void BumpVersion() noexcept { m_Version.fetch_add(1, std::memory_order_release); }
 
     bool IsValid() const { return true; }
 
@@ -147,6 +55,7 @@ public:
 
 private:
     friend class MaterialLoader;
+    std::atomic<uint64_t> m_Version{ 1 };
     mutable Ref<TextureAsset> m_ResolvedAlbedoTex;
     mutable Ref<TextureAsset> m_ResolvedNormalTex;
     mutable Ref<TextureAsset> m_ResolvedMetallicTex;

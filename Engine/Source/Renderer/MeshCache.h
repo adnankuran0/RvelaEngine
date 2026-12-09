@@ -4,12 +4,11 @@
 #include "Asset/AssetUUID.h"
 #include "Asset/Types/MeshAsset.h"
 #include "Asset/Types/SkeletalMeshAsset.h"
-#include "tsl/robin_map.h"
-#include <list>
 #include <memory>
 
 namespace rv {
 
+// Thin compatibility facade forwarding to Renderer::GetResourceManager()
 class MeshCache
 {
 public:
@@ -19,55 +18,17 @@ public:
         return instance;
     }
 
-    void SetCapacity(size_t capacity) { m_Capacity = capacity; }
-
+    void SetCapacity(size_t capacity);
     std::shared_ptr<GPUMesh> GetOrCreate(const Ref<MeshAsset>& asset);
     std::shared_ptr<GPUMesh> GetOrCreate(const Ref<SkeletalMeshAsset>& asset);
-
-    std::shared_ptr<GPUMesh> GetFallback()
-    {
-        static auto fallback = std::make_shared<GPUMesh>();
-        return fallback;
-    }
-
+    std::shared_ptr<GPUMesh> GetFallback();
     void Remove(const AssetUUID& uuid);
-
-    void Clear()
-    {
-        m_Cache.clear();
-        m_LRUList.clear();
-        m_LRUPosition.clear();
-    }
-
-    size_t GetSize() const { return m_Cache.size(); }
-    size_t GetCapacity() const { return m_Capacity; }
+    void Clear();
+    size_t GetSize() const;
+    size_t GetCapacity() const;
 
 private:
     MeshCache() = default;
-
-    void MoveToFront(const AssetUUID& uuid)
-    {
-        auto posIt = m_LRUPosition.find(uuid);
-        if (posIt == m_LRUPosition.end()) return;
-        m_LRUList.splice(m_LRUList.begin(), m_LRUList, posIt->second);
-        m_LRUPosition[uuid] = m_LRUList.begin();
-    }
-
-    void EvictLRU()
-    {
-        if (m_LRUList.empty()) return;
-
-        AssetUUID lruUUID = m_LRUList.back();
-        m_LRUList.pop_back();
-        m_LRUPosition.erase(lruUUID);
-        m_Cache.erase(lruUUID);
-    }
-
-    size_t m_Capacity = 512;
-
-    tsl::robin_map<AssetUUID, std::shared_ptr<GPUMesh>> m_Cache;
-    std::list<AssetUUID> m_LRUList;
-    tsl::robin_map<AssetUUID, std::list<AssetUUID>::iterator> m_LRUPosition;
 };
 
 }

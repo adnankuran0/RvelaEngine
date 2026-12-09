@@ -21,6 +21,7 @@ void main()
 
 #shader fragment
 #version 460 core
+layout(early_fragment_tests) in;
 
 out vec4 FragColor;
 
@@ -56,6 +57,11 @@ uniform bool useContactShadows;
 uniform bool useIBL;
 uniform float iblIntensity;
 
+uniform bool u_UseTerrainGBuffer = false;
+layout(binding = 16) uniform sampler2D u_EngineNormalTexture;
+layout(binding = 19) uniform sampler2D u_GBufferRoughness;
+layout(binding = 20) uniform sampler2D u_GBufferMetallic;
+
 uniform bool u_ShowBrushRing;
 uniform vec3 u_BrushWorldPos;
 uniform float u_BrushRadius;
@@ -78,12 +84,20 @@ void main()
     ComputeTerrainGeometryFrame(v_TerrainUV, geomN, geomT, geomB);
 
     float distToCam = distance(camPos, v_WorldPos);
-    TerrainSurfaceSample surf = EvaluateTerrainLayers(v_TerrainUV, v_WorldPos, geomN, geomT, geomB, distToCam);
+    TerrainSurfaceSample surf = EvaluateTerrainLayers(v_TerrainUV, v_WorldPos, geomN, geomT, geomB, distToCam, u_UseTerrainGBuffer);
 
     vec3 albedo = surf.albedo;
     vec3 Nmap = surf.worldNormal;
     float roughness = surf.roughness;
     float metallic = surf.metallic;
+    if (u_UseTerrainGBuffer)
+    {
+        vec2 gUV = gl_FragCoord.xy / windowSize;
+        vec3 viewN = texture(u_EngineNormalTexture, gUV).rgb;
+        Nmap = normalize(mat3(invView) * viewN);
+        roughness = texture(u_GBufferRoughness, gUV).r;
+        metallic = texture(u_GBufferMetallic, gUV).r;
+    }
     float ao = surf.ao * SampleScreenSSAO();
 
     vec3 V = normalize(camPos - v_WorldPos);

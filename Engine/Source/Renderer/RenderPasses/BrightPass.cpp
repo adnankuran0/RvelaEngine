@@ -20,7 +20,7 @@ void BrightPass::Init(const RenderContext& ctx, RenderFrame& frame)
 
     m_Framebuffer = Framebuffer(desc);
 
-    frame.registry.Register("BrightTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::BrightTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 void BrightPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -31,7 +31,7 @@ void BrightPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
         return;
 
     m_Framebuffer.Resize(targetWidth, targetHeight);
-    frame.registry.Register("BrightTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::BrightTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 void BrightPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -45,7 +45,7 @@ void BrightPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         OnResize(ctx.viewportWidth, ctx.viewportHeight, frame);
     }
 
-    auto i_ScreenTexture = frame.registry.Get("ScreenTexture")->id;
+    auto i_ScreenTexture = frame.registry.Get(RenderTargetID::ScreenTexture)->id;
     auto& env = *ctx.environment;
 
     glDisable(GL_DEPTH_TEST);

@@ -1,8 +1,13 @@
 #shader vertex
 #version 460 core
+#define USE_MATERIAL_UBO
 
 layout(location = 0) in vec3 aPos;
 layout(location = 3) in vec2 aTexCoords;
+
+#include "Common/Camera.glsl"
+#include "Common/MaterialUBO.glsl"
+#include "Common/InstanceData.glsl"
 
 #ifdef SKELETAL
 layout(location = 4) in uvec4 aBoneIDs;
@@ -12,23 +17,20 @@ const int MAX_BONES = 200;
 uniform mat4 u_BoneMatrices[MAX_BONES];
 #else
 #include "Common/Billboard.glsl"
-uniform int billboardMode;
 #endif
-
-#include "Common/Camera.glsl"
 
 uniform mat4 model;
 uniform mat4 lightSpaceMatrix;
-uniform vec2 UVScale;
-uniform vec2 UVOffset;
 
 out vec2 TexCoords;
+flat out int v_InstanceIdx;
 
 void main() 
 {
     TexCoords = aTexCoords * UVScale + UVOffset;
 
 #ifdef SKELETAL
+    v_InstanceIdx = -1;
     mat4 skinMatrix = mat4(0.0);
     float totalWeight = 0.0;
 
@@ -49,27 +51,31 @@ void main()
     vec4 worldPos = model * skinnedPos;
     gl_Position = lightSpaceMatrix * worldPos;
 #else
-    BillboardTransform bb = CalculateBillboard(billboardMode, model, view, aPos, camPos);
+    int instIdx = (u_UseInstancing != 0) ? (u_InstanceOffset + gl_InstanceID) : -1;
+    v_InstanceIdx = instIdx;
+    mat4 instModel = (instIdx >= 0) ? u_Instances[instIdx].model : model;
+    BillboardTransform bb = CalculateBillboard(billboardMode, instModel, view, aPos, camPos);
     gl_Position = lightSpaceMatrix * bb.worldPos;
 #endif
 }
 
 #shader fragment
 #version 460 core
+#define USE_MATERIAL_UBO
+#include "Common/MaterialUBO.glsl"
+#include "Common/InstanceData.glsl"
 #include "Common/Dither.glsl"
 
 in vec2 TexCoords;
+flat in int v_InstanceIdx;
 
 layout(binding = 0) uniform sampler2D albedoMap;
-uniform bool useAlbedoMap;
-uniform vec4 albedoColor;
-uniform int transparencyMode;
-uniform float alphaCutoff;
 uniform float u_VisibilityFade = 1.0;
 
 void main() 
 {
-    if (u_VisibilityFade < 1.0 && GetDitherThreshold(gl_FragCoord.xy) > u_VisibilityFade)
+    float effVisFade = (v_InstanceIdx >= 0) ? u_Instances[v_InstanceIdx].visibilityFade : u_VisibilityFade;
+    if (effVisFade < 1.0 && GetDitherThreshold(gl_FragCoord.xy) > effVisFade)
         discard;
 
     if (transparencyMode == 1)

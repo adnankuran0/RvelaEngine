@@ -94,9 +94,9 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (frame.decalCommands.empty())
         return;
 
-    auto* screenRes = frame.registry.Get("ScreenBuffer");
-    auto* depthRes = frame.registry.Get("DepthTexture");
-    auto* normalRes = frame.registry.Get("NormalTexture");
+    auto* screenRes = frame.registry.Get(RenderTargetID::ScreenBuffer);
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
+    auto* normalRes = frame.registry.Get(RenderTargetID::NormalTexture);
 
     if (!screenRes || !depthRes || !normalRes)
         return;
@@ -104,22 +104,10 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindFramebuffer(GL_FRAMEBUFFER, screenRes->id);
     glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
 
-    std::sort(frame.decalCommands.begin(), frame.decalCommands.end(),
-        [](const DecalRenderCommand& a, const DecalRenderCommand& b) {
-            if (a.decal->renderOrder != b.decal->renderOrder)
-                return a.decal->renderOrder < b.decal->renderOrder;
-            return a.distanceToCamera > b.distanceToCamera;
-        });
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glBlendEquation(GL_FUNC_ADD);
-
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_FRONT);
+    frame.stateCache.SetBlend(true, BlendMode::Mix);
+    frame.stateCache.SetDepthTest(false);
+    frame.stateCache.SetDepthWrite(false);
+    frame.stateCache.SetCullMode(CullMode::Front);
 
     Shader& shader = ShaderManager::Get("Decal");
     shader.use();
@@ -135,8 +123,8 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     shader.setBool("useIBL", env.Lighting_IBL);
     shader.setFloat("iblIntensity", env.Lighting_IBLIntensity);
 
-    auto* dirShadowRes = frame.registry.Get("DirectionalShadowMap");
-    auto* pointShadowRes = frame.registry.Get("PointShadowMap");
+    auto* dirShadowRes = frame.registry.Get(RenderTargetID::DirectionalShadowMap);
+    auto* pointShadowRes = frame.registry.Get(RenderTargetID::PointShadowMap);
 
     constexpr int DIR_SHADOW_MAP_SLOT = 6;
     constexpr int POINT_SHADOW_MAP_SLOT = 7;
@@ -161,37 +149,32 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         if (ctx.camera && cmd.worldAABB.IsValid() && !ctx.camera->Intersects(cmd.worldAABB))
             continue;
 
-        if (cmd.decal->distanceFade)
+        if (cmd.distanceFade)
         {
-            float maxDistSq = cmd.decal->fadeEnd * cmd.decal->fadeEnd;
+            float maxDistSq = cmd.fadeEnd * cmd.fadeEnd;
             if (cmd.distanceToCamera > maxDistSq)
                 continue;
         }
 
-        glm::mat4 model = cmd.transform->GetWorldMatrix();
-        glm::mat4 invModel = glm::inverse(model);
+        shader.setMat4("u_Model", cmd.worldMatrix);
+        shader.setMat4("u_InvModel", cmd.invWorldMatrix);
 
-        shader.setMat4("u_Model", model);
-        shader.setMat4("u_InvModel", invModel);
+        shader.setVec4("u_Color", cmd.color);
+        shader.setFloat("u_Opacity", cmd.opacity);
+        shader.setFloat("u_AngleCutoff", cmd.angleCutoff);
 
-        shader.setVec4("u_Color", cmd.decal->color);
-        shader.setFloat("u_Opacity", cmd.decal->opacity);
-        shader.setFloat("u_AngleCutoff", cmd.decal->angleCutoff);
+        shader.setBool("u_Lit", cmd.lit);
+        shader.setBool("u_ReceiveShadows", cmd.receiveShadows);
 
-        shader.setBool("u_Lit", cmd.decal->lit);
-        shader.setBool("u_ReceiveShadows", cmd.decal->receiveShadows);
+        shader.setFloat("u_UpperFade", cmd.upperFade);
+        shader.setFloat("u_LowerFade", cmd.lowerFade);
+        shader.setBool("u_DistanceFade", cmd.distanceFade);
+        shader.setFloat("u_FadeStart", cmd.fadeStart);
+        shader.setFloat("u_FadeEnd", cmd.fadeEnd);
 
-        shader.setFloat("u_UpperFade", cmd.decal->upperFade);
-        shader.setFloat("u_LowerFade", cmd.decal->lowerFade);
-        shader.setBool("u_DistanceFade", cmd.decal->distanceFade);
-        shader.setFloat("u_FadeStart", cmd.decal->fadeStart);
-        shader.setFloat("u_FadeEnd", cmd.decal->fadeEnd);
-
-        auto texAsset = cmd.decal->GetTexture();
-        if (texAsset)
+        if (cmd.hasTexture && cmd.textureID != 0)
         {
-            Texture& tex = TextureCache::Get().GetOrCreate(texAsset);
-            glBindTextureUnit(2, tex.GetID());
+            glBindTextureUnit(2, cmd.textureID);
             shader.setBool("u_HasTexture", true);
         }
         else
@@ -211,10 +194,10 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(POINT_SHADOW_MAP_SLOT, 0);
     glBindTextureUnit(IRRADIANCE_MAP_SLOT, 0);
 
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glCullFace(GL_BACK);
+    frame.stateCache.SetBlend(false);
+    frame.stateCache.SetDepthTest(true);
+    frame.stateCache.SetDepthWrite(true);
+    frame.stateCache.SetCullMode(CullMode::Back);
 }
 
 }

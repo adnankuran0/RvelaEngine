@@ -3,9 +3,9 @@
 #include "Asset/Types/ShaderAsset.h"
 #include "Asset/AssetManager.h"
 #include "Core/Log.h"
+#include "Asset/AssetMeta.h"
 #include <fstream>
 #include <sstream>
-#include "Asset/AssetMeta.h"
 
 namespace rv {
 
@@ -27,7 +27,6 @@ Ref<Asset> ShaderLoader::Load(const std::filesystem::path& assetPath, const Asse
     std::error_code ec;
     asset->lastWriteTime = std::filesystem::last_write_time(assetPath, ec);
     asset->source = std::move(source);
-    asset->Compile();
     return asset;
 }
 
@@ -43,7 +42,6 @@ Ref<Asset> ShaderLoader::LoadFromMemory(const uint8_t* data, size_t size, const 
     auto asset = CreateRef<ShaderAsset>(meta.uuid);
     asset->filePath = AssetManager::Get().GetRegistry().GetPath(meta.uuid);
     asset->source = std::move(source);
-    asset->Compile();
     return asset;
 }
 

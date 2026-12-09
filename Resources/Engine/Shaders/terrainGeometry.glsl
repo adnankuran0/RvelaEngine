@@ -21,9 +21,11 @@ void main()
 
 #shader fragment
 #version 460 core
+#ifdef NO_TERRAIN_HOLES
+layout(early_fragment_tests) in;
+#endif
 
 #include "Common/Camera.glsl"
-#define TERRAIN_GBUFFER_ONLY
 #include "Common/TerrainSurface.glsl"
 
 in vec3 v_WorldPos;
@@ -33,13 +35,17 @@ layout(location = 0) out vec3 gNormal;
 layout(location = 1) out float gRoughness;
 layout(location = 2) out float gMetallic;
 layout(location = 3) out uint gEntityID;
+layout(location = 4) out vec4 gAlbedoAO;
 
 uniform uint u_EntityID;
+uniform bool u_ReceiveShadows = true;
 
 void main()
 {
+#ifndef NO_TERRAIN_HOLES
     if (IsTerrainHole(v_TerrainUV))
         discard;
+#endif
 
     vec3 geomN, geomT, geomB;
     ComputeTerrainGeometryFrame(v_TerrainUV, geomN, geomT, geomB);
@@ -51,4 +57,8 @@ void main()
     gRoughness = surf.roughness;
     gMetallic = surf.metallic;
     gEntityID = u_EntityID;
+
+    float encodedAO = clamp(surf.ao, 0.0, 1.0);
+    float packedAlpha = u_ReceiveShadows ? (0.5 + 0.5 * encodedAO) : (0.05 + 0.4 * encodedAO);
+    gAlbedoAO = vec4(surf.albedo, packedAlpha);
 }

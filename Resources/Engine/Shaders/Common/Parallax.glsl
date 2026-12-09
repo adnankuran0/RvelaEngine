@@ -3,9 +3,11 @@
 
 layout(binding = 5) uniform sampler2D heightMap;
 
+#ifndef USE_MATERIAL_UBO
 uniform bool useHeightMap;
 uniform float heightScale;
 uniform bool invertHeight;
+#endif
 
 vec3 getNormalFromHeightMap(vec2 uv, vec2 ddx, vec2 ddy, float scale)
 {

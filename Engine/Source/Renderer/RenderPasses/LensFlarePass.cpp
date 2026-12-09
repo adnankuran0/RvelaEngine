@@ -51,7 +51,7 @@ void LensFlarePass::Init(const RenderContext& ctx, RenderFrame& frame)
     desc.hasDepth = false;
 
     m_Framebuffer = Framebuffer(desc);
-    frame.registry.Register("LensFlareTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::LensFlareTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 
     m_SlotLightIDs.fill(UINT32_MAX);
 
@@ -76,7 +76,7 @@ void LensFlarePass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame
         return;
 
     m_Framebuffer.Resize(targetWidth, targetHeight);
-    frame.registry.Register("LensFlareTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::LensFlareTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 uint32_t LensFlarePass::GetOrAllocateSlot(uint32_t lightID)
@@ -215,7 +215,7 @@ void LensFlarePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     const uint32_t lightCount = static_cast<uint32_t>(flareLights.size());
     glNamedBufferSubData(m_LightSSBO, 0, lightCount * sizeof(FlareLightGPU), flareLights.data());
 
-    auto* depthRes = frame.registry.Get("DepthTexture");
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
     GLuint depthTexID = depthRes ? depthRes->id : 0;
 
     // Occlusion compute pass

@@ -1,6 +1,7 @@
 #include "rvelapch.h"
 #include "CompositePass.h"
 #include "Core/Time.h"
+#include "Renderer/GPUDebug.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/ShaderManager.h"
 #include "Scene/Environment.h"
@@ -20,6 +21,69 @@ CompositePass::~CompositePass()
         glDeleteBuffers(1, &m_AutoExposureSSBO);
         m_AutoExposureSSBO = 0;
     }
+}
+
+void CompositePass::RefreshAutoExposureUniforms()
+{
+    if (!m_AutoExposureUniforms.shader)
+        m_AutoExposureUniforms.shader = &ShaderManager::Get("AutoExposure");
+
+    Shader& s = *m_AutoExposureUniforms.shader;
+    if (m_AutoExposureUniforms.programID == s.ID)
+        return;
+
+    m_AutoExposureUniforms.programID = s.ID;
+    m_AutoExposureUniforms.deltaTime = s.GetUniformLocation("u_DeltaTime");
+    m_AutoExposureUniforms.minExposure = s.GetUniformLocation("u_MinExposure");
+    m_AutoExposureUniforms.maxExposure = s.GetUniformLocation("u_MaxExposure");
+    m_AutoExposureUniforms.speedUp = s.GetUniformLocation("u_SpeedUp");
+    m_AutoExposureUniforms.speedDown = s.GetUniformLocation("u_SpeedDown");
+    m_AutoExposureUniforms.targetLuminance = s.GetUniformLocation("u_TargetLuminance");
+    m_AutoExposureUniforms.reset = s.GetUniformLocation("u_Reset");
+}
+
+void CompositePass::RefreshCompositeUniforms()
+{
+    if (!m_CompositeUniforms.shader)
+        m_CompositeUniforms.shader = &ShaderManager::Get("Composite");
+
+    Shader& s = *m_CompositeUniforms.shader;
+    if (m_CompositeUniforms.programID == s.ID)
+        return;
+
+    m_CompositeUniforms.programID = s.ID;
+    m_CompositeUniforms.autoExposure = s.GetUniformLocation("u_AutoExposure");
+    m_CompositeUniforms.exposure = s.GetUniformLocation("exposure");
+    m_CompositeUniforms.brightness = s.GetUniformLocation("brightness");
+    m_CompositeUniforms.contrast = s.GetUniformLocation("contrast");
+    m_CompositeUniforms.saturation = s.GetUniformLocation("saturation");
+    m_CompositeUniforms.bloomIntensity = s.GetUniformLocation("bloomIntensity");
+    m_CompositeUniforms.vignetteIntensity = s.GetUniformLocation("vignetteIntensity");
+    m_CompositeUniforms.vignetteSmoothness = s.GetUniformLocation("vignetteSmoothness");
+    m_CompositeUniforms.chromaticStrength = s.GetUniformLocation("chromaticStrength");
+    m_CompositeUniforms.fogEnabled = s.GetUniformLocation("u_FogEnabled");
+    m_CompositeUniforms.fogColor = s.GetUniformLocation("u_FogColor");
+    m_CompositeUniforms.fogDensity = s.GetUniformLocation("u_FogDensity");
+    m_CompositeUniforms.fogStart = s.GetUniformLocation("u_FogStart");
+    m_CompositeUniforms.fogEnd = s.GetUniformLocation("u_FogEnd");
+    m_CompositeUniforms.fogMode = s.GetUniformLocation("u_FogMode");
+    m_CompositeUniforms.lensFlareEnabled = s.GetUniformLocation("u_LensFlareEnabled");
+    m_CompositeUniforms.lutEnabled = s.GetUniformLocation("u_LUTEnabled");
+    m_CompositeUniforms.lutIntensity = s.GetUniformLocation("u_LUTIntensity");
+}
+
+void CompositePass::RefreshFXAAUniforms()
+{
+    if (!m_FXAAUniforms.shader)
+        m_FXAAUniforms.shader = &ShaderManager::Get("FXAA");
+
+    Shader& s = *m_FXAAUniforms.shader;
+    if (m_FXAAUniforms.programID == s.ID)
+        return;
+
+    m_FXAAUniforms.programID = s.ID;
+    m_FXAAUniforms.fxaaEnabled = s.GetUniformLocation("u_FXAAEnabled");
+    m_FXAAUniforms.texelSize = s.GetUniformLocation("u_TexelSize");
 }
 
 void CompositePass::Init(const RenderContext& ctx, RenderFrame& frame)
@@ -45,11 +109,19 @@ void CompositePass::Init(const RenderContext& ctx, RenderFrame& frame)
             float padding = 0.0f;
         } initialData;
         glNamedBufferData(m_AutoExposureSSBO, sizeof(initialData), &initialData, GL_DYNAMIC_DRAW);
+        RV_GPU_OBJECT_LABEL(GL_BUFFER, m_AutoExposureSSBO, "AutoExposureSSBO");
     }
 
-    frame.registry.Register("CompositeTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
-    frame.registry.Register("FinalTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
-    frame.registry.Register("FinalFramebuffer", { RenderResourceType::Framebuffer, m_Framebuffer.GetID() });
+    GLuint compTex = m_Framebuffer.GetColorAttachment(0);
+    GLuint compFbo = m_Framebuffer.GetID();
+    frame.registry.Register(RenderTargetID::CompositeTexture, { RenderResourceType::Texture, compTex });
+    frame.registry.Register(RenderTargetID::FinalTexture, { RenderResourceType::Texture, compTex });
+    frame.registry.Register(RenderTargetID::FinalFramebuffer, { RenderResourceType::Framebuffer, compFbo });
+
+    m_RegisteredFinalTex = compTex;
+    m_RegisteredFinalFBO = compFbo;
+    m_FilteredFinalTex = 0;
+    m_AppliedFilterMode = 0;
 }
 
 void CompositePass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -60,9 +132,16 @@ void CompositePass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame
     m_Framebuffer.Resize(width, height);
     m_FXAAFramebuffer.Resize(width, height);
 
-    frame.registry.Register("CompositeTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
-    frame.registry.Register("FinalTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
-    frame.registry.Register("FinalFramebuffer", { RenderResourceType::Framebuffer, m_Framebuffer.GetID() });
+    GLuint compTex = m_Framebuffer.GetColorAttachment(0);
+    GLuint compFbo = m_Framebuffer.GetID();
+    frame.registry.Register(RenderTargetID::CompositeTexture, { RenderResourceType::Texture, compTex });
+    frame.registry.Register(RenderTargetID::FinalTexture, { RenderResourceType::Texture, compTex });
+    frame.registry.Register(RenderTargetID::FinalFramebuffer, { RenderResourceType::Framebuffer, compFbo });
+
+    m_RegisteredFinalTex = compTex;
+    m_RegisteredFinalFBO = compFbo;
+    m_FilteredFinalTex = 0;
+    m_AppliedFilterMode = 0;
 }
 
 void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -82,39 +161,47 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
             float padding = 0.0f;
         } initialData;
         glNamedBufferData(m_AutoExposureSSBO, sizeof(initialData), &initialData, GL_DYNAMIC_DRAW);
+        RV_GPU_OBJECT_LABEL(GL_BUFFER, m_AutoExposureSSBO, "AutoExposureSSBO");
     }
 
     auto& env = *ctx.environment;
 
-    auto* mbRes = frame.registry.Get("MotionBlurTexture");
-    auto i_ScreenTexture = (mbRes && mbRes->id != 0) ? mbRes->id : frame.registry.Get("ScreenTexture")->id;
-    auto i_BloomBlurTexture = frame.registry.Get("BloomTexture")->id;
-    auto* lfRes = frame.registry.Get("LensFlareTexture");
-    auto i_LensFlareTexture = (lfRes && lfRes->id != 0) ? lfRes->id : 0;
-    auto i_SsrTexture = frame.registry.Get("SSRTexture")->id;
-
-    auto i_DepthTexture = frame.registry.Get("DepthTexture")->id;
+    auto* mbRes = frame.registry.Get(RenderTargetID::MotionBlurTexture);
+    GLuint i_ScreenTexture = (mbRes && mbRes->id != 0) ? mbRes->id : frame.registry.GetID(RenderTargetID::ScreenTexture);
+    GLuint i_BloomBlurTexture = frame.registry.GetID(RenderTargetID::BloomTexture);
+    auto* lfRes = frame.registry.Get(RenderTargetID::LensFlareTexture);
+    GLuint i_LensFlareTexture = (lfRes && lfRes->id != 0) ? lfRes->id : 0;
+    GLuint i_SsrTexture = frame.registry.GetID(RenderTargetID::SSRTexture);
+    GLuint i_DepthTexture = frame.registry.GetID(RenderTargetID::DepthTexture);
 
     if (env.PostProcess_AutoExposure)
     {
-        Shader& autoExposureShader = ShaderManager::Get("AutoExposure");
+        RefreshAutoExposureUniforms();
+        Shader& autoExposureShader = *m_AutoExposureUniforms.shader;
         autoExposureShader.use();
-        autoExposureShader.setFloat("u_DeltaTime", std::clamp(Time::GetDeltaTime(), 0.0001f, 0.1f));
-        autoExposureShader.setFloat("u_MinExposure", env.PostProcess_AutoExposureMin);
-        autoExposureShader.setFloat("u_MaxExposure", env.PostProcess_AutoExposureMax);
-        autoExposureShader.setFloat("u_SpeedUp", env.PostProcess_AutoExposureSpeedUp);
-        autoExposureShader.setFloat("u_SpeedDown", env.PostProcess_AutoExposureSpeedDown);
-        autoExposureShader.setFloat("u_TargetLuminance", env.PostProcess_AutoExposureTarget);
-        autoExposureShader.setBool("u_Reset", m_FirstFrame);
+
+        if (m_AutoExposureUniforms.deltaTime != -1)
+            glUniform1f(m_AutoExposureUniforms.deltaTime, std::clamp(Time::GetDeltaTime(), 0.0001f, 0.1f));
+        if (m_AutoExposureUniforms.minExposure != -1)
+            glUniform1f(m_AutoExposureUniforms.minExposure, env.PostProcess_AutoExposureMin);
+        if (m_AutoExposureUniforms.maxExposure != -1)
+            glUniform1f(m_AutoExposureUniforms.maxExposure, env.PostProcess_AutoExposureMax);
+        if (m_AutoExposureUniforms.speedUp != -1)
+            glUniform1f(m_AutoExposureUniforms.speedUp, env.PostProcess_AutoExposureSpeedUp);
+        if (m_AutoExposureUniforms.speedDown != -1)
+            glUniform1f(m_AutoExposureUniforms.speedDown, env.PostProcess_AutoExposureSpeedDown);
+        if (m_AutoExposureUniforms.targetLuminance != -1)
+            glUniform1f(m_AutoExposureUniforms.targetLuminance, env.PostProcess_AutoExposureTarget);
+        if (m_AutoExposureUniforms.reset != -1)
+            glUniform1i(m_AutoExposureUniforms.reset, m_FirstFrame ? 1 : 0);
         m_FirstFrame = false;
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_AutoExposureSSBO);
+        glBindSampler(0, 0);
         glBindTextureUnit(0, i_ScreenTexture);
 
         autoExposureShader.dispatch(1, 1, 1);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
-
-        glBindTextureUnit(0, 0);
     }
     else
     {
@@ -122,38 +209,49 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     }
 
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
 
     m_Framebuffer.BindViewport();
-    glClear(GL_COLOR_BUFFER_BIT);
 
-    Shader& compositeShader = ShaderManager::Get("Composite");
+    RefreshCompositeUniforms();
+    Shader& compositeShader = *m_CompositeUniforms.shader;
     compositeShader.use();
-    compositeShader.setBool("u_AutoExposure", env.PostProcess_AutoExposure);
-    compositeShader.setFloat("exposure", env.PostProcess_Exposure);
-    compositeShader.setFloat("brightness", env.PostProcess_Brightness);
-    compositeShader.setFloat("contrast", env.PostProcess_Contrast);
-    compositeShader.setFloat("saturation", env.PostProcess_Saturation);
-    compositeShader.setFloat("bloomIntensity", env.Bloom ? env.Bloom_Intensity : 0.0f);
-    compositeShader.setFloat("vignetteIntensity", env.PostProcess_VignetteIntensity);
-    compositeShader.setFloat("vignetteSmoothness", env.PostProcess_VignetteSmoothness);
-    compositeShader.setFloat("chromaticStrength", env.PostProcess_ChromaticStrength);
 
-    compositeShader.setBool("u_FogEnabled", env.Fog_Enabled);
-    compositeShader.setVec3("u_FogColor", env.Fog_Color);
-    compositeShader.setFloat("u_FogDensity", env.Fog_Density);
-    compositeShader.setFloat("u_FogStart", env.Fog_Start);
-    compositeShader.setFloat("u_FogEnd", env.Fog_End);
-    compositeShader.setInt("u_FogMode", env.Fog_Mode);
+    if (m_CompositeUniforms.autoExposure != -1)
+        glUniform1i(m_CompositeUniforms.autoExposure, env.PostProcess_AutoExposure ? 1 : 0);
+    if (m_CompositeUniforms.exposure != -1)
+        glUniform1f(m_CompositeUniforms.exposure, env.PostProcess_Exposure);
+    if (m_CompositeUniforms.brightness != -1)
+        glUniform1f(m_CompositeUniforms.brightness, env.PostProcess_Brightness);
+    if (m_CompositeUniforms.contrast != -1)
+        glUniform1f(m_CompositeUniforms.contrast, env.PostProcess_Contrast);
+    if (m_CompositeUniforms.saturation != -1)
+        glUniform1f(m_CompositeUniforms.saturation, env.PostProcess_Saturation);
+    if (m_CompositeUniforms.bloomIntensity != -1)
+        glUniform1f(m_CompositeUniforms.bloomIntensity, env.Bloom ? env.Bloom_Intensity : 0.0f);
+    if (m_CompositeUniforms.vignetteIntensity != -1)
+        glUniform1f(m_CompositeUniforms.vignetteIntensity, env.PostProcess_VignetteIntensity);
+    if (m_CompositeUniforms.vignetteSmoothness != -1)
+        glUniform1f(m_CompositeUniforms.vignetteSmoothness, env.PostProcess_VignetteSmoothness);
+    if (m_CompositeUniforms.chromaticStrength != -1)
+        glUniform1f(m_CompositeUniforms.chromaticStrength, env.PostProcess_ChromaticStrength);
 
-    compositeShader.setInt("screenTexture", 0);
-    compositeShader.setInt("bloomTexture", 1);
-    compositeShader.setInt("ssrTexture", 2);
-    compositeShader.setInt("depthTexture", 3);
-    compositeShader.setInt("lutTexture", 4);
-    compositeShader.setInt("lensFlareTexture", 5);
-    compositeShader.setBool("u_LensFlareEnabled", env.LensFlare && i_LensFlareTexture != 0);
+    if (m_CompositeUniforms.fogEnabled != -1)
+        glUniform1i(m_CompositeUniforms.fogEnabled, env.Fog_Enabled ? 1 : 0);
+    if (m_CompositeUniforms.fogColor != -1)
+        glUniform3f(m_CompositeUniforms.fogColor, env.Fog_Color.x, env.Fog_Color.y, env.Fog_Color.z);
+    if (m_CompositeUniforms.fogDensity != -1)
+        glUniform1f(m_CompositeUniforms.fogDensity, env.Fog_Density);
+    if (m_CompositeUniforms.fogStart != -1)
+        glUniform1f(m_CompositeUniforms.fogStart, env.Fog_Start);
+    if (m_CompositeUniforms.fogEnd != -1)
+        glUniform1f(m_CompositeUniforms.fogEnd, env.Fog_End);
+    if (m_CompositeUniforms.fogMode != -1)
+        glUniform1i(m_CompositeUniforms.fogMode, env.Fog_Mode);
+    if (m_CompositeUniforms.lensFlareEnabled != -1)
+        glUniform1i(m_CompositeUniforms.lensFlareEnabled, (env.LensFlare && i_LensFlareTexture != 0) ? 1 : 0);
 
-    for (int s = 0; s < 6; ++s)
+    for (GLuint s = 0; s < 6; ++s)
         glBindSampler(s, 0);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_AutoExposureSSBO);
@@ -172,18 +270,25 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         {
             auto& tex = TextureCache::Get().GetOrCreate(texAsset);
             lutTexID = tex.GetID();
-            glTextureParameteri(lutTexID, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTextureParameteri(lutTexID, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTextureParameteri(lutTexID, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTextureParameteri(lutTexID, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            if (lutTexID != 0 && lutTexID != m_ConfiguredLUTTexID)
+            {
+                glTextureParameteri(lutTexID, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTextureParameteri(lutTexID, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTextureParameteri(lutTexID, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTextureParameteri(lutTexID, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                m_ConfiguredLUTTexID = lutTexID;
+            }
         }
         else
         {
             useLUT = false;
         }
     }
-    compositeShader.setBool("u_LUTEnabled", useLUT);
-    compositeShader.setFloat("u_LUTIntensity", env.PostProcess_LUTIntensity);
+
+    if (m_CompositeUniforms.lutEnabled != -1)
+        glUniform1i(m_CompositeUniforms.lutEnabled, useLUT ? 1 : 0);
+    if (m_CompositeUniforms.lutIntensity != -1)
+        glUniform1f(m_CompositeUniforms.lutIntensity, env.PostProcess_LUTIntensity);
 
     if (lutTexID == 0)
         lutTexID = TextureCache::Get().GetWhiteTexture().GetID();
@@ -192,51 +297,56 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     Renderer::DrawFullScreenQuad();
 
-    for (int s = 0; s < 6; ++s)
-        glBindTextureUnit(s, 0);
-
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
-
     bool useFXAA = false;
+    GLenum filterMode = GL_NEAREST;
     if (ProjectManager::IsProjectLoaded())
     {
-        useFXAA = ProjectManager::GetActiveProject()->GetSettings().fxaaEnabled;
+        const auto& settings = ProjectManager::GetActiveProject()->GetSettings();
+        useFXAA = settings.fxaaEnabled;
+        filterMode = (settings.scalingFilter == ScalingFilter::Linear) ? GL_LINEAR : GL_NEAREST;
     }
+
+    GLuint finalTex = m_Framebuffer.GetColorAttachment(0);
+    GLuint finalFBO = m_Framebuffer.GetID();
 
     if (useFXAA)
     {
         m_FXAAFramebuffer.BindViewport();
-        glClear(GL_COLOR_BUFFER_BIT);
 
-        Shader& fxaaShader = ShaderManager::Get("FXAA");
+        RefreshFXAAUniforms();
+        Shader& fxaaShader = *m_FXAAUniforms.shader;
         fxaaShader.use();
-        fxaaShader.setInt("u_Texture", 0);
-        fxaaShader.setBool("u_FXAAEnabled", true);
-        fxaaShader.setVec2("u_TexelSize", glm::vec2(1.0f / ctx.viewportWidth, 1.0f / ctx.viewportHeight));
 
-        glBindTextureUnit(0, m_Framebuffer.GetColorAttachment(0));
+        if (m_FXAAUniforms.fxaaEnabled != -1)
+            glUniform1i(m_FXAAUniforms.fxaaEnabled, 1);
+        if (m_FXAAUniforms.texelSize != -1)
+            glUniform2f(m_FXAAUniforms.texelSize, 1.0f / static_cast<float>(ctx.viewportWidth), 1.0f / static_cast<float>(ctx.viewportHeight));
+
+        glBindTextureUnit(0, finalTex);
         Renderer::DrawFullScreenQuad();
 
-        frame.registry.Register("FinalTexture", { RenderResourceType::Texture, m_FXAAFramebuffer.GetColorAttachment(0) });
-        frame.registry.Register("FinalFramebuffer", { RenderResourceType::Framebuffer, m_FXAAFramebuffer.GetID() });
-    }
-    else
-    {
-        frame.registry.Register("FinalTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
-        frame.registry.Register("FinalFramebuffer", { RenderResourceType::Framebuffer, m_Framebuffer.GetID() });
+        finalTex = m_FXAAFramebuffer.GetColorAttachment(0);
+        finalFBO = m_FXAAFramebuffer.GetID();
     }
 
-    GLuint finalTex = useFXAA ? m_FXAAFramebuffer.GetColorAttachment(0) : m_Framebuffer.GetColorAttachment(0);
-    GLenum filterMode = GL_NEAREST;
-    if (ProjectManager::IsProjectLoaded())
+    if (finalTex != m_RegisteredFinalTex)
     {
-        if (ProjectManager::GetActiveProject()->GetSettings().scalingFilter == ScalingFilter::Linear)
-            filterMode = GL_LINEAR;
-        else
-            filterMode = GL_NEAREST;
+        frame.registry.Register(RenderTargetID::FinalTexture, { RenderResourceType::Texture, finalTex });
+        m_RegisteredFinalTex = finalTex;
     }
-    glTextureParameteri(finalTex, GL_TEXTURE_MIN_FILTER, filterMode);
-    glTextureParameteri(finalTex, GL_TEXTURE_MAG_FILTER, filterMode);
+    if (finalFBO != m_RegisteredFinalFBO)
+    {
+        frame.registry.Register(RenderTargetID::FinalFramebuffer, { RenderResourceType::Framebuffer, finalFBO });
+        m_RegisteredFinalFBO = finalFBO;
+    }
+
+    if (finalTex != m_FilteredFinalTex || filterMode != m_AppliedFilterMode)
+    {
+        glTextureParameteri(finalTex, GL_TEXTURE_MIN_FILTER, filterMode);
+        glTextureParameteri(finalTex, GL_TEXTURE_MAG_FILTER, filterMode);
+        m_FilteredFinalTex = finalTex;
+        m_AppliedFilterMode = filterMode;
+    }
 
     glEnable(GL_DEPTH_TEST);
     Framebuffer::BindDefault();

@@ -31,8 +31,8 @@ void SSAOPass::Init(const RenderContext& ctx, RenderFrame& frame)
     m_RawFramebuffer = Framebuffer(desc);
     m_BlurFramebuffer = Framebuffer(desc);
 
-    frame.registry.Register("SSAOTexture", { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
-    frame.registry.Register("RawSSAOTexture", { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::SSAOTexture, { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::RawSSAOTexture, { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
 }
 
 void SSAOPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -46,8 +46,8 @@ void SSAOPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
     m_RawFramebuffer.Resize(targetWidth, targetHeight);
     m_BlurFramebuffer.Resize(targetWidth, targetHeight);
 
-    frame.registry.Register("SSAOTexture", { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
-    frame.registry.Register("RawSSAOTexture", { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::SSAOTexture, { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::RawSSAOTexture, { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
 }
 
 void SSAOPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -80,12 +80,12 @@ void SSAOPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     {
         m_RawFramebuffer.Resize(targetWidth, targetHeight);
         m_BlurFramebuffer.Resize(targetWidth, targetHeight);
-        frame.registry.Register("SSAOTexture", { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
-        frame.registry.Register("RawSSAOTexture", { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
+        frame.registry.Register(RenderTargetID::SSAOTexture, { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
+        frame.registry.Register(RenderTargetID::RawSSAOTexture, { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
     }
 
-    auto* normalRes = frame.registry.Get("NormalTexture");
-    auto* depthRes = frame.registry.Get("DepthTexture");
+    auto* normalRes = frame.registry.Get(RenderTargetID::NormalTexture);
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (!normalRes || !depthRes || normalRes->id == 0 || depthRes->id == 0)
         return;
 

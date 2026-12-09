@@ -1,49 +1,45 @@
 #include "rvelapch.h"
 #include "TextureCache.h"
+#include "Renderer.h"
 
 using namespace rv;
 
+void TextureCache::SetCapacity(size_t capacity)
+{
+    Renderer::GetResourceManager().SetTextureCapacity(capacity);
+}
+
 Texture& TextureCache::GetOrCreate(const Ref<TextureAsset>& asset)
 {
-    if (!asset)
-    {
-        LOG_WARN("Null texture asset, returning fallback");
-        return GetFallback(); 
-    }
-    const AssetUUID uuid = asset->GetUUID();
+    return Renderer::GetResourceManager().GetOrUploadTexture(asset);
+}
 
-    auto it = m_Cache.find(uuid);
-    if (it != m_Cache.end())
-    {
-        MoveToFront(uuid);
-        return it.value(); 
-    }
+Texture& TextureCache::GetFallback()
+{
+    return Renderer::GetResourceManager().GetFallbackTexture();
+}
 
-    if (m_Cache.size() >= m_Capacity)
-        EvictLRU();
-
-    Texture tex;
-    tex.GenerateFromAsset(asset);
-
-    m_LRUList.push_front(uuid);
-    m_LRUPosition[uuid] = m_LRUList.begin();
-
-    m_Cache.emplace(uuid, std::move(tex));
-
-    return m_Cache.find(uuid).value();
+Texture& TextureCache::GetWhiteTexture()
+{
+    return Renderer::GetResourceManager().GetWhiteTexture();
 }
 
 void TextureCache::Remove(const AssetUUID& uuid)
 {
-    auto it = m_Cache.find(uuid);
-    if (it == m_Cache.end()) return;
+    Renderer::GetResourceManager().RemoveTexture(uuid);
+}
 
-    auto posIt = m_LRUPosition.find(uuid);
-    if (posIt != m_LRUPosition.end())
-    {
-        m_LRUList.erase(posIt->second);
-        m_LRUPosition.erase(posIt);
-    }
+void TextureCache::Clear()
+{
+    Renderer::GetResourceManager().Clear();
+}
 
-    m_Cache.erase(it);
+size_t TextureCache::GetSize() const
+{
+    return Renderer::GetResourceManager().GetTextureCount();
+}
+
+size_t TextureCache::GetCapacity() const
+{
+    return 512;
 }

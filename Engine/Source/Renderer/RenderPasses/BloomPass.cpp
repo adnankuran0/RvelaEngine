@@ -31,12 +31,12 @@ void BloomPass::Init(const RenderContext& ctx, RenderFrame& frame)
         m_DownsampleFBOs.emplace_back(desc);
     }
 
-    frame.registry.Register("BloomTexture", { RenderResourceType::Texture, m_DownsampleFBOs[0].GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::BloomTexture, { RenderResourceType::Texture, m_DownsampleFBOs[0].GetColorAttachment(0) });
 }
 
 void BloomPass::Downsample(const RenderContext& ctx, RenderFrame& frame)
 {
-    auto i_BrightTexture = frame.registry.Get("BrightTexture")->id;
+    auto i_BrightTexture = frame.registry.Get(RenderTargetID::BrightTexture)->id;
     Shader& downsampleShader = ShaderManager::Get("Downsample");
 
     downsampleShader.use();
@@ -101,7 +101,7 @@ void BloomPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
         uint32_t h = std::max(1u, height >> i);
         m_DownsampleFBOs[i].Resize(w, h);
     }
-    frame.registry.Register("BloomTexture", { RenderResourceType::Texture, m_DownsampleFBOs[0].GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::BloomTexture, { RenderResourceType::Texture, m_DownsampleFBOs[0].GetColorAttachment(0) });
 }
 
 void BloomPass::Execute(const RenderContext& ctx, RenderFrame& frame)

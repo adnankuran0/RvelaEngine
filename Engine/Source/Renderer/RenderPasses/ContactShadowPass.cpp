@@ -31,8 +31,8 @@ void ContactShadowPass::Init(const RenderContext& ctx, RenderFrame& frame)
     m_RawFramebuffer = Framebuffer(desc);
     m_BlurFramebuffer = Framebuffer(desc);
 
-    frame.registry.Register("ContactShadowTexture", { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
-    frame.registry.Register("RawContactShadowTexture", { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::ContactShadowTexture, { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::RawContactShadowTexture, { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
 }
 
 void ContactShadowPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -46,8 +46,8 @@ void ContactShadowPass::OnResize(uint32_t width, uint32_t height, RenderFrame& f
     m_RawFramebuffer.Resize(w, h);
     m_BlurFramebuffer.Resize(w, h);
 
-    frame.registry.Register("ContactShadowTexture", { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
-    frame.registry.Register("RawContactShadowTexture", { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::ContactShadowTexture, { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::RawContactShadowTexture, { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
 }
 
 void ContactShadowPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -77,8 +77,8 @@ void ContactShadowPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     {
         m_RawFramebuffer.Resize(targetWidth, targetHeight);
         m_BlurFramebuffer.Resize(targetWidth, targetHeight);
-        frame.registry.Register("ContactShadowTexture", { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
-        frame.registry.Register("RawContactShadowTexture", { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
+        frame.registry.Register(RenderTargetID::ContactShadowTexture, { RenderResourceType::Texture, m_BlurFramebuffer.GetColorAttachment(0) });
+        frame.registry.Register(RenderTargetID::RawContactShadowTexture, { RenderResourceType::Texture, m_RawFramebuffer.GetColorAttachment(0) });
     }
     bool enabled = env.ContactShadows && ctx.directionalLight.has_value() && ctx.directionalLight->castShadows && ctx.directionalLight->contactShadows;
 
@@ -92,8 +92,8 @@ void ContactShadowPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         return;
     }
 
-    auto* depthRes = frame.registry.Get("DepthTexture");
-    auto* normalRes = frame.registry.Get("NormalTexture");
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
+    auto* normalRes = frame.registry.Get(RenderTargetID::NormalTexture);
     if (!depthRes || !normalRes || depthRes->id == 0 || normalRes->id == 0)
         return;
 

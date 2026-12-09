@@ -1,91 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <unordered_map>
+#include "Core/GraphicsTypes.h"
 
 namespace rv
 {
-
-enum class TextureFilter : uint8_t
-{
-    Default = 0,
-    Nearest = 1,
-    Linear = 2,
-    NearestMipmap = 3,
-    LinearMipmap = 4
-};
-
-enum class TextureWrap : uint8_t
-{
-    Default = 0,
-    Repeat = 1,
-    MirroredRepeat = 2,
-    ClampToEdge = 3,
-    ClampToBorder = 4,
-    MirroredClampToEdge = 5
-};
-
-enum class TextureAnisotropy : uint8_t
-{
-    Default = 0,
-    Off = 1,
-    Aniso2x = 2,
-    Aniso4x = 3,
-    Aniso8x = 4,
-    Aniso16x = 5
-};
-
-enum class MinFilter : uint8_t
-{
-    NEAREST,
-    LINEAR,
-    NEAREST_MIPMAP_LINEAR,
-    LINEAR_MIPMAP_LINEAR
-};
-
-enum class MagFilter : uint8_t
-{
-    NEAREST,
-    LINEAR
-};
-
-enum class Wrap : uint8_t
-{
-    REPEAT,
-    MIRRORED_REPEAT,
-    CLAMP_TO_EDGE,
-    CLAMP_TO_BORDER,
-    MIRRORED_CLAMP_TO_EDGE
-};
-
-struct ResolvedSamplerDesc
-{
-    MinFilter minFilter = MinFilter::LINEAR_MIPMAP_LINEAR;
-    MagFilter magFilter = MagFilter::LINEAR;
-    Wrap wrap = Wrap::REPEAT;
-    float anisotropy = 8.0f;
-
-    bool operator==(const ResolvedSamplerDesc& o) const
-    {
-        return minFilter == o.minFilter &&
-               magFilter == o.magFilter &&
-               wrap == o.wrap &&
-               anisotropy == o.anisotropy;
-    }
-};
-
-struct SamplerDesc
-{
-    TextureFilter filter = TextureFilter::Default;
-    TextureWrap repeat = TextureWrap::Default;
-    TextureAnisotropy aniso = TextureAnisotropy::Default;
-
-    MinFilter minFilter = MinFilter::LINEAR_MIPMAP_LINEAR;
-    MagFilter magFilter = MagFilter::LINEAR;
-    Wrap wrap = Wrap::REPEAT;
-    float anisotropy = 8.0f;
-
-    ResolvedSamplerDesc Resolve() const;
-};
 
 class SamplerCache
 {

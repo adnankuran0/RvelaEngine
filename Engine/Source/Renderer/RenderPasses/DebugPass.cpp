@@ -117,8 +117,8 @@ void DebugPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (ctx.scene->GetState() == SceneState::EDIT && DebugRenderer::Get().GetSettings().drawInfiniteGrid)
         DrawInfiniteGrid(ctx);
 
-    GLuint finalFramebuffer = frame.registry.Get("FinalFramebuffer")->id;
-    GLuint depthTexture = frame.registry.Get("DepthTexture")->id;
+    GLuint finalFramebuffer = frame.registry.Get(RenderTargetID::FinalFramebuffer)->id;
+    GLuint depthTexture = frame.registry.Get(RenderTargetID::DepthTexture)->id;
 
     glBindFramebuffer(GL_FRAMEBUFFER, finalFramebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,

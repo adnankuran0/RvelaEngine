@@ -47,7 +47,7 @@ void UniformBuffer::SetData(GLintptr offset, GLsizeiptr size, const void* data)
 
 void UniformBuffer::Bind() const
 {
-    glBindBuffer(GL_UNIFORM_BUFFER, m_ID);
+    glBindBufferBase(GL_UNIFORM_BUFFER, m_Binding, m_ID);
 }
 
 void UniformBuffer::Unbind() const

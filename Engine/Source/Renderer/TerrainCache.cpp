@@ -1673,6 +1673,7 @@ static void BindGrassCustomShaderUniforms(
     Shader& shader,
     const MaterialInstance& inst,
     const ShaderAsset& shaderAsset,
+    const GPUShaderSet& shaderSet,
     bool bindEngineSamplers)
 {
     int nextTextureSlot = 18;
@@ -1685,8 +1686,8 @@ static void BindGrassCustomShaderUniforms(
         {
             if (bindEngineSamplers && uDef.hasCustomSampler)
             {
-                auto itSampler = shaderAsset.samplers.find(uDef.name);
-                if (itSampler != shaderAsset.samplers.end() && itSampler->second)
+                auto itSampler = shaderSet.samplers.find(uDef.name);
+                if (itSampler != shaderSet.samplers.end() && itSampler->second)
                 {
                     if (uDef.engineTexture == EngineTextureType::Screen)
                         itSampler->second->Bind(14);
@@ -1761,8 +1762,8 @@ static void BindGrassCustomShaderUniforms(
 
                 if (uDef.hasCustomSampler)
                 {
-                    auto itSampler = shaderAsset.samplers.find(uDef.name);
-                    if (itSampler != shaderAsset.samplers.end() && itSampler->second)
+                    auto itSampler = shaderSet.samplers.find(uDef.name);
+                    if (itSampler != shaderSet.samplers.end() && itSampler->second)
                         itSampler->second->Bind(nextTextureSlot);
                 }
                 ++nextTextureSlot;
@@ -1776,10 +1777,12 @@ static bool ResolveCustomGrassVariant(
     const TerrainGrassDispatchSlot& slot,
     int passKind,
     Shader*& outShader,
-    Ref<ShaderAsset>& outShaderAsset)
+    Ref<ShaderAsset>& outShaderAsset,
+    std::shared_ptr<GPUShaderSet>& outShaderSet)
 {
     outShader = nullptr;
     outShaderAsset.Reset();
+    outShaderSet.reset();
     if (!slot.materialInstance)
         return false;
 
@@ -1787,16 +1790,21 @@ static bool ResolveCustomGrassVariant(
     if (!cs || !cs->IsValid())
         return false;
 
+    auto shaderSet = Renderer::GetResourceManager().GetOrCompileShader(cs);
+    if (!shaderSet || !shaderSet->IsValid())
+        return false;
+
     Ref<Shader> variant;
-    if (passKind == 0) variant = cs->grassGBufferShader;
-    else if (passKind == 1) variant = cs->grassShader;
-    else variant = cs->grassDirectionalShadowShader;
+    if (passKind == 0) variant = shaderSet->grassGBufferShader;
+    else if (passKind == 1) variant = shaderSet->grassShader;
+    else variant = shaderSet->grassDirectionalShadowShader;
 
     if (!variant || variant->ID == 0)
         return false;
 
     outShader = variant.get();
     outShaderAsset = std::move(cs);
+    outShaderSet = std::move(shaderSet);
     return true;
 }
 
@@ -1866,7 +1874,8 @@ void TerrainCache::RenderGrassGeometry(
         const auto& proto = protos[i];
         Shader* customShader = nullptr;
         Ref<ShaderAsset> customShaderAsset;
-        if (ResolveCustomGrassVariant(slot, 0, customShader, customShaderAsset))
+        std::shared_ptr<GPUShaderSet> customShaderSet;
+        if (ResolveCustomGrassVariant(slot, 0, customShader, customShaderAsset, customShaderSet))
         {
             if (activeShader != customShader)
             {
@@ -1885,7 +1894,7 @@ void TerrainCache::RenderGrassGeometry(
             customShader->setBool("u_AlignToNormal", proto.alignToNormal);
             customShader->setFloat("u_MeshHeight", slot.meshHeight);
             customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
-            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, false);
+            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, *customShaderSet, false);
         }
         else
         {
@@ -1939,7 +1948,8 @@ void TerrainCache::RenderGrassPBR(
         const auto& proto = protos[i];
         Shader* customShader = nullptr;
         Ref<ShaderAsset> customShaderAsset;
-        if (ResolveCustomGrassVariant(slot, 1, customShader, customShaderAsset))
+        std::shared_ptr<GPUShaderSet> customShaderSet;
+        if (ResolveCustomGrassVariant(slot, 1, customShader, customShaderAsset, customShaderSet))
         {
             if (activeShader != customShader)
             {
@@ -1961,7 +1971,7 @@ void TerrainCache::RenderGrassPBR(
             customShader->setBool("u_AlignToNormal", proto.alignToNormal);
             customShader->setFloat("u_MeshHeight", slot.meshHeight);
             customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
-            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, true);
+            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, *customShaderSet, true);
         }
         else
         {
@@ -2040,7 +2050,8 @@ void TerrainCache::RenderGrassDirectionalShadow(
 
         Shader* customShader = nullptr;
         Ref<ShaderAsset> customShaderAsset;
-        if (ResolveCustomGrassVariant(slot, 2, customShader, customShaderAsset))
+        std::shared_ptr<GPUShaderSet> customShaderSet;
+        if (ResolveCustomGrassVariant(slot, 2, customShader, customShaderAsset, customShaderSet))
         {
             if (activeShader != customShader)
             {
@@ -2076,7 +2087,7 @@ void TerrainCache::RenderGrassDirectionalShadow(
                 glBindSampler(0, 0);
                 glBindTextureUnit(0, 0);
             }
-            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, false);
+            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, *customShaderSet, false);
         }
         else
         {

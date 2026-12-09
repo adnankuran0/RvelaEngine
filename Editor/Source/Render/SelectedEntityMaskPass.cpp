@@ -39,8 +39,8 @@ void SelectedEntityMaskPass::Init(const RenderContext& ctx, RenderFrame& frame) 
     m_CurrentWidth = ctx.viewportWidth;
     m_CurrentHeight = ctx.viewportHeight;
 
-    frame.registry.Register("SelectedEntityMask", { RenderResourceType::Texture, o_MaskTexture });
-    frame.registry.Register("SelectedEntityMaskFBO", { RenderResourceType::Framebuffer, m_Framebuffer });
+    frame.registry.Register(RenderTargetID::SelectedEntityMask, { RenderResourceType::Texture, o_MaskTexture });
+    frame.registry.Register(RenderTargetID::SelectedEntityMaskFBO, { RenderResourceType::Framebuffer, m_Framebuffer });
 }
 
 void SelectedEntityMaskPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame) {
@@ -57,8 +57,8 @@ void SelectedEntityMaskPass::OnResize(uint32_t width, uint32_t height, RenderFra
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    frame.registry.Register("SelectedEntityMask", { RenderResourceType::Texture, o_MaskTexture });
-    frame.registry.Register("SelectedEntityMaskFBO", { RenderResourceType::Framebuffer, m_Framebuffer });
+    frame.registry.Register(RenderTargetID::SelectedEntityMask, { RenderResourceType::Texture, o_MaskTexture });
+    frame.registry.Register(RenderTargetID::SelectedEntityMaskFBO, { RenderResourceType::Framebuffer, m_Framebuffer });
 }
 
 void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& frame) {
@@ -93,19 +93,20 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
         }
     };
 
-    auto BindMaterial = [](Shader& shader, MaterialComponent* material) {
-        shader.setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
-        shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-        shader.setVec4("albedoColor", material->GetAlbedoColor());
-        shader.setVec2("UVScale", material->GetUVScale());
-        shader.setVec2("UVOffset", material->GetUVOffset());
+    auto BindMaterial = [](Shader& shader, const GPUMaterial& mat) {
+        const auto& d = mat.data;
+        shader.setInt("transparencyMode", static_cast<int>(d.transparencyMode));
+        shader.setFloat("alphaCutoff", d.alphaCutoff);
+        shader.setVec4("albedoColor", d.albedoColor);
+        shader.setVec2("UVScale", d.UVScale);
+        shader.setVec2("UVOffset", d.UVOffset);
 
-        bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
+        bool useAlb = mat.usesAlbedoMap && mat.albedoTexID != 0;
         shader.setBool("useAlbedoMap", useAlb);
         if (useAlb) {
             shader.setInt("albedoMap", 0);
-            TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-            material->GetSampler().Bind(0);
+            glBindTextureUnit(0, mat.albedoTexID);
+            glBindSampler(0, mat.samplerID);
         }
         else {
             glBindSampler(0, 0);
@@ -155,17 +156,17 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
 
             auto RenderMaskList = [&](const auto& commands) {
                 for (auto& command : commands) {
-                    if (allSelected.find(command.entityID) == allSelected.end())
+                    if (allSelected.find(static_cast<entt::entity>(command.entityId)) == allSelected.end())
                         continue;
+                    if (!command.mesh || !command.material) continue;
 
-                    auto& material = command.material;
-                    ApplyCullMode(material->GetCullMode());
+                    const auto& mat = *command.material;
+                    ApplyCullMode(mat.data.cullMode);
 
-                    glm::mat4 model = command.transform->GetWorldMatrix();
-                    shader.setMat4("model", model);
-                    shader.setInt("billboardMode", static_cast<int>(material->GetBillboardMode()));
+                    shader.setMat4("model", command.worldMatrix);
+                    shader.setInt("billboardMode", static_cast<int>(mat.data.billboardMode));
 
-                    bool useAlb = BindMaterial(shader, material);
+                    bool useAlb = BindMaterial(shader, mat);
 
                     command.mesh->Bind();
                     glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
@@ -189,7 +190,7 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
             std::vector<TerrainCDLODInstance> instances;
             for (const auto& command : frame.terrainCommands)
             {
-                if (allSelected.find(command.entityID) == allSelected.end())
+                if (allSelected.find(static_cast<entt::entity>(command.entityId)) == allSelected.end())
                     continue;
                 if (!command.asset || !command.terrain || !command.transform)
                     continue;
@@ -235,27 +236,26 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
 
             auto RenderSkeletalMaskList = [&](const auto& commands) {
                 for (auto& command : commands) {
-                    if (allSelected.find(command.entityID) == allSelected.end())
+                    if (allSelected.find(static_cast<entt::entity>(command.entityId)) == allSelected.end())
                         continue;
-                    if (!command.mesh || command.mesh->indexCount == 0) continue;
+                    if (!command.mesh || command.mesh->indexCount == 0 || !command.material) continue;
 
-                    auto& material = command.material;
-                    ApplyCullMode(material->GetCullMode());
+                    const auto& mat = *command.material;
+                    ApplyCullMode(mat.data.cullMode);
 
-                    glm::mat4 model = command.transform->GetWorldMatrix();
-                    skeletalShader.setMat4("model", model);
+                    skeletalShader.setMat4("model", command.worldMatrix);
 
-                    if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
+                    if (boneLoc != -1 && command.boneMatrices && command.boneCount > 0)
                     {
                         glUniformMatrix4fv(
                             boneLoc,
-                            static_cast<GLsizei>(command.skeleton->skinningPalette.size()),
+                            static_cast<GLsizei>(command.boneCount),
                             GL_FALSE,
-                            glm::value_ptr(command.skeleton->skinningPalette[0])
+                            glm::value_ptr(command.boneMatrices[0])
                         );
                     }
 
-                    bool useAlb = BindMaterial(skeletalShader, material);
+                    bool useAlb = BindMaterial(skeletalShader, mat);
 
                     command.mesh->Bind();
                     glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
@@ -269,7 +269,7 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
         }
     };
 
-    auto* depthTexRes = frame.registry.Get("DepthTexture");
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
     if (depthTexRes)
     {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexRes->id, 0);
@@ -315,6 +315,6 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
     glDepthMask(GL_TRUE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    frame.registry.Register("SelectedEntityMask", { RenderResourceType::Texture, o_MaskTexture });
-    frame.registry.Register("SelectedEntityMaskFBO", { RenderResourceType::Framebuffer, m_Framebuffer });
+    frame.registry.Register(RenderTargetID::SelectedEntityMask, { RenderResourceType::Texture, o_MaskTexture });
+    frame.registry.Register(RenderTargetID::SelectedEntityMaskFBO, { RenderResourceType::Framebuffer, m_Framebuffer });
 }

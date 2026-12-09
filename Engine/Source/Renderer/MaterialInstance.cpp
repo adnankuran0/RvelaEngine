@@ -81,6 +81,7 @@ MaterialOverrideData& MaterialInstance::EnsureOverrides()
 void MaterialInstance::SetOverride(MatField f)
 {
     EnsureOverrides().overrideMask.set(static_cast<size_t>(f));
+    ++m_Revision;
 }
 
 void MaterialInstance::ClearOverride(MatField f)
@@ -93,6 +94,67 @@ void MaterialInstance::ClearOverride(MatField f)
             m_Overrides.reset();
         }
     }
+    ++m_Revision;
+}
+
+MaterialData MaterialInstance::ResolveMaterialData() const
+{
+    MaterialData out = m_SourceAsset ? m_SourceAsset->GetData() : MaterialData{};
+    if (!m_Overrides)
+        return out;
+
+    const auto& o = *m_Overrides;
+    if (IsOverridden(MatField::AlbedoColor)) out.albedoColor = o.albedoColor;
+    if (IsOverridden(MatField::EmissiveColor)) out.emissiveColor = o.emissiveColor;
+    if (IsOverridden(MatField::EmissiveIntensity)) out.emissiveIntensity = o.emissiveIntensity;
+    if (IsOverridden(MatField::Metallic)) out.metallic = o.metallic;
+    if (IsOverridden(MatField::Specular)) out.specular = o.specular;
+    if (IsOverridden(MatField::Roughness)) out.roughness = o.roughness;
+    if (IsOverridden(MatField::AO)) out.ao = o.ao;
+    if (IsOverridden(MatField::NormalScale)) out.normalScale = o.normalScale;
+    if (IsOverridden(MatField::HeightScale)) out.heightScale = o.heightScale;
+    if (IsOverridden(MatField::InvertHeight)) out.invertHeight = o.invertHeight;
+    if (IsOverridden(MatField::UVScale)) out.UVScale = o.UVScale;
+    if (IsOverridden(MatField::UVOffset)) out.UVOffset = o.UVOffset;
+
+    if (IsOverridden(MatField::AlbedoTex)) { out.albedoTextureUUID = o.albedoTextureUUID; out.useAlbedoMap = o.useAlbedoMap; }
+    if (IsOverridden(MatField::NormalTex)) { out.normalTextureUUID = o.normalTextureUUID; out.useNormalMap = o.useNormalMap; }
+    if (IsOverridden(MatField::MetallicTex)) { out.metallicTextureUUID = o.metallicTextureUUID; out.useMetallicMap = o.useMetallicMap; }
+    if (IsOverridden(MatField::RoughnessTex)) { out.roughnessTextureUUID = o.roughnessTextureUUID; out.useRoughnessMap = o.useRoughnessMap; }
+    if (IsOverridden(MatField::AOTex)) { out.aoTextureUUID = o.aoTextureUUID; out.useAOMap = o.useAOMap; }
+    if (IsOverridden(MatField::HeightTex)) { out.heightTextureUUID = o.heightTextureUUID; out.useHeightMap = o.useHeightMap; }
+    if (IsOverridden(MatField::ARMTex)) { out.armTextureUUID = o.armTextureUUID; out.useARMMap = o.useARMMap; }
+    if (IsOverridden(MatField::UseARMMap)) { out.useARMMap = o.useARMMap; }
+
+    if (IsOverridden(MatField::TransparencyMode)) out.transparencyMode = o.transparencyMode;
+    if (IsOverridden(MatField::BlendMode)) out.blendMode = o.blendMode;
+    if (IsOverridden(MatField::CullMode)) out.cullMode = o.cullMode;
+    if (IsOverridden(MatField::AlphaCutoff)) out.alphaCutoff = o.alphaCutoff;
+    if (IsOverridden(MatField::ShadingMode)) out.shadingMode = o.shadingMode;
+    if (IsOverridden(MatField::ReceiveShadows)) out.receiveShadows = o.receiveShadows;
+    if (IsOverridden(MatField::BillboardMode)) out.billboardMode = o.billboardMode;
+    if (IsOverridden(MatField::UseTriplanar)) out.useTriplanar = o.useTriplanar;
+    if (IsOverridden(MatField::UseWorldTriplanar)) out.useWorldTriplanar = o.useWorldTriplanar;
+    if (IsOverridden(MatField::TriplanarSharpness)) out.triplanarSharpness = o.triplanarSharpness;
+    if (IsOverridden(MatField::CustomShader)) out.customShaderUUID = o.customShaderUUID;
+
+    if (IsOverridden(MatField::TextureFilterMode)) out.samplerDesc.filter = o.textureFilter;
+    if (IsOverridden(MatField::TextureWrapMode)) out.samplerDesc.repeat = o.textureWrap;
+    if (IsOverridden(MatField::TextureAnisotropyMode)) out.samplerDesc.aniso = o.textureAnisotropy;
+
+    if (IsOverridden(MatField::HasOutline)) out.hasOutline = o.hasOutline;
+    if (IsOverridden(MatField::OutlineColor)) out.outlineColor = o.outlineColor;
+    if (IsOverridden(MatField::OutlineWidth)) out.outlineWidth = o.outlineWidth;
+    if (IsOverridden(MatField::OutlineFixedSize)) out.outlineFixedSize = o.outlineFixedSize;
+    if (IsOverridden(MatField::OutlineXRay)) out.outlineXRay = o.outlineXRay;
+
+    if (o.customUniformOverrides)
+    {
+        for (const auto& [k, v] : *o.customUniformOverrides)
+            out.customUniforms[k] = v;
+    }
+
+    return out;
 }
 
 MaterialInstance MaterialInstance::CreateFromAsset(const Ref<MaterialAsset>& asset)
@@ -438,6 +500,7 @@ void MaterialInstance::RebuildCache()
     m_Sampler.GetDesc().magFilter = m_SourceAsset->samplerDesc.magFilter;
     m_Sampler.GetDesc().wrap = m_SourceAsset->samplerDesc.wrap;
     m_Sampler.GetDesc().anisotropy = m_SourceAsset->samplerDesc.anisotropy;
+    ++m_Revision;
 }
 
 CustomUniformValue MaterialInstance::GetCustomUniform(const std::string& name) const
@@ -484,6 +547,7 @@ void MaterialInstance::SetCustomUniform(const std::string& name, const CustomUni
     if (!o.customUniformOverrides)
         o.customUniformOverrides = std::make_unique<std::unordered_map<std::string, CustomUniformValue>>();
     (*o.customUniformOverrides)[name] = val;
+    ++m_Revision;
 }
 
 void MaterialInstance::ClearCustomUniform(const std::string& name)
@@ -497,6 +561,7 @@ void MaterialInstance::ClearCustomUniform(const std::string& name)
             if (m_Overrides->overrideMask.none())
                 m_Overrides.reset();
         }
+        ++m_Revision;
     }
 }
 
@@ -513,5 +578,6 @@ void MaterialInstance::ClearAllCustomUniformOverrides()
         m_Overrides->customUniformOverrides.reset();
         if (m_Overrides->overrideMask.none())
             m_Overrides.reset();
+        ++m_Revision;
     }
 }

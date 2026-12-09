@@ -1,24 +1,18 @@
 #include "rvelapch.h"
 #include "TransparentPass.h"
 #include "Core/Log.h"
-#include "Asset/AssetManager.h"
-#include "Scene/Components.h"
 #include "Renderer/RenderContext.h"
+#include "Renderer/Camera.h"
 #include "Scene/Environment.h"
+#include "Scene/Components/SkeletonComponent.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
+#include "Renderer/MaterialBinder.h"
 #include "Core/Time.h"
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
+#include <type_traits>
 
 using namespace rv;
-
-struct MapInfo {
-    bool isUsing;
-    std::string uniformName;
-    int slot;
-    std::string useUniform;
-    Ref<TextureAsset> texture;
-};
 
 void TransparentPass::Init(const RenderContext& ctx, RenderFrame& frame)
 {
@@ -33,11 +27,11 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     auto& commands = frame.transparentCommands;
     auto& skeletalCommands = frame.skeletalTransparentCommands;
     auto& resourceRegistry = frame.registry;
+    auto& state = frame.stateCache;
 
-    auto screenFBO = resourceRegistry.Get("ScreenBuffer")->id;
-    auto intermediateFBO = resourceRegistry.Get("IntermediateBuffer")->id;
+    GLuint screenFBO = resourceRegistry.GetID(RenderTargetID::ScreenBuffer);
+    GLuint intermediateFBO = resourceRegistry.GetID(RenderTargetID::IntermediateBuffer);
 
-    // Blit opaque scene to intermediateFBO so transparent shaders can sample ScreenTexture
     glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, intermediateFBO);
     glBlitFramebuffer(
@@ -51,8 +45,11 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     if (!commands.empty() || !skeletalCommands.empty())
     {
-        auto i_DirectionalShadowMap = resourceRegistry.Get("DirectionalShadowMap")->id;
-        auto i_PointShadowMap = resourceRegistry.Get("PointShadowMap")->id;
+        GLuint i_DirectionalShadowMap = resourceRegistry.GetID(RenderTargetID::DirectionalShadowMap);
+        GLuint i_PointShadowMap = resourceRegistry.GetID(RenderTargetID::PointShadowMap);
+        GLuint screenTexID = resourceRegistry.GetID(RenderTargetID::ScreenTexture);
+        GLuint depthTexID = resourceRegistry.GetID(RenderTargetID::DepthTexture);
+        GLuint normalTexID = resourceRegistry.GetID(RenderTargetID::NormalTexture);
 
         constexpr int DIR_SHADOW_MAP_SLOT = 6;
         constexpr int POINT_SHADOW_MAP_SLOT = 7;
@@ -60,10 +57,10 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
         auto& env = *ctx.environment;
         auto& skybox = env.GetSkybox();
+        const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
         auto BindGlobalTexturesAndUniforms = [&](Shader& shader) {
             shader.use();
-
             shader.setInt("shadowMap", DIR_SHADOW_MAP_SLOT);
             glBindTextureUnit(DIR_SHADOW_MAP_SLOT, i_DirectionalShadowMap);
 
@@ -82,233 +79,58 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             glBindTextureUnit(9, skybox.GetPrefilterMap());
             glBindTextureUnit(10, skybox.GetBRDFLUTTexture());
 
-            auto* screenRes = resourceRegistry.Get("ScreenTexture");
-            if (screenRes && screenRes->id != 0)
+            if (screenTexID != 0)
             {
                 shader.setInt("u_EngineScreenTexture", 14);
-                glBindTextureUnit(14, screenRes->id);
+                glBindTextureUnit(14, screenTexID);
             }
-
-            auto* depthRes = resourceRegistry.Get("DepthTexture");
-            if (depthRes && depthRes->id != 0)
+            if (depthTexID != 0)
             {
                 shader.setInt("u_EngineDepthTexture", 15);
-                glBindTextureUnit(15, depthRes->id);
+                glBindTextureUnit(15, depthTexID);
             }
-
-            auto* normalRes = resourceRegistry.Get("NormalTexture");
-            if (normalRes && normalRes->id != 0)
+            if (normalTexID != 0)
             {
                 shader.setInt("u_EngineNormalTexture", 16);
-                glBindTextureUnit(16, normalRes->id);
+                glBindTextureUnit(16, normalTexID);
             }
-            };
+        };
 
-        auto ApplyCullMode = [](CullMode mode) {
-            if (mode == CullMode::Disabled) {
-                glDisable(GL_CULL_FACE);
-            }
-            else {
-                glEnable(GL_CULL_FACE);
-                glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
-            }
-            };
-
-        auto ApplyBlendMode = [](BlendMode mode) {
-            switch (mode) {
-            case BlendMode::Mix:
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                glBlendEquation(GL_FUNC_ADD);
-                break;
-            case BlendMode::Add:
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-                glBlendEquation(GL_FUNC_ADD);
-                break;
-            case BlendMode::Subtract:
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-                glBlendEquation(GL_FUNC_REVERSE_SUBTRACT);
-                break;
-            case BlendMode::Multiply:
-                glBlendFunc(GL_DST_COLOR, GL_ZERO);
-                glBlendEquation(GL_FUNC_ADD);
-                break;
-            }
-            };
-
-        auto SetupMaterial = [](Shader& shader, MaterialComponent* material) {
-            shader.setInt("shadingMode", static_cast<int>(material->GetShadingMode()));
-            shader.setBool("receiveShadows", material->GetReceiveShadows());
-            shader.setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
-            shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-            shader.setVec2("UVScale", material->GetUVScale());
-            shader.setVec2("UVOffset", material->GetUVOffset());
-            shader.setBool("useTriplanar", material->GetUseTriplanar());
-            shader.setBool("useWorldTriplanar", material->GetUseWorldTriplanar());
-            shader.setFloat("triplanarSharpness", material->GetTriplanarSharpness());
-            shader.setVec4("albedoColor", material->GetAlbedoColor());
-            shader.setVec3("emmisiveColor", material->GetEmissiveColor());
-            shader.setFloat("emmisiveIntensity", material->GetEmissiveIntensity());
-            shader.setFloat("metallicValue", material->GetMetallic());
-            shader.setFloat("roughnessValue", material->GetRoughness());
-            shader.setFloat("aoValue", material->GetAO());
-            shader.setFloat("normalScale", material->GetNormalScale());
-            shader.setFloat("specularIntensity", material->GetSpecular());
-            shader.setFloat("heightScale", material->GetHeightScale());
-            shader.setBool("invertHeight", material->GetInvertHeight());
-
-            std::array<MapInfo, 7> maps = { {
-                { material->IsUsingAlbedoMap(),    "albedoMap",    0, "useAlbedoMap",    material->GetAlbedoTexture() },
-                { material->IsUsingNormalMap(),    "normalMap",    1, "useNormalMap",    material->GetNormalTexture() },
-                { material->IsUsingMetallicMap(),  "metallicMap",  2, "useMetallicMap",  material->GetMetallicTexture() },
-                { material->IsUsingRoughnessMap(), "roughnessMap", 3, "useRoughnessMap", material->GetRoughnessTexture() },
-                { material->IsUsingAOMap(),        "aoMap",        4, "useAOMap",        material->GetAOTexture() },
-                { material->IsUsingHeightMap(),    "heightMap",    5, "useHeightMap",    material->GetHeightTexture() },
-                { material->IsUsingARMMap(),       "armMap",       ARM_MAP_SLOT, "useARMMap", material->GetARMTexture() }
-            } };
-
-            for (const auto& map : maps)
-            {
-                shader.setBool(map.useUniform, map.isUsing);
-                if (map.isUsing && map.texture)
+        auto SetupMaterial = [&](Shader& shader, const GPUMaterial& mat) {
+            mat.BindUBO();
+            auto bindMap = [&](const char* uniformName, uint32_t slot, bool used, GLuint texID) {
+                if (used && texID != 0)
                 {
-                    shader.setInt(map.uniformName, map.slot);
-                    TextureCache::Get().GetOrCreate(map.texture).Bind(map.slot);
-                    material->GetSampler().Bind(map.slot);
+                    shader.setInt(uniformName, static_cast<int>(slot));
+                    state.BindTexture2D(slot, texID);
+                    state.BindSampler(slot, mat.samplerID);
                 }
                 else
                 {
-                    glBindSampler(map.slot, 0);
-                    glBindTextureUnit(map.slot, 0);
+                    state.BindSampler(slot, 0);
+                    state.BindTexture2D(slot, 0);
                 }
-            }
             };
 
-        auto CleanupMaterialSamplers = []() {
-            for (int slot = 0; slot < 6; ++slot)
-                glBindSampler(slot, 0);
-            glBindSampler(ARM_MAP_SLOT, 0);
-            for (int slot = 13; slot < 28; ++slot)
+            bindMap("albedoMap", 0, mat.usesAlbedoMap, mat.albedoTexID);
+            bindMap("normalMap", 1, mat.usesNormalMap, mat.normalTexID);
+            bindMap("metallicMap", 2, mat.usesMetallicMap, mat.metallicTexID);
+            bindMap("roughnessMap", 3, mat.usesRoughnessMap, mat.roughnessTexID);
+            bindMap("aoMap", 4, mat.usesAOMap, mat.aoTexID);
+            bindMap("heightMap", 5, mat.usesHeightMap, mat.heightTexID);
+            bindMap("armMap", ARM_MAP_SLOT, mat.usesARMMap, mat.armTexID);
+        };
+
+        auto CleanupMaterialSamplers = [&]() {
+            for (uint32_t slot = 0; slot < 6; ++slot)
+                state.BindSampler(slot, 0);
+            state.BindSampler(ARM_MAP_SLOT, 0);
+            for (uint32_t slot = 13; slot < 28; ++slot)
             {
-                glBindSampler(slot, 0);
-                glBindTextureUnit(slot, 0);
+                state.BindSampler(slot, 0);
+                state.BindTexture2D(slot, 0);
             }
-            };
-
-        auto BindCustomShaderUniforms = [](Shader& shader, const MaterialInstance& inst, const ShaderAsset& shaderAsset) {
-            int nextTextureSlot = 17;
-            const auto& overrides = inst.GetCustomUniformOverrides();
-            const auto& cached = inst.GetCachedCustomUniforms();
-
-            for (const auto& uDef : shaderAsset.uniforms)
-            {
-                if (uDef.engineTexture != EngineTextureType::None)
-                {
-                    if (uDef.hasCustomSampler)
-                    {
-                        auto itSampler = shaderAsset.samplers.find(uDef.name);
-                        if (itSampler != shaderAsset.samplers.end() && itSampler->second)
-                        {
-                            if (uDef.engineTexture == EngineTextureType::Screen)
-                                itSampler->second->Bind(14);
-                            else if (uDef.engineTexture == EngineTextureType::Depth)
-                                itSampler->second->Bind(15);
-                            else if (uDef.engineTexture == EngineTextureType::Normal)
-                                itSampler->second->Bind(16);
-                        }
-                    }
-                    continue;
-                }
-
-                CustomUniformValue val;
-                auto itOver = overrides.find(uDef.name);
-                if (itOver != overrides.end())
-                {
-                    val = itOver->second;
-                }
-                else
-                {
-                    auto itCached = cached.find(uDef.name);
-                    if (itCached != cached.end())
-                        val = itCached->second;
-                    else
-                    {
-                        val.type = uDef.type;
-                        val.floatVal = uDef.floatVal;
-                        val.intVal = uDef.intVal;
-                        val.boolVal = uDef.boolVal;
-                        val.vec2Val = uDef.vec2Val;
-                        val.vec3Val = uDef.vec3Val;
-                        val.vec4Val = uDef.vec4Val;
-                        val.textureUUID = uDef.textureUUID;
-                    }
-                }
-
-                switch (uDef.type)
-                {
-                case ShaderUniformType::Float:
-                    shader.setFloat(uDef.name, val.floatVal);
-                    break;
-                case ShaderUniformType::Int:
-                    shader.setInt(uDef.name, val.intVal);
-                    break;
-                case ShaderUniformType::Bool:
-                    shader.setBool(uDef.name, val.boolVal);
-                    break;
-                case ShaderUniformType::Vec2:
-                    shader.setVec2(uDef.name, val.vec2Val);
-                    break;
-                case ShaderUniformType::Vec3:
-                case ShaderUniformType::Color3:
-                    shader.setVec3(uDef.name, val.vec3Val);
-                    break;
-                case ShaderUniformType::Vec4:
-                case ShaderUniformType::Color4:
-                    shader.setVec4(uDef.name, val.vec4Val);
-                    break;
-                case ShaderUniformType::Texture2D:
-                    shader.setInt(uDef.name, nextTextureSlot);
-                    if (val.textureUUID.IsValid())
-                    {
-                        auto texAsset = AssetManager::Get().GetAsset<TextureAsset>(val.textureUUID);
-                        if (texAsset)
-                        {
-                            TextureCache::Get().GetOrCreate(texAsset).Bind(nextTextureSlot);
-                        }
-                        else
-                        {
-                            TextureCache::Get().GetWhiteTexture().Bind(nextTextureSlot);
-                        }
-                    }
-                    else
-                    {
-                        TextureCache::Get().GetWhiteTexture().Bind(nextTextureSlot);
-                    }
-
-                    if (uDef.hasCustomSampler)
-                    {
-                        auto itSampler = shaderAsset.samplers.find(uDef.name);
-                        if (itSampler != shaderAsset.samplers.end() && itSampler->second)
-                        {
-                            itSampler->second->Bind(nextTextureSlot);
-                        }
-                        else
-                        {
-                            inst.GetSampler().Bind(nextTextureSlot);
-                        }
-                    }
-                    else
-                    {
-                        inst.GetSampler().Bind(nextTextureSlot);
-                    }
-                    nextTextureSlot++;
-                    break;
-                }
-            }
-            };
-
-        glEnable(GL_DEPTH_TEST);
-        glDepthMask(GL_FALSE);
-        glEnable(GL_BLEND);
+        };
 
         auto UpdateScreenTexture = [&]() {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);
@@ -322,224 +144,129 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
         };
 
-        if (!commands.empty())
+        state.SetDepthTest(true);
+        state.SetDepthWrite(false);
+
+        auto RenderTransparentList = [&](const auto& list, Shader& defaultShader, auto skeletalTag)
         {
-            Shader& staticShader = ShaderManager::Get("PBR");
-            BindGlobalTexturesAndUniforms(staticShader);
-            Shader* lastBoundShader = &staticShader;
+            constexpr bool kSkeletal = decltype(skeletalTag)::value;
+            if (list.empty()) return;
+
+            BindGlobalTexturesAndUniforms(defaultShader);
+            Shader* lastBoundShader = &defaultShader;
+            GLint defaultBoneLoc = kSkeletal ? glGetUniformLocation(defaultShader.ID, "u_BoneMatrices") : -1;
 
             if (ctx.wireframe)
-                glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+                state.SetWireframe(true);
 
-            for (auto& command : commands) {
-                if (!ctx.camera->Intersects(command.mesh->worldAABB)) continue;
+            for (const auto& command : list)
+            {
+                if (!command.mesh || !command.material) continue;
+                if constexpr (kSkeletal)
+                {
+                    if (command.mesh->indexCount == 0) continue;
+                }
+                else
+                {
+                    if (command.indexCount == 0) continue;
+                }
 
-                auto* material = command.material;
-                ApplyCullMode(material->GetCullMode());
-                ApplyBlendMode(material->GetBlendMode());
+                const GPUMaterial& mat = *command.material;
+                Shader* customShader = nullptr;
+                const ShaderAsset* customAsset = nullptr;
+                if (mat.customShaderSet && mat.customShaderSet->IsValid())
+                {
+                    customShader = kSkeletal ? mat.customShaderSet->skeletalShader.get()
+                                             : mat.customShaderSet->staticShader.get();
+                    if (customShader)
+                        customAsset = mat.customShaderAsset.get();
+                }
 
-                Shader* currentShader = &staticShader;
-                auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
-                bool hasCustomShader = (customShaderAsset && customShaderAsset->IsValid() && customShaderAsset->staticShader);
+                CullMode cull = (customAsset && customAsset->renderModes.hasCullMode)
+                    ? customAsset->renderModes.cullMode
+                    : mat.data.cullMode;
+                BlendMode blend = (customAsset && customAsset->renderModes.hasBlendMode)
+                    ? customAsset->renderModes.blendMode
+                    : mat.data.blendMode;
 
-                if (hasCustomShader)
+                state.SetCullMode(cull);
+                state.SetBlend(true, blend);
+                state.SetDepthTest(!(customAsset && customAsset->renderModes.depthTestDisabled));
+                state.SetDepthWrite(customAsset && customAsset->renderModes.depthDrawAlways);
+                state.SetWireframe(ctx.wireframe || (customAsset && customAsset->renderModes.wireframe));
+
+                Shader* currentShader = customShader ? customShader : &defaultShader;
+                if (customShader && customAsset)
                 {
                     bool usesScreenTexture = false;
-                    for (const auto& uDef : customShaderAsset->uniforms) {
-                        if (uDef.engineTexture == EngineTextureType::Screen) {
+                    for (const auto& uDef : customAsset->uniforms)
+                    {
+                        if (uDef.engineTexture == EngineTextureType::Screen)
+                        {
                             usesScreenTexture = true;
                             break;
                         }
                     }
-                    if (!usesScreenTexture && customShaderAsset->source.find("SCREEN_TEXTURE") != std::string::npos) {
+                    if (!usesScreenTexture && customAsset->source.find("SCREEN_TEXTURE") != std::string::npos)
                         usesScreenTexture = true;
-                    }
 
-                    if (usesScreenTexture) {
+                    if (usesScreenTexture)
                         UpdateScreenTexture();
-                    }
 
-                    if (customShaderAsset->renderModes.hasCullMode)
-                        ApplyCullMode(customShaderAsset->renderModes.cullMode);
-                    if (customShaderAsset->renderModes.hasBlendMode)
-                        ApplyBlendMode(customShaderAsset->renderModes.blendMode);
-                    if (customShaderAsset->renderModes.depthTestDisabled)
-                        glDisable(GL_DEPTH_TEST);
-                    if (customShaderAsset->renderModes.depthDrawAlways)
-                        glDepthMask(GL_TRUE);
-                    if (customShaderAsset->renderModes.wireframe)
-                        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-
-                    currentShader = customShaderAsset->staticShader.get();
                     if (usesScreenTexture || currentShader != lastBoundShader)
                     {
-                        currentShader->use();
                         BindGlobalTexturesAndUniforms(*currentShader);
                         lastBoundShader = currentShader;
                     }
-                    if (customShaderAsset->isLit)
-                    {
-                        currentShader->setBool("receiveShadows", material->GetReceiveShadows());
-                    }
-                    BindCustomShaderUniforms(*currentShader, material->GetInstance(), *customShaderAsset);
+                    if (customAsset->isLit)
+                        currentShader->setBool("receiveShadows", mat.data.receiveShadows);
+                    MaterialBinder::BindCustomUniforms(*currentShader, mat, 18, 28, true);
                 }
                 else
                 {
-                    if (lastBoundShader != &staticShader)
+                    if (lastBoundShader != &defaultShader)
                     {
-                        staticShader.use();
-                        BindGlobalTexturesAndUniforms(staticShader);
-                        lastBoundShader = &staticShader;
+                        BindGlobalTexturesAndUniforms(defaultShader);
+                        lastBoundShader = &defaultShader;
                     }
-                    SetupMaterial(staticShader, material);
+                    SetupMaterial(defaultShader, mat);
                 }
 
-                currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                glm::mat3 normalMatrix = command.transform->GetNormalMatrix();
-                currentShader->setMat3("normalMatrix", normalMatrix);
-                currentShader->setFloat("u_Time", static_cast<float>(Time::GetCurrentTime()));
-                currentShader->setVec2("UVScale", material->GetUVScale());
-                currentShader->setVec2("UVOffset", material->GetUVOffset());
+                currentShader->setMat4("model", command.worldMatrix);
+                currentShader->setMat3("normalMatrix", command.normalMatrix);
+                currentShader->setFloat("u_Time", currentTime);
+                currentShader->setVec2("UVScale", mat.data.UVScale);
+                currentShader->setVec2("UVOffset", mat.data.UVOffset);
+
+                if constexpr (kSkeletal)
+                {
+                    GLint boneLoc = customShader ? glGetUniformLocation(currentShader->ID, "u_BoneMatrices") : defaultBoneLoc;
+                    if (boneLoc != -1 && command.boneMatrices && command.boneCount > 0)
+                    {
+                        GLsizei uploadCount = static_cast<GLsizei>(std::min<size_t>(command.boneCount, MAX_BONES));
+                        glUniformMatrix4fv(boneLoc, uploadCount, GL_FALSE, glm::value_ptr(command.boneMatrices[0]));
+                    }
+                }
 
                 command.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(command.indexOffset * sizeof(unsigned int)));
-
-                if (hasCustomShader)
-                {
-                    if (customShaderAsset->renderModes.wireframe || ctx.wireframe)
-                        glPolygonMode(GL_FRONT_AND_BACK, ctx.wireframe ? GL_LINE : GL_FILL);
-                    if (customShaderAsset->renderModes.depthTestDisabled)
-                        glEnable(GL_DEPTH_TEST);
-                    if (customShaderAsset->renderModes.depthDrawAlways)
-                        glDepthMask(GL_FALSE);
-                    if (customShaderAsset->renderModes.hasCullMode)
-                        ApplyCullMode(material->GetCullMode());
-                    if (customShaderAsset->renderModes.hasBlendMode)
-                        ApplyBlendMode(material->GetBlendMode());
-                }
-
-                CleanupMaterialSamplers();
-            }
-        }
-
-        if (!skeletalCommands.empty())
-        {
-            Shader& skeletalShader = ShaderManager::Get("PBR_Skeletal");
-            BindGlobalTexturesAndUniforms(skeletalShader);
-            Shader* lastBoundShader = &skeletalShader;
-
-            GLint defaultBoneLoc = glGetUniformLocation(skeletalShader.ID, "u_BoneMatrices");
-
-            for (auto& command : skeletalCommands) {
-                if (!command.mesh || command.mesh->indexCount == 0 || !command.mesh->gpuMesh) continue;
-
-                auto* material = command.material;
-                ApplyCullMode(material->GetCullMode());
-                ApplyBlendMode(material->GetBlendMode());
-
-                Shader* currentShader = &skeletalShader;
-                auto customShaderAsset = material->GetInstance().GetCustomShaderAsset();
-                bool hasCustomShader = (customShaderAsset && customShaderAsset->IsValid() && customShaderAsset->skeletalShader);
-
-                if (hasCustomShader)
-                {
-                    bool usesScreenTexture = false;
-                    for (const auto& uDef : customShaderAsset->uniforms) {
-                        if (uDef.engineTexture == EngineTextureType::Screen) {
-                            usesScreenTexture = true;
-                            break;
-                        }
-                    }
-                    if (!usesScreenTexture && customShaderAsset->source.find("SCREEN_TEXTURE") != std::string::npos) {
-                        usesScreenTexture = true;
-                    }
-
-                    if (usesScreenTexture) {
-                        UpdateScreenTexture();
-                    }
-
-                    if (customShaderAsset->renderModes.hasCullMode)
-                        ApplyCullMode(customShaderAsset->renderModes.cullMode);
-                    if (customShaderAsset->renderModes.hasBlendMode)
-                        ApplyBlendMode(customShaderAsset->renderModes.blendMode);
-                    if (customShaderAsset->renderModes.depthTestDisabled)
-                        glDisable(GL_DEPTH_TEST);
-                    if (customShaderAsset->renderModes.depthDrawAlways)
-                        glDepthMask(GL_TRUE);
-                    if (customShaderAsset->renderModes.wireframe)
-                        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-
-                    currentShader = customShaderAsset->skeletalShader.get();
-                    if (usesScreenTexture || currentShader != lastBoundShader)
-                    {
-                        currentShader->use();
-                        BindGlobalTexturesAndUniforms(*currentShader);
-                        lastBoundShader = currentShader;
-                    }
-                    if (customShaderAsset->isLit)
-                    {
-                        currentShader->setBool("receiveShadows", material->GetReceiveShadows());
-                    }
-                    BindCustomShaderUniforms(*currentShader, material->GetInstance(), *customShaderAsset);
-                }
+                if constexpr (kSkeletal)
+                    glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
                 else
-                {
-                    if (lastBoundShader != &skeletalShader)
-                    {
-                        skeletalShader.use();
-                        BindGlobalTexturesAndUniforms(skeletalShader);
-                        lastBoundShader = &skeletalShader;
-                    }
-                    SetupMaterial(skeletalShader, material);
-                }
-
-                currentShader->setMat4("model", command.transform->GetWorldMatrix());
-                glm::mat3 normalMatrix = command.transform->GetNormalMatrix();
-                currentShader->setMat3("normalMatrix", normalMatrix);
-                currentShader->setFloat("u_Time", static_cast<float>(Time::GetCurrentTime()));
-                currentShader->setVec2("UVScale", material->GetUVScale());
-                currentShader->setVec2("UVOffset", material->GetUVOffset());
-
-                GLint boneLoc = hasCustomShader ? glGetUniformLocation(currentShader->ID, "u_BoneMatrices") : defaultBoneLoc;
-                if (boneLoc != -1 && command.skeleton && !command.skeleton->skinningPalette.empty())
-                {
-                    GLsizei uploadCount = static_cast<GLsizei>(std::min(command.skeleton->skinningPalette.size(), MAX_BONES));
-                    glUniformMatrix4fv(
-                        boneLoc,
-                        uploadCount,
-                        GL_FALSE,
-                        glm::value_ptr(command.skeleton->skinningPalette[0])
-                    );
-                }
-
-                command.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-                if (hasCustomShader)
-                {
-                    if (customShaderAsset->renderModes.wireframe || ctx.wireframe)
-                        glPolygonMode(GL_FRONT_AND_BACK, ctx.wireframe ? GL_LINE : GL_FILL);
-                    if (customShaderAsset->renderModes.depthTestDisabled)
-                        glEnable(GL_DEPTH_TEST);
-                    if (customShaderAsset->renderModes.depthDrawAlways)
-                        glDepthMask(GL_FALSE);
-                    if (customShaderAsset->renderModes.hasCullMode)
-                        ApplyCullMode(material->GetCullMode());
-                    if (customShaderAsset->renderModes.hasBlendMode)
-                        ApplyBlendMode(material->GetBlendMode());
-                }
+                    glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
+                        reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))));
 
                 CleanupMaterialSamplers();
             }
-        }
+        };
 
-        if (ctx.wireframe)
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        RenderTransparentList(commands, ShaderManager::Get("PBR"), std::false_type{});
+        RenderTransparentList(skeletalCommands, ShaderManager::Get("PBR_Skeletal"), std::true_type{});
 
-        glDepthMask(GL_TRUE);
-        glDisable(GL_BLEND);
-        glEnable(GL_CULL_FACE);
-        glCullFace(GL_BACK);
+        state.SetWireframe(false);
+        state.SetDepthTest(true);
+        state.SetDepthWrite(true);
+        state.SetBlend(false);
+        state.SetCullMode(CullMode::Back);
     }
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);

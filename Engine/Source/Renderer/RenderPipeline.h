@@ -48,16 +48,15 @@ public:
 	{
 		if (m_DebugBufferMode != DebugBufferMode::None)
 		{
-			auto r = m_RenderFrame.registry.Get("DebugBufferTexture");
-			if (r && r->id != 0)
-				return r->id;
+			GLuint debugId = m_RenderFrame.registry.GetID(RenderTargetID::DebugBufferTexture);
+			if (debugId != 0)
+				return debugId;
 		}
-		auto r = m_RenderFrame.registry.Get("FinalTexture");
-		return r ? r->id : 0;
+		return m_RenderFrame.registry.GetID(RenderTargetID::FinalTexture);
 	}
-	[[nodiscard]] inline GLuint GetFinalFramebuffer() noexcept { auto r = m_RenderFrame.registry.Get("FinalFramebuffer"); return r ? r->id : 0; }
-	[[nodiscard]] inline GLuint GetEntityBuffer() noexcept { auto r = m_RenderFrame.registry.Get("EntityBuffer"); return r ? r->id : 0; }
-	[[nodiscard]] inline GLuint GetDepthTexture() noexcept { auto r = m_RenderFrame.registry.Get("DepthTexture"); return r ? r->id : 0; }
+	[[nodiscard]] inline GLuint GetFinalFramebuffer() noexcept { return m_RenderFrame.registry.GetID(RenderTargetID::FinalFramebuffer); }
+	[[nodiscard]] inline GLuint GetEntityBuffer() noexcept { return m_RenderFrame.registry.GetID(RenderTargetID::EntityBuffer); }
+	[[nodiscard]] inline GLuint GetDepthTexture() noexcept { return m_RenderFrame.registry.GetID(RenderTargetID::DepthTexture); }
 
 	void SetDebugBufferMode(DebugBufferMode mode) noexcept { m_DebugBufferMode = mode; }
 	[[nodiscard]] DebugBufferMode GetDebugBufferMode() const noexcept { return m_DebugBufferMode; }

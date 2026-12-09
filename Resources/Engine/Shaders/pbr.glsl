@@ -14,9 +14,12 @@ const int MAX_BONES = 200;
 uniform mat4 u_BoneMatrices[MAX_BONES];
 #endif
 
+#define USE_MATERIAL_UBO
 #include "Common/Camera.glsl"
 #include "Common/Lights.glsl"
 #include "Common/Billboard.glsl"
+#include "Common/MaterialUBO.glsl"
+#include "Common/InstanceData.glsl"
 
 out vec3 FragPos;
 out vec3 Normal;
@@ -26,13 +29,10 @@ out vec3 Tangent;
 out vec3 Bitangent;
 out vec3 LocalPos;
 out vec3 LocalNormal;
+flat out int v_InstanceIdx;
 
 uniform mat4 model;
-uniform vec2 UVScale;
-uniform vec2 UVOffset;
 uniform mat3 normalMatrix;
-
-uniform int billboardMode;
 
 void main()
 {
@@ -40,6 +40,7 @@ void main()
     vec3 N, T, B;
 
 #ifdef SKELETAL
+    v_InstanceIdx = -1;
     mat4 skinMatrix = mat4(0.0);
     float totalWeight = 0.0;
 
@@ -67,17 +68,22 @@ void main()
     T = normalize(T - dot(T, N) * N);
     B = normalize(cross(N, T));
 #else
+    int instIdx = (u_UseInstancing != 0) ? (u_InstanceOffset + gl_InstanceID) : -1;
+    v_InstanceIdx = instIdx;
+    mat4 instModel = (instIdx >= 0) ? u_Instances[instIdx].model : model;
+    mat3 instNormalMatrix = (instIdx >= 0) ? mat3(u_Instances[instIdx].normalMat4) : normalMatrix;
+
     if (billboardMode == 0)
     {
-        worldPos = model * vec4(aPos, 1.0);
-        N = normalize(normalMatrix * aNormal);
-        T = normalize(mat3(model) * aTangent);
+        worldPos = instModel * vec4(aPos, 1.0);
+        N = normalize(instNormalMatrix * aNormal);
+        T = normalize(mat3(instModel) * aTangent);
         T = normalize(T - dot(T, N) * N);
         B = normalize(cross(N, T));
     }
     else
     {
-        BillboardTransform bb = CalculateBillboard(billboardMode, model, view, aPos, camPos);
+        BillboardTransform bb = CalculateBillboard(billboardMode, instModel, view, aPos, camPos);
         worldPos = bb.worldPos;
         N = normalize(bb.normal);
         T = normalize(bb.tangent);
@@ -105,6 +111,7 @@ void main()
 
 #shader fragment
 #version 460 core
+#define USE_MATERIAL_UBO
 out vec4 FragColor;
 in vec2 TexCoords;
 in vec3 FragPos;
@@ -114,10 +121,13 @@ in vec3 Tangent;
 in vec3 Bitangent;
 in vec3 LocalPos;
 in vec3 LocalNormal;
+flat in int v_InstanceIdx;
 
 #include "Common/Camera.glsl"
 #include "Common/Lights.glsl"
 #include "Common/Constants.glsl"
+#include "Common/MaterialUBO.glsl"
+#include "Common/InstanceData.glsl"
 #include "Common/PBR.glsl"
 #include "Common/Shadows.glsl"
 #include "Common/Parallax.glsl"
@@ -130,37 +140,10 @@ layout(binding = 3) uniform sampler2D roughnessMap;
 layout(binding = 4) uniform sampler2D aoMap;
 layout(binding = 12) uniform sampler2D armMap;
 
-uniform bool useAlbedoMap;
-uniform bool useNormalMap;
-uniform bool useMetallicMap;
-uniform bool useRoughnessMap;
-uniform bool useAOMap;
-uniform bool useARMMap;
-
-uniform bool useTriplanar;
-uniform bool useWorldTriplanar;
-uniform float triplanarSharpness;
-uniform vec2 UVScale;
-uniform vec2 UVOffset;
 uniform mat3 normalMatrix;
-
-uniform vec4 albedoColor;
-uniform vec3 emmisiveColor;
-uniform float emmisiveIntensity;
-uniform float metallicValue;
-uniform float roughnessValue;
-uniform float aoValue;
-uniform float normalScale;
-uniform float specularIntensity;
-
-uniform int transparencyMode;
-uniform float alphaCutoff;
 
 uniform vec3 ambientColor;
 uniform float ambientIntensity;
-
-uniform int shadingMode;
-uniform bool receiveShadows;
 
 layout(binding = 6) uniform sampler2DArray shadowMap;
 layout(binding = 7) uniform samplerCubeArray pointShadowMap;
@@ -352,7 +335,8 @@ void main()
         if (useNormalMap)
         {
             vec3 blendedNorm = sampleTriplanarNormal(normalMap, triP, triWeights, triGeomNormal);
-            Nmap = useWorldTriplanar ? blendedNorm : normalize(normalMatrix * blendedNorm);
+            mat3 effNormalMat = (v_InstanceIdx >= 0) ? mat3(u_Instances[v_InstanceIdx].normalMat4) : normalMatrix;
+            Nmap = useWorldTriplanar ? blendedNorm : normalize(effNormalMat * blendedNorm);
         }
         else
         {

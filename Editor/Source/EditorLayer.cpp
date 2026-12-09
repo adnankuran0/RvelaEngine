@@ -1,5 +1,6 @@
 #include "editorpch.h"
 #include "EditorLayer.h"
+#include "Asset/AssetManager.h"
 #include "Scene/Entity.h"
 #include "Core/Engine.h"
 #include "GLFW/glfw3.h"

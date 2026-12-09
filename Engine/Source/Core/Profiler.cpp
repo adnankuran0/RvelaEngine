@@ -24,9 +24,9 @@ Profiler::~Profiler()
     {
         if (data.queries[0] != 0)
         {
-            glDeleteQueries(2, data.queries);
-            data.queries[0] = 0;
-            data.queries[1] = 0;
+            glDeleteQueries(QUERY_BUFFER_COUNT, data.queries);
+            for (int i = 0; i < QUERY_BUFFER_COUNT; ++i)
+                data.queries[i] = 0;
         }
     }
 }
@@ -37,29 +37,33 @@ void Profiler::BeginFrame()
     m_CPUScopeStack.clear();
     m_CurrentCPUSamples.clear();
 
+    m_CurrentBuffer = (m_CurrentBuffer + 1) % QUERY_BUFFER_COUNT;
+
     for (auto& [name, data] : m_GPUQueries)
     {
-        if (data.queryIssued[m_PreviousBuffer])
+        for (int offset = 0; offset < QUERY_BUFFER_COUNT; ++offset)
         {
+            int idx = (m_CurrentBuffer + offset) % QUERY_BUFFER_COUNT;
+            if (!data.queryIssued[idx])
+                continue;
+
             GLint available = 0;
-            glGetQueryObjectiv(data.queries[m_PreviousBuffer], GL_QUERY_RESULT_AVAILABLE, &available);
+            glGetQueryObjectiv(data.queries[idx], GL_QUERY_RESULT_AVAILABLE, &available);
             if (available)
             {
                 GLuint64 timeNs = 0;
-                glGetQueryObjectui64v(data.queries[m_PreviousBuffer], GL_QUERY_RESULT, &timeNs);
+                glGetQueryObjectui64v(data.queries[idx], GL_QUERY_RESULT, &timeNs);
                 float durationMs = static_cast<float>(timeNs) / 1000000.0f;
                 data.lastDurationMs = durationMs;
                 data.sampleCount++;
                 data.avgMs += (durationMs - data.avgMs) / std::min(data.sampleCount, 60u);
                 data.minMs = std::min(data.minMs, durationMs);
                 data.maxMs = std::max(data.maxMs, durationMs);
+                data.queryIssued[idx] = false;
             }
-            data.queryIssued[m_PreviousBuffer] = false;
         }
+        data.queryIssued[m_CurrentBuffer] = false;
     }
-
-    m_PreviousBuffer = m_CurrentBuffer;
-    m_CurrentBuffer = 1 - m_CurrentBuffer;
 }
 
 void Profiler::EndFrame()
@@ -156,7 +160,7 @@ void Profiler::BeginGPUSample(const char* name)
     if (it == m_GPUQueries.end())
     {
         GPUQueryData data;
-        glGenQueries(2, data.queries);
+        glGenQueries(QUERY_BUFFER_COUNT, data.queries);
         m_GPUQueries[name] = data;
         m_GPUSampleOrder.push_back(name);
         it = m_GPUQueries.find(name);

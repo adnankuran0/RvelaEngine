@@ -40,7 +40,7 @@ void SSRPass::Init(const RenderContext& ctx, RenderFrame& frame)
     m_CurrentWidth = w;
     m_CurrentHeight = h;
 
-    frame.registry.Register("SSRTexture", { RenderResourceType::Texture, o_SsrTexture });
+    frame.registry.Register(RenderTargetID::SSRTexture, { RenderResourceType::Texture, o_SsrTexture });
 }
 
 void SSRPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -61,7 +61,7 @@ void SSRPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    frame.registry.Register("SSRTexture", { RenderResourceType::Texture, o_SsrTexture });
+    frame.registry.Register(RenderTargetID::SSRTexture, { RenderResourceType::Texture, o_SsrTexture });
 }
 
 SSRPass::~SSRPass()
@@ -108,14 +108,14 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     auto& env = *ctx.environment;
 
-    auto i_Depth = frame.registry.Get("DepthTexture")->id;
-    auto i_Normal = frame.registry.Get("NormalTexture")->id;
-    auto i_Roughness = frame.registry.Get("RoughnessTexture")->id;
-    auto i_Metallic = frame.registry.Get("MetallicTexture")->id;
-    auto i_Screen = frame.registry.Get("ScreenTexture")->id;
-    auto i_Skybox = frame.registry.Get("SkyboxTexture")->id;
-    auto screenFBO = frame.registry.Get("ScreenBuffer")->id;
-    auto intermediateFBO = frame.registry.Get("IntermediateBuffer")->id;
+    auto i_Depth = frame.registry.Get(RenderTargetID::DepthTexture)->id;
+    auto i_Normal = frame.registry.Get(RenderTargetID::NormalTexture)->id;
+    auto i_Roughness = frame.registry.Get(RenderTargetID::RoughnessTexture)->id;
+    auto i_Metallic = frame.registry.Get(RenderTargetID::MetallicTexture)->id;
+    auto i_Screen = frame.registry.Get(RenderTargetID::ScreenTexture)->id;
+    auto i_Skybox = frame.registry.Get(RenderTargetID::SkyboxTexture)->id;
+    auto screenFBO = frame.registry.Get(RenderTargetID::ScreenBuffer)->id;
+    auto intermediateFBO = frame.registry.Get(RenderTargetID::IntermediateBuffer)->id;
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, intermediateFBO);
@@ -129,9 +129,13 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glDisable(GL_DEPTH_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER, ssrFBO);
     glViewport(0, 0, (GLsizei)targetWidth, (GLsizei)targetHeight);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
     ssrShader.use();
+
+    for (GLuint unit = 0; unit <= 5; ++unit)
+        glBindSampler(unit, 0);
 
     glBindTextureUnit(0, i_Depth);
     glBindTextureUnit(1, i_Normal);
@@ -167,6 +171,7 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     Shader& blendShader = ShaderManager::Get("SSRBlend");
     blendShader.use();
     blendShader.setInt("u_SSRTexture", 0);
+    glBindSampler(0, 0);
     glBindTextureUnit(0, o_SsrTexture);
 
     Renderer::DrawFullScreenQuad();
@@ -185,5 +190,5 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    frame.registry.Register("SSRTexture", { RenderResourceType::Texture, o_SsrTexture });
+    frame.registry.Register(RenderTargetID::SSRTexture, { RenderResourceType::Texture, o_SsrTexture });
 }

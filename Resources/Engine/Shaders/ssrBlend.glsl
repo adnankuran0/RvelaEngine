@@ -23,9 +23,9 @@ layout(binding = 0) uniform sampler2D u_SSRTexture;
 void main()
 {
     vec4 ssr = texture(u_SSRTexture, TexCoords);
-    if (ssr.a <= 0.001)
+    if (!(ssr.a > 0.001) || any(isnan(ssr)) || any(isinf(ssr)))
     {
         discard;
     }
-    FragColor = vec4(ssr.rgb, ssr.a);
+    FragColor = vec4(ssr.rgb, clamp(ssr.a, 0.0, 1.0));
 }

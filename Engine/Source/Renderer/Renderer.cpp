@@ -12,6 +12,14 @@ using namespace rv;
 
 
 ScreenQuad Renderer::m_ScreenQuad;
+std::unique_ptr<GPUResourceManager> Renderer::s_ResourceManager;
+
+GPUResourceManager& Renderer::GetResourceManager()
+{
+    if (!s_ResourceManager)
+        s_ResourceManager = std::make_unique<GPUResourceManager>();
+    return *s_ResourceManager;
+}
 
 Renderer::Renderer()
 {
@@ -80,7 +88,9 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("ProbeCapture", ENGINE_PATH("Shaders\\probeCapture.glsl")));
     ShaderManager::Add(Shader("TerrainLayerPack", ENGINE_PATH("Shaders\\terrainLayerPack.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry", ENGINE_PATH("Shaders\\terrainGeometry.glsl")));
+    ShaderManager::Add(Shader("TerrainGeometry_EarlyZ", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "NO_TERRAIN_HOLES" }));
     ShaderManager::Add(Shader("TerrainPBR", ENGINE_PATH("Shaders\\terrainPBR.glsl")));
+    ShaderManager::Add(Shader("TerrainDeferredLighting", ENGINE_PATH("Shaders\\terrainDeferredLighting.glsl")));
     ShaderManager::Add(Shader("TerrainDirectionalShadow", ENGINE_PATH("Shaders\\terrainDirectionalShadow.glsl")));
     ShaderManager::Add(Shader("TerrainPointShadow", ENGINE_PATH("Shaders\\terrainPointShadow.glsl")));
     ShaderManager::Add(Shader("TerrainMask", ENGINE_PATH("Shaders\\terrainMask.glsl")));
@@ -95,11 +105,13 @@ void Renderer::Init(GLFWwindow* window)
     ReflectionProbeManager::Get().Init();
 
     m_ScreenQuad.Init();
+    GetResourceManager().Init();
     TerrainCache::Get().Init();
 }
 
 void Renderer::StartFrame()
 {
+    GetResourceManager().ProcessUploadQueue();
     TerrainCache::Get().BeginFrame();
 
     glEnable(GL_DEPTH_TEST);
@@ -122,6 +134,11 @@ void Renderer::Shutdown()
 {
     TerrainCache::Get().Shutdown();
     ReflectionProbeManager::Get().Shutdown();
+    if (s_ResourceManager)
+    {
+        s_ResourceManager->Shutdown();
+        s_ResourceManager.reset();
+    }
 }
 
 void Renderer::DrawFullScreenQuad()

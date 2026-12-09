@@ -4,6 +4,7 @@
 #include "Physics/PhysicsWorld.h"
 #include "Physics/PhysicsSystem.h"
 #include "Scene/Components/RigidbodyComponent.h"
+#include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/CharacterBodyComponent.h"
 #include "Scene/Components/ColliderComponents.h"
 #include "Scene/Components/PhysicsConstraintComponent.h"

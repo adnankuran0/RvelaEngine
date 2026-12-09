@@ -1,69 +1,8 @@
 #pragma once
 #include <cstdint>
-#include "Scene/Components/DirectionalLightComponent.h"
+#include "Core/GraphicsTypes.h"
 
 namespace rv {
-
-inline constexpr int MaxPointLights = 20;
-inline constexpr int MaxSpotLights = 8;
-
-enum class DebugBufferMode : uint8_t
-{
-    None = 0,
-    Normal,
-    Depth,
-    Roughness,
-    Metallic,
-    SSAO,
-    SSGI,
-    SSR,
-    DirectionalShadow,
-    SpotShadow,
-    Bloom,
-    BrightPass,
-    EntityID,
-    ScreenColor,
-    ContactShadows,
-    PointShadow,
-    MotionBlur,
-    LensFlare
-};
-
-enum class ShadingMode : uint8_t
-{
-    Lit = 0,
-    Unshaded
-};
-
-enum class TransparencyMode : uint8_t
-{
-    Opaque = 0,
-    Alpha,
-    AlphaScissor,
-    DepthPrepass
-};
-
-enum class BlendMode : uint8_t
-{
-    Mix = 0,
-    Add,
-    Subtract,
-    Multiply
-};
-
-enum class CullMode : uint8_t
-{
-    Back = 0,
-    Front,
-    Disabled
-};
-
-enum class BillboardMode : uint8_t
-{
-    Disabled = 0,
-    Spherical,
-    Cylindrical
-};
 
 struct CameraUBOData
 {
@@ -108,7 +47,7 @@ struct LightUBOData {
     DirectionalLightUBOData dirLight;
     PointLightUBOData pointLights[MaxPointLights];
     SpotLightUBOData spotLights[MaxSpotLights];
-    glm::mat4 cascadeMatrices[NUM_SHADOW_CASCADES];
+    glm::mat4 cascadeMatrices[MaxShadowCascades];
     glm::vec4 cascadeSplits;
     int pointLightCount;
     int spotLightCount;

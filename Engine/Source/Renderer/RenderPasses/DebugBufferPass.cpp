@@ -100,7 +100,7 @@ void DebugBufferPass::Init(const RenderContext& ctx, RenderFrame& frame)
     };
 
     m_Framebuffer = Framebuffer(desc);
-    frame.registry.Register("DebugBufferTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::DebugBufferTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 void DebugBufferPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -109,7 +109,7 @@ void DebugBufferPass::OnResize(uint32_t width, uint32_t height, RenderFrame& fra
     if (m_Framebuffer.GetWidth() == width && m_Framebuffer.GetHeight() == height) return;
 
     m_Framebuffer.Resize(width, height);
-    frame.registry.Register("DebugBufferTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::DebugBufferTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }
 
 void DebugBufferPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -152,55 +152,55 @@ void DebugBufferPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     switch (mode)
     {
     case DebugBufferMode::Normal:
-        if (auto* r = frame.registry.Get("NormalTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::NormalTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::Depth:
-        if (auto* r = frame.registry.Get("DepthTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::DepthTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::Roughness:
-        if (auto* r = frame.registry.Get("RoughnessTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::RoughnessTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::Metallic:
-        if (auto* r = frame.registry.Get("MetallicTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::MetallicTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::SSAO:
-        if (auto* r = frame.registry.Get("SSAOTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::SSAOTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::SSGI:
-        if (auto* r = frame.registry.Get("SSGITexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::SSGITexture)) tex2D = r->id;
         break;
     case DebugBufferMode::SSR:
-        if (auto* r = frame.registry.Get("SSRTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::SSRTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::DirectionalShadow:
-        if (auto* r = frame.registry.Get("DirectionalShadowMap")) texArray = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::DirectionalShadowMap)) texArray = r->id;
         break;
     case DebugBufferMode::SpotShadow:
-        if (auto* r = frame.registry.Get("SpotShadowMap")) texArray = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::SpotShadowMap)) texArray = r->id;
         break;
     case DebugBufferMode::Bloom:
-        if (auto* r = frame.registry.Get("BloomTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::BloomTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::BrightPass:
-        if (auto* r = frame.registry.Get("BrightTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::BrightTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::EntityID:
-        if (auto* r = frame.registry.Get("EntityTexture")) texUInt = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::EntityTexture)) texUInt = r->id;
         break;
     case DebugBufferMode::ScreenColor:
-        if (auto* r = frame.registry.Get("ScreenTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::ScreenTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::ContactShadows:
-        if (auto* r = frame.registry.Get("ContactShadowTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::ContactShadowTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::PointShadow:
-        if (auto* r = frame.registry.Get("PointShadowMap")) texCubeArray = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::PointShadowMap)) texCubeArray = r->id;
         break;
     case DebugBufferMode::MotionBlur:
-        if (auto* r = frame.registry.Get("MotionBlurTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::MotionBlurTexture)) tex2D = r->id;
         break;
     case DebugBufferMode::LensFlare:
-        if (auto* r = frame.registry.Get("LensFlareTexture")) tex2D = r->id;
+        if (auto* r = frame.registry.Get(RenderTargetID::LensFlareTexture)) tex2D = r->id;
         break;
     default:
         break;
@@ -229,5 +229,5 @@ void DebugBufferPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(3, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    frame.registry.Register("DebugBufferTexture", { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::DebugBufferTexture, { RenderResourceType::Texture, m_Framebuffer.GetColorAttachment(0) });
 }

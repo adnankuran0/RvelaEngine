@@ -53,7 +53,13 @@ void main()
     float metallic = texture(uMetallicTexture, uv).r;
 
     vec3 viewPos = ReconstructViewPos(uv, depth, invProjection);
-    vec3 viewNormal = normalize(texture(uNormalTexture, uv).xyz);
+    vec3 rawNormal = texture(uNormalTexture, uv).xyz;
+    if (dot(rawNormal, rawNormal) < 0.0001)
+    {
+        FragColor = vec4(0.0);
+        return;
+    }
+    vec3 viewNormal = normalize(rawNormal);
 
     vec3 viewDir = normalize(viewPos);
     vec3 reflectDir = normalize(reflect(viewDir, viewNormal));
@@ -145,15 +151,20 @@ void main()
     float dirFade = clamp(-reflectDir.z * 5.0, 0.0, 1.0);
 
     float nDotV = clamp(dot(viewNormal, -viewDir), 0.0, 1.0);
-    float fresnel = mix(0.04, 1.0, pow(1.0 - nDotV, 5.0));
-    float finalAlpha = mix(fresnel, 1.0, metallic) * edgeFade * distFade * roughnessFade * dirFade;
+    float fresnel = mix(0.04, 1.0, pow(max(1.0 - nDotV, 0.0001), 5.0));
+    float finalAlpha = clamp(mix(fresnel, 1.0, metallic) * edgeFade * distFade * roughnessFade * dirFade, 0.0, 1.0);
 
-    if (finalAlpha <= 0.001)
+    if (!(finalAlpha > 0.001))
     {
         FragColor = vec4(0.0);
         return;
     }
 
     vec3 hitColor = texture(uScreenTexture, hitUV).rgb;
+    if (any(isnan(hitColor)) || any(isinf(hitColor)))
+    {
+        FragColor = vec4(0.0);
+        return;
+    }
     FragColor = vec4(hitColor, finalAlpha);
 }

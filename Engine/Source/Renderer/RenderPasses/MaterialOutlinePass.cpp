@@ -1,11 +1,11 @@
 #include "rvelapch.h"
-#include "Scene/Components/MaterialComponent.h"
 #include "MaterialOutlinePass.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/Renderer.h"
-#include "Renderer/TextureCache.h"
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
+#include <cmath>
 
 using namespace rv;
 
@@ -23,9 +23,9 @@ void MaterialOutlinePass::Init(const RenderContext& ctx, RenderFrame& frame)
 
     m_MaskFramebuffer = Framebuffer(desc);
 
-    frame.registry.Register("MaterialMaskColor", { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(0) });
-    frame.registry.Register("MaterialMaskInfo",  { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(1) });
-    frame.registry.Register("MaterialMaskFBO",   { RenderResourceType::Framebuffer, m_MaskFramebuffer.GetID() });
+    frame.registry.Register(RenderTargetID::MaterialMaskColor, { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::MaterialMaskInfo,  { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(1) });
+    frame.registry.Register(RenderTargetID::MaterialMaskFBO,   { RenderResourceType::Framebuffer, m_MaskFramebuffer.GetID() });
 }
 
 void MaterialOutlinePass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -35,9 +35,9 @@ void MaterialOutlinePass::OnResize(uint32_t width, uint32_t height, RenderFrame&
 
     m_MaskFramebuffer.Resize(width, height);
 
-    frame.registry.Register("MaterialMaskColor", { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(0) });
-    frame.registry.Register("MaterialMaskInfo",  { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(1) });
-    frame.registry.Register("MaterialMaskFBO",   { RenderResourceType::Framebuffer, m_MaskFramebuffer.GetID() });
+    frame.registry.Register(RenderTargetID::MaterialMaskColor, { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::MaterialMaskInfo,  { RenderResourceType::Texture, m_MaskFramebuffer.GetColorAttachment(1) });
+    frame.registry.Register(RenderTargetID::MaterialMaskFBO,   { RenderResourceType::Framebuffer, m_MaskFramebuffer.GetID() });
 }
 
 void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -48,13 +48,15 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     bool hasDynamicScale = false;
 
     auto CheckCommands = [&](const auto& commands) {
-        for (const auto& cmd : commands) {
-            if (cmd.material && cmd.material->GetHasOutline()) {
+        for (const auto& cmd : commands)
+        {
+            if (cmd.material && cmd.material->data.hasOutline)
+            {
                 hasAnyOutline = true;
-                if (!cmd.material->GetOutlineXRay())
+                if (!cmd.material->data.outlineXRay)
                     hasNonXRay = true;
-                maxOutlineWidth = std::max(maxOutlineWidth, cmd.material->GetOutlineWidth());
-                if (!cmd.material->GetOutlineFixedSize())
+                maxOutlineWidth = std::max(maxOutlineWidth, cmd.material->data.outlineWidth);
+                if (!cmd.material->data.outlineFixedSize)
                     hasDynamicScale = true;
             }
         }
@@ -74,59 +76,49 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     outlineRadius = std::clamp(outlineRadius, 1, 8);
 
     if (m_MaskFramebuffer.GetWidth() != ctx.viewportWidth || m_MaskFramebuffer.GetHeight() != ctx.viewportHeight)
-    {
         OnResize(ctx.viewportWidth, ctx.viewportHeight, frame);
-    }
 
     m_MaskFramebuffer.BindViewport();
 
     GLfloat zeroColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     glClearBufferfv(GL_COLOR, 0, zeroColor);
-    GLfloat zeroInfo[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    glClearBufferfv(GL_COLOR, 1, zeroInfo);
+    glClearBufferfv(GL_COLOR, 1, zeroColor);
     glClear(GL_DEPTH_BUFFER_BIT);
 
     if (hasNonXRay)
     {
-        auto* gbufferRes = frame.registry.Get("GBuffer");
-        if (gbufferRes)
+        GLuint gbufferID = frame.registry.GetID(RenderTargetID::GBuffer);
+        if (gbufferID != 0)
         {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, gbufferRes->id);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, gbufferID);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_MaskFramebuffer.GetID());
             glBlitFramebuffer(0, 0, ctx.viewportWidth, ctx.viewportHeight, 0, 0, ctx.viewportWidth, ctx.viewportHeight, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
             m_MaskFramebuffer.BindViewport();
         }
     }
 
-    auto ApplyCullMode = [](CullMode mode) {
-        if (mode == CullMode::Disabled) {
-            glDisable(GL_CULL_FACE);
-        }
-        else {
-            glEnable(GL_CULL_FACE);
-            glCullFace(mode == CullMode::Back ? GL_BACK : GL_FRONT);
-        }
-    };
+    auto& state = frame.stateCache;
 
-    auto BindMaterial = [](Shader& shader, MaterialComponent* material) {
-        shader.setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
-        shader.setFloat("alphaCutoff", material->GetAlphaCutoff());
-        shader.setVec4("albedoColor", material->GetAlbedoColor());
-        shader.setVec2("UVScale", material->GetUVScale());
-        shader.setVec2("UVOffset", material->GetUVOffset());
+    auto BindMaterial = [&](Shader& shader, const GPUMaterial& mat) {
+        const auto& d = mat.data;
+        shader.setInt("transparencyMode", static_cast<int>(d.transparencyMode));
+        shader.setFloat("alphaCutoff", d.alphaCutoff);
+        shader.setVec4("albedoColor", d.albedoColor);
+        shader.setVec2("UVScale", d.UVScale);
+        shader.setVec2("UVOffset", d.UVOffset);
 
-        bool useAlb = material->IsUsingAlbedoMap() && material->GetAlbedoTexture();
-        shader.setBool("useAlbedoMap", useAlb);
-        if (useAlb) {
+        shader.setBool("useAlbedoMap", mat.usesAlbedoMap);
+        if (mat.usesAlbedoMap && mat.albedoTexID != 0)
+        {
             shader.setInt("albedoMap", 0);
-            TextureCache::Get().GetOrCreate(material->GetAlbedoTexture()).Bind(0);
-            material->GetSampler().Bind(0);
+            state.BindTexture2D(0, mat.albedoTexID);
+            state.BindSampler(0, mat.samplerID);
         }
-        else {
-            glBindSampler(0, 0);
-            glBindTextureUnit(0, 0);
+        else
+        {
+            state.BindSampler(0, 0);
+            state.BindTexture2D(0, 0);
         }
-        return useAlb;
     };
 
     {
@@ -134,39 +126,28 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         shader.use();
 
         auto RenderList = [&](const auto& commands) {
-            for (const auto& cmd : commands) {
-                if (!cmd.mesh || cmd.mesh->indexCount == 0 || !cmd.mesh->gpuMesh) continue;
-                auto* mat = cmd.material;
-                if (!mat || !mat->GetHasOutline()) continue;
+            for (const auto& cmd : commands)
+            {
+                if (!cmd.mesh || cmd.indexCount == 0 || !cmd.material || !cmd.material->data.hasOutline) continue;
+                const auto& mat = *cmd.material;
+                const auto& d = mat.data;
 
-                if (mat->GetOutlineXRay())
-                {
-                    glDisable(GL_DEPTH_TEST);
-                    glDepthMask(GL_FALSE);
-                }
-                else
-                {
-                    glEnable(GL_DEPTH_TEST);
-                    glDepthFunc(GL_LEQUAL);
-                    glDepthMask(GL_FALSE);
-                }
+                state.SetDepthTest(!d.outlineXRay);
+                if (!d.outlineXRay) glDepthFunc(GL_LEQUAL);
+                state.SetDepthWrite(false);
+                state.SetCullMode(d.cullMode);
 
-                ApplyCullMode(mat->GetCullMode());
+                shader.setMat4("model", cmd.worldMatrix);
+                shader.setInt("billboardMode", static_cast<int>(d.billboardMode));
+                shader.setVec4("u_OutlineColor", d.outlineColor);
+                shader.setFloat("u_OutlineWidth", d.outlineWidth);
+                shader.setBool("u_OutlineFixedSize", d.outlineFixedSize);
+                shader.setBool("u_OutlineXRay", d.outlineXRay);
 
-                glm::mat4 model = cmd.transform->GetWorldMatrix();
-                shader.setMat4("model", model);
-                shader.setInt("billboardMode", static_cast<int>(mat->GetBillboardMode()));
-                shader.setVec4("u_OutlineColor", mat->GetOutlineColor());
-                shader.setFloat("u_OutlineWidth", mat->GetOutlineWidth());
-                shader.setBool("u_OutlineFixedSize", mat->GetOutlineFixedSize());
-                shader.setBool("u_OutlineXRay", mat->GetOutlineXRay());
-
-                bool useAlb = BindMaterial(shader, mat);
-
+                BindMaterial(shader, mat);
                 cmd.mesh->Bind();
-                glDrawElements(GL_TRIANGLES, cmd.indexCount, GL_UNSIGNED_INT, (const void*)(uintptr_t)(cmd.indexOffset * sizeof(unsigned int)));
-
-                if (useAlb) glBindSampler(0, 0);
+                glDrawElements(GL_TRIANGLES, cmd.indexCount, GL_UNSIGNED_INT,
+                    reinterpret_cast<const void*>(static_cast<uintptr_t>(cmd.indexOffset * sizeof(unsigned int))));
             }
         };
 
@@ -181,48 +162,29 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         GLint boneLoc = glGetUniformLocation(skeletalShader.ID, "u_BoneMatrices");
 
         auto RenderSkeletalList = [&](const auto& commands) {
-            for (const auto& cmd : commands) {
-                if (!cmd.mesh || cmd.mesh->indexCount == 0 || !cmd.mesh->gpuMesh) continue;
-                auto* mat = cmd.material;
-                if (!mat || !mat->GetHasOutline()) continue;
+            for (const auto& cmd : commands)
+            {
+                if (!cmd.mesh || cmd.mesh->indexCount == 0 || !cmd.material || !cmd.material->data.hasOutline) continue;
+                const auto& mat = *cmd.material;
+                const auto& d = mat.data;
 
-                if (mat->GetOutlineXRay())
-                {
-                    glDisable(GL_DEPTH_TEST);
-                    glDepthMask(GL_FALSE);
-                }
-                else
-                {
-                    glEnable(GL_DEPTH_TEST);
-                    glDepthFunc(GL_LEQUAL);
-                    glDepthMask(GL_FALSE);
-                }
+                state.SetDepthTest(!d.outlineXRay);
+                if (!d.outlineXRay) glDepthFunc(GL_LEQUAL);
+                state.SetDepthWrite(false);
+                state.SetCullMode(d.cullMode);
 
-                ApplyCullMode(mat->GetCullMode());
+                skeletalShader.setMat4("model", cmd.worldMatrix);
+                skeletalShader.setVec4("u_OutlineColor", d.outlineColor);
+                skeletalShader.setFloat("u_OutlineWidth", d.outlineWidth);
+                skeletalShader.setBool("u_OutlineFixedSize", d.outlineFixedSize);
+                skeletalShader.setBool("u_OutlineXRay", d.outlineXRay);
 
-                glm::mat4 model = cmd.transform->GetWorldMatrix();
-                skeletalShader.setMat4("model", model);
-                skeletalShader.setVec4("u_OutlineColor", mat->GetOutlineColor());
-                skeletalShader.setFloat("u_OutlineWidth", mat->GetOutlineWidth());
-                skeletalShader.setBool("u_OutlineFixedSize", mat->GetOutlineFixedSize());
-                skeletalShader.setBool("u_OutlineXRay", mat->GetOutlineXRay());
+                if (boneLoc != -1 && cmd.boneMatrices && cmd.boneCount > 0)
+                    glUniformMatrix4fv(boneLoc, static_cast<GLsizei>(cmd.boneCount), GL_FALSE, glm::value_ptr(cmd.boneMatrices[0]));
 
-                if (boneLoc != -1 && cmd.skeleton && !cmd.skeleton->skinningPalette.empty())
-                {
-                    glUniformMatrix4fv(
-                        boneLoc,
-                        static_cast<GLsizei>(cmd.skeleton->skinningPalette.size()),
-                        GL_FALSE,
-                        glm::value_ptr(cmd.skeleton->skinningPalette[0])
-                    );
-                }
-
-                bool useAlb = BindMaterial(skeletalShader, mat);
-
+                BindMaterial(skeletalShader, mat);
                 cmd.mesh->Bind();
                 glDrawElements(GL_TRIANGLES, cmd.mesh->indexCount, GL_UNSIGNED_INT, 0);
-
-                if (useAlb) glBindSampler(0, 0);
             }
         };
 
@@ -230,22 +192,21 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         RenderSkeletalList(frame.skeletalTransparentCommands);
     }
 
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
+    state.BindSampler(0, 0);
+    state.SetCullMode(CullMode::Back);
+    state.SetDepthTest(true);
+    state.SetDepthWrite(true);
 
-    auto* finalFboRes = frame.registry.Get("ScreenBuffer");
-    if (!finalFboRes)
+    GLuint finalFboID = frame.registry.GetID(RenderTargetID::ScreenBuffer);
+    if (finalFboID == 0)
         return;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, finalFboRes->id);
+    glBindFramebuffer(GL_FRAMEBUFFER, finalFboID);
     glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
 
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    state.SetDepthTest(false);
+    state.SetDepthWrite(false);
+    state.SetBlend(true, BlendMode::Mix);
 
     Shader& outlineShader = ShaderManager::Get("MaterialOutline");
     outlineShader.use();
@@ -253,11 +214,9 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(0, m_MaskFramebuffer.GetColorAttachment(0));
     glBindTextureUnit(1, m_MaskFramebuffer.GetColorAttachment(1));
 
-    auto* depthRes = frame.registry.Get("DepthTexture");
-    if (depthRes && depthRes->id != 0)
-    {
-        glBindTextureUnit(2, depthRes->id);
-    }
+    GLuint depthID = frame.registry.GetID(RenderTargetID::DepthTexture);
+    if (depthID != 0)
+        glBindTextureUnit(2, depthID);
 
     Renderer::DrawFullScreenQuad();
 
@@ -265,8 +224,8 @@ void MaterialOutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(1, 0);
     glBindTextureUnit(2, 0);
 
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
+    state.SetBlend(false);
+    state.SetDepthTest(true);
+    state.SetDepthWrite(true);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }

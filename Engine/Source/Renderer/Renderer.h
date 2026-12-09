@@ -8,10 +8,11 @@
 #include "Shader.h"
 #include "GLFW/glfw3.h"
 #include "Core/Time.h"
-#include "Scene/Components.h"
 #include "Skybox.h"
 #include "ScreenQuad.h"
 #include "ShaderManager.h"
+#include "GPUResourceManager.h"
+#include <memory>
 
 namespace rv {
 
@@ -26,13 +27,12 @@ public:
     void Shutdown();
 
     static void DrawFullScreenQuad();
-    
+    static GPUResourceManager& GetResourceManager();
 
 private:
     inline static GLFWwindow* activeWindow = nullptr;
-   
-
     static ScreenQuad m_ScreenQuad;
+    static std::unique_ptr<GPUResourceManager> s_ResourceManager;
 };
 
 }

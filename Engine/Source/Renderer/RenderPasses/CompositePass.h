@@ -5,6 +5,8 @@
 
 namespace rv {
 
+class Shader;
+
 class CompositePass : public RenderPass
 {
 public:
@@ -15,11 +17,70 @@ public:
     void OnResize(uint32_t width, uint32_t height, RenderFrame& frame) override;
 
 private:
+    struct AutoExposureUniforms
+    {
+        Shader* shader = nullptr;
+        GLuint programID = 0;
+        GLint deltaTime = -1;
+        GLint minExposure = -1;
+        GLint maxExposure = -1;
+        GLint speedUp = -1;
+        GLint speedDown = -1;
+        GLint targetLuminance = -1;
+        GLint reset = -1;
+    };
+
+    struct CompositeUniforms
+    {
+        Shader* shader = nullptr;
+        GLuint programID = 0;
+        GLint autoExposure = -1;
+        GLint exposure = -1;
+        GLint brightness = -1;
+        GLint contrast = -1;
+        GLint saturation = -1;
+        GLint bloomIntensity = -1;
+        GLint vignetteIntensity = -1;
+        GLint vignetteSmoothness = -1;
+        GLint chromaticStrength = -1;
+        GLint fogEnabled = -1;
+        GLint fogColor = -1;
+        GLint fogDensity = -1;
+        GLint fogStart = -1;
+        GLint fogEnd = -1;
+        GLint fogMode = -1;
+        GLint lensFlareEnabled = -1;
+        GLint lutEnabled = -1;
+        GLint lutIntensity = -1;
+    };
+
+    struct FXAAUniforms
+    {
+        Shader* shader = nullptr;
+        GLuint programID = 0;
+        GLint fxaaEnabled = -1;
+        GLint texelSize = -1;
+    };
+
+    void RefreshAutoExposureUniforms();
+    void RefreshCompositeUniforms();
+    void RefreshFXAAUniforms();
+
     Framebuffer m_Framebuffer;
     Framebuffer m_FXAAFramebuffer;
 
     GLuint m_AutoExposureSSBO = 0;
     bool m_FirstFrame = true;
+
+    GLuint m_RegisteredFinalTex = 0;
+    GLuint m_RegisteredFinalFBO = 0;
+    GLuint m_FilteredFinalTex = 0;
+    GLenum m_AppliedFilterMode = 0;
+    GLuint m_ConfiguredLUTTexID = 0;
+
+    AutoExposureUniforms m_AutoExposureUniforms;
+    CompositeUniforms m_CompositeUniforms;
+    FXAAUniforms m_FXAAUniforms;
 };
 
 }

@@ -30,7 +30,7 @@ void SSGIPass::Init(const RenderContext& ctx, RenderFrame& frame)
 
     m_SSGIFBO = Framebuffer(desc);
 
-    frame.registry.Register("SSGITexture", { RenderResourceType::Texture, m_SSGIFBO.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::SSGITexture, { RenderResourceType::Texture, m_SSGIFBO.GetColorAttachment(0) });
 }
 
 void SSGIPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
@@ -42,7 +42,7 @@ void SSGIPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
         return;
 
     m_SSGIFBO.Resize(targetWidth, targetHeight);
-    frame.registry.Register("SSGITexture", { RenderResourceType::Texture, m_SSGIFBO.GetColorAttachment(0) });
+    frame.registry.Register(RenderTargetID::SSGITexture, { RenderResourceType::Texture, m_SSGIFBO.GetColorAttachment(0) });
 }
 
 SSGIPass::~SSGIPass()
@@ -76,16 +76,16 @@ void SSGIPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (m_SSGIFBO.GetWidth() != targetWidth || m_SSGIFBO.GetHeight() != targetHeight)
     {
         m_SSGIFBO.Resize(targetWidth, targetHeight);
-        frame.registry.Register("SSGITexture", { RenderResourceType::Texture, m_SSGIFBO.GetColorAttachment(0) });
+        frame.registry.Register(RenderTargetID::SSGITexture, { RenderResourceType::Texture, m_SSGIFBO.GetColorAttachment(0) });
     }
 
     auto& env = *ctx.environment;
 
-    auto i_Depth = frame.registry.Get("DepthTexture")->id;
-    auto i_Normal = frame.registry.Get("NormalTexture")->id;
-    auto i_Screen = frame.registry.Get("ScreenTexture")->id;
-    auto screenFBO = frame.registry.Get("ScreenBuffer")->id;
-    auto intermediateFBO = frame.registry.Get("IntermediateBuffer")->id;
+    auto i_Depth = frame.registry.Get(RenderTargetID::DepthTexture)->id;
+    auto i_Normal = frame.registry.Get(RenderTargetID::NormalTexture)->id;
+    auto i_Screen = frame.registry.Get(RenderTargetID::ScreenTexture)->id;
+    auto screenFBO = frame.registry.Get(RenderTargetID::ScreenBuffer)->id;
+    auto intermediateFBO = frame.registry.Get(RenderTargetID::IntermediateBuffer)->id;
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, intermediateFBO);

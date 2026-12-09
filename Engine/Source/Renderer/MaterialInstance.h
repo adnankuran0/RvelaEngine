@@ -1,6 +1,7 @@
 #pragma once
 #include "Asset/AssetUUID.h"
 #include "Asset/Types/MaterialAsset.h"
+#include "Asset/Types/MaterialData.h"
 #include "Asset/Types/TextureAsset.h"
 #include "Asset/Types/ShaderAsset.h"
 #include "Core/Ref.h"
@@ -10,96 +11,12 @@
 #include <memory>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
-#include "Asset/AssetManager.h"
 
 namespace rv {
 
-enum class MatField : uint8_t {
-    AlbedoColor = 0,
-    EmissiveColor,
-    EmissiveIntensity,
-    Metallic,
-    Specular,
-    Roughness,
-    AO,
-    NormalScale,
-    HeightScale,
-    InvertHeight,
-    UVScale,
-    UVOffset,
-    AlbedoTex,
-    NormalTex,
-    MetallicTex,
-    RoughnessTex,
-    AOTex,
-    HeightTex,
-    ARMTex,
-    UseARMMap,
-    TransparencyMode,
-    BlendMode,
-    CullMode,
-    AlphaCutoff,
-    ShadingMode,
-    ReceiveShadows,
-    BillboardMode,
-    UseTriplanar,
-    UseWorldTriplanar,
-    TriplanarSharpness,
-    CustomShader,
-    TextureFilterMode,
-    TextureWrapMode,
-    TextureAnisotropyMode,
-    HasOutline,
-    OutlineColor,
-    OutlineWidth,
-    OutlineFixedSize,
-    OutlineXRay,
-    COUNT
-};
-
-struct MaterialOverrideData
+struct MaterialOverrideData : public MaterialData
 {
-    std::bitset<(size_t)MatField::COUNT> overrideMask;
-
-    glm::vec4 albedoColor = glm::vec4(1.0f);
-    glm::vec3 emissiveColor = glm::vec3(0.0f);
-    float emissiveIntensity = 0.0f;
-    float metallic = 0.0f;
-    float specular = 1.0f;
-    float roughness = 1.0f;
-    float ao = 1.0f;
-    float normalScale = 1.0f;
-    float heightScale = 0.05f;
-    bool invertHeight = false;
-    glm::vec2 UVScale = glm::vec2(1.0f);
-    glm::vec2 UVOffset = glm::vec2(0.0f);
-    bool useTriplanar = false;
-    bool useWorldTriplanar = false;
-    float triplanarSharpness = 4.0f;
-
-    bool hasOutline = false;
-    glm::vec4 outlineColor = glm::vec4(1.0f, 0.7f, 0.1f, 1.0f);
-    float outlineWidth = 2.0f;
-    bool outlineFixedSize = true;
-    bool outlineXRay = false;
-
-    TransparencyMode transparencyMode = TransparencyMode::Opaque;
-    BlendMode blendMode = BlendMode::Mix;
-    CullMode cullMode = CullMode::Back;
-    float alphaCutoff = 0.5f;
-
-    BillboardMode billboardMode = BillboardMode::Disabled;
-
-    ShadingMode shadingMode = ShadingMode::Lit;
-    bool receiveShadows = true;
-
-    bool useAlbedoMap = false;
-    bool useNormalMap = false;
-    bool useMetallicMap = false;
-    bool useRoughnessMap = false;
-    bool useAOMap = false;
-    bool useHeightMap = false;
-    bool useARMMap = false;
+    std::bitset<static_cast<size_t>(MatField::COUNT)> overrideMask;
 
     Ref<TextureAsset> albedoTex;
     Ref<TextureAsset> normalTex;
@@ -108,9 +25,8 @@ struct MaterialOverrideData
     Ref<TextureAsset> aoTex;
     Ref<TextureAsset> heightTex;
     Ref<TextureAsset> armTex;
-
-    AssetUUID customShaderUUID = AssetUUID::Invalid();
     Ref<ShaderAsset> customShader;
+
     std::unique_ptr<std::unordered_map<std::string, CustomUniformValue>> customUniformOverrides;
 
     TextureFilter textureFilter = TextureFilter::Default;
@@ -118,48 +34,12 @@ struct MaterialOverrideData
     TextureAnisotropy textureAnisotropy = TextureAnisotropy::Default;
 
     MaterialOverrideData() = default;
-    MaterialOverrideData(const MaterialOverrideData& other)
-    {
-        *this = other;
-    }
+    MaterialOverrideData(const MaterialOverrideData& other) { *this = other; }
     MaterialOverrideData& operator=(const MaterialOverrideData& other)
     {
         if (this == &other) return *this;
+        static_cast<MaterialData&>(*this) = static_cast<const MaterialData&>(other);
         overrideMask = other.overrideMask;
-        albedoColor = other.albedoColor;
-        emissiveColor = other.emissiveColor;
-        emissiveIntensity = other.emissiveIntensity;
-        metallic = other.metallic;
-        specular = other.specular;
-        roughness = other.roughness;
-        ao = other.ao;
-        normalScale = other.normalScale;
-        heightScale = other.heightScale;
-        invertHeight = other.invertHeight;
-        UVScale = other.UVScale;
-        UVOffset = other.UVOffset;
-        useTriplanar = other.useTriplanar;
-        useWorldTriplanar = other.useWorldTriplanar;
-        triplanarSharpness = other.triplanarSharpness;
-        hasOutline = other.hasOutline;
-        outlineColor = other.outlineColor;
-        outlineWidth = other.outlineWidth;
-        outlineFixedSize = other.outlineFixedSize;
-        outlineXRay = other.outlineXRay;
-        transparencyMode = other.transparencyMode;
-        blendMode = other.blendMode;
-        cullMode = other.cullMode;
-        alphaCutoff = other.alphaCutoff;
-        billboardMode = other.billboardMode;
-        shadingMode = other.shadingMode;
-        receiveShadows = other.receiveShadows;
-        useAlbedoMap = other.useAlbedoMap;
-        useNormalMap = other.useNormalMap;
-        useMetallicMap = other.useMetallicMap;
-        useRoughnessMap = other.useRoughnessMap;
-        useAOMap = other.useAOMap;
-        useHeightMap = other.useHeightMap;
-        useARMMap = other.useARMMap;
         albedoTex = other.albedoTex;
         normalTex = other.normalTex;
         metallicTex = other.metallicTex;
@@ -167,7 +47,6 @@ struct MaterialOverrideData
         aoTex = other.aoTex;
         heightTex = other.heightTex;
         armTex = other.armTex;
-        customShaderUUID = other.customShaderUUID;
         customShader = other.customShader;
         textureFilter = other.textureFilter;
         textureWrap = other.textureWrap;
@@ -184,21 +63,13 @@ class MaterialInstance
 {
 public:
     MaterialInstance() = default;
-    ~MaterialInstance() = default;
-
-    MaterialInstance(const MaterialInstance& other)
-        : m_SourceAsset(other.m_SourceAsset)
-        , m_Sampler(other.m_Sampler)
-    {
-        if (other.m_Overrides)
-            m_Overrides = std::make_unique<MaterialOverrideData>(*other.m_Overrides);
-    }
-
+    MaterialInstance(const MaterialInstance& other) { *this = other; }
     MaterialInstance& operator=(const MaterialInstance& other)
     {
         if (this == &other) return *this;
         m_SourceAsset = other.m_SourceAsset;
         m_Sampler = other.m_Sampler;
+        m_Revision = other.m_Revision + 1;
         if (other.m_Overrides)
             m_Overrides = std::make_unique<MaterialOverrideData>(*other.m_Overrides);
         else
@@ -215,6 +86,14 @@ public:
     AssetUUID GetSourceUUID() const { return m_SourceAsset ? m_SourceAsset->GetUUID() : AssetUUID::Invalid(); }
     bool IsDefault() const { return m_SourceAsset.Get() == nullptr; }
 
+    uint64_t GetRevision() const noexcept
+    {
+        uint64_t assetVer = m_SourceAsset ? m_SourceAsset->GetVersion() : 0;
+        return m_Revision ^ (assetVer * 0x9e3779b97f4a7c15ULL);
+    }
+
+    MaterialData ResolveMaterialData() const;
+
     Ref<TextureAsset> GetAlbedoTexture() const { return IsOverridden(MatField::AlbedoTex) ? m_Overrides->albedoTex : (m_SourceAsset ? m_SourceAsset->GetAlbedoTexture() : nullptr); }
     Ref<TextureAsset> GetNormalTexture() const { return IsOverridden(MatField::NormalTex) ? m_Overrides->normalTex : (m_SourceAsset ? m_SourceAsset->GetNormalTexture() : nullptr); }
     Ref<TextureAsset> GetMetallicTexture() const { return IsOverridden(MatField::MetallicTex) ? m_Overrides->metallicTex : (m_SourceAsset ? m_SourceAsset->GetMetallicTexture() : nullptr); }
@@ -223,21 +102,21 @@ public:
     Ref<TextureAsset> GetHeightTexture() const { return IsOverridden(MatField::HeightTex) ? m_Overrides->heightTex : (m_SourceAsset ? m_SourceAsset->GetHeightTexture() : nullptr); }
     Ref<TextureAsset> GetARMTexture() const { return IsOverridden(MatField::ARMTex) ? m_Overrides->armTex : (m_SourceAsset ? m_SourceAsset->GetARMTexture() : nullptr); }
 
-    void SetAlbedoTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.albedoTex = tex; o.useAlbedoMap = static_cast<bool>(tex); SetOverride(MatField::AlbedoTex); }
-    void SetNormalTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.normalTex = tex; o.useNormalMap = static_cast<bool>(tex); SetOverride(MatField::NormalTex); }
-    void SetMetallicTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.metallicTex = tex; o.useMetallicMap = static_cast<bool>(tex); SetOverride(MatField::MetallicTex); }
-    void SetRoughnessTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.roughnessTex = tex; o.useRoughnessMap = static_cast<bool>(tex); SetOverride(MatField::RoughnessTex); }
-    void SetAOTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.aoTex = tex; o.useAOMap = static_cast<bool>(tex); SetOverride(MatField::AOTex); }
-    void SetHeightTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.heightTex = tex; o.useHeightMap = static_cast<bool>(tex); SetOverride(MatField::HeightTex); }
-    void SetARMTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.armTex = tex; o.useARMMap = static_cast<bool>(tex); SetOverride(MatField::ARMTex); }
+    void SetAlbedoTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.albedoTex = tex; o.albedoTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useAlbedoMap = static_cast<bool>(tex); SetOverride(MatField::AlbedoTex); }
+    void SetNormalTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.normalTex = tex; o.normalTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useNormalMap = static_cast<bool>(tex); SetOverride(MatField::NormalTex); }
+    void SetMetallicTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.metallicTex = tex; o.metallicTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useMetallicMap = static_cast<bool>(tex); SetOverride(MatField::MetallicTex); }
+    void SetRoughnessTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.roughnessTex = tex; o.roughnessTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useRoughnessMap = static_cast<bool>(tex); SetOverride(MatField::RoughnessTex); }
+    void SetAOTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.aoTex = tex; o.aoTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useAOMap = static_cast<bool>(tex); SetOverride(MatField::AOTex); }
+    void SetHeightTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.heightTex = tex; o.heightTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useHeightMap = static_cast<bool>(tex); SetOverride(MatField::HeightTex); }
+    void SetARMTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.armTex = tex; o.armTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useARMMap = static_cast<bool>(tex); SetOverride(MatField::ARMTex); }
 
-    void ClearAlbedoTexture() { if (m_Overrides) { m_Overrides->albedoTex = nullptr; m_Overrides->useAlbedoMap = false; } ClearOverride(MatField::AlbedoTex); }
-    void ClearNormalTexture() { if (m_Overrides) { m_Overrides->normalTex = nullptr; m_Overrides->useNormalMap = false; } ClearOverride(MatField::NormalTex); }
-    void ClearMetallicTexture() { if (m_Overrides) { m_Overrides->metallicTex = nullptr; m_Overrides->useMetallicMap = false; } ClearOverride(MatField::MetallicTex); }
-    void ClearRoughnessTexture() { if (m_Overrides) { m_Overrides->roughnessTex = nullptr; m_Overrides->useRoughnessMap = false; } ClearOverride(MatField::RoughnessTex); }
-    void ClearAOTexture() { if (m_Overrides) { m_Overrides->aoTex = nullptr; m_Overrides->useAOMap = false; } ClearOverride(MatField::AOTex); }
-    void ClearHeightTexture() { if (m_Overrides) { m_Overrides->heightTex = nullptr; m_Overrides->useHeightMap = false; } ClearOverride(MatField::HeightTex); }
-    void ClearARMTexture() { if (m_Overrides) { m_Overrides->armTex = nullptr; m_Overrides->useARMMap = false; } ClearOverride(MatField::ARMTex); }
+    void ClearAlbedoTexture() { if (m_Overrides) { m_Overrides->albedoTex = nullptr; m_Overrides->albedoTextureUUID = AssetUUID::Invalid(); m_Overrides->useAlbedoMap = false; } ClearOverride(MatField::AlbedoTex); }
+    void ClearNormalTexture() { if (m_Overrides) { m_Overrides->normalTex = nullptr; m_Overrides->normalTextureUUID = AssetUUID::Invalid(); m_Overrides->useNormalMap = false; } ClearOverride(MatField::NormalTex); }
+    void ClearMetallicTexture() { if (m_Overrides) { m_Overrides->metallicTex = nullptr; m_Overrides->metallicTextureUUID = AssetUUID::Invalid(); m_Overrides->useMetallicMap = false; } ClearOverride(MatField::MetallicTex); }
+    void ClearRoughnessTexture() { if (m_Overrides) { m_Overrides->roughnessTex = nullptr; m_Overrides->roughnessTextureUUID = AssetUUID::Invalid(); m_Overrides->useRoughnessMap = false; } ClearOverride(MatField::RoughnessTex); }
+    void ClearAOTexture() { if (m_Overrides) { m_Overrides->aoTex = nullptr; m_Overrides->aoTextureUUID = AssetUUID::Invalid(); m_Overrides->useAOMap = false; } ClearOverride(MatField::AOTex); }
+    void ClearHeightTexture() { if (m_Overrides) { m_Overrides->heightTex = nullptr; m_Overrides->heightTextureUUID = AssetUUID::Invalid(); m_Overrides->useHeightMap = false; } ClearOverride(MatField::HeightTex); }
+    void ClearARMTexture() { if (m_Overrides) { m_Overrides->armTex = nullptr; m_Overrides->armTextureUUID = AssetUUID::Invalid(); m_Overrides->useARMMap = false; } ClearOverride(MatField::ARMTex); }
 
     void SetAlbedoColor(const glm::vec4& v) { EnsureOverrides().albedoColor = v; SetOverride(MatField::AlbedoColor); }
     void SetEmissiveColor(const glm::vec3& v) { EnsureOverrides().emissiveColor = v; SetOverride(MatField::EmissiveColor); }
@@ -347,13 +226,19 @@ public:
     void ClearOutlineFixedSize() { ClearOverride(MatField::OutlineFixedSize); }
     void ClearOutlineXRay() { ClearOverride(MatField::OutlineXRay); }
 
-    AssetUUID GetCustomShaderUUID() const {
-        return IsOverridden(MatField::CustomShader) ? (m_Overrides ? m_Overrides->customShaderUUID : AssetUUID::Invalid()) : (m_SourceAsset ? m_SourceAsset->customShaderUUID : AssetUUID::Invalid());
+    AssetUUID GetCustomShaderUUID() const
+    {
+        return IsOverridden(MatField::CustomShader)
+            ? (m_Overrides ? m_Overrides->customShaderUUID : AssetUUID::Invalid())
+            : (m_SourceAsset ? m_SourceAsset->customShaderUUID : AssetUUID::Invalid());
     }
     void SetCustomShader(const AssetUUID& uuid);
     void ClearCustomShader();
-    Ref<ShaderAsset> GetCustomShaderAsset() const {
-        return IsOverridden(MatField::CustomShader) ? (m_Overrides ? m_Overrides->customShader : nullptr) : (m_SourceAsset ? m_SourceAsset->GetCustomShaderAsset() : nullptr);
+    Ref<ShaderAsset> GetCustomShaderAsset() const
+    {
+        return IsOverridden(MatField::CustomShader)
+            ? (m_Overrides ? m_Overrides->customShader : nullptr)
+            : (m_SourceAsset ? m_SourceAsset->GetCustomShaderAsset() : nullptr);
     }
 
     CustomUniformValue GetCustomUniform(const std::string& name) const;
@@ -361,11 +246,13 @@ public:
     void ClearCustomUniform(const std::string& name);
     bool IsCustomUniformOverridden(const std::string& name) const;
     void ClearAllCustomUniformOverrides();
-    const std::unordered_map<std::string, CustomUniformValue>& GetCustomUniformOverrides() const {
+    const std::unordered_map<std::string, CustomUniformValue>& GetCustomUniformOverrides() const
+    {
         static const std::unordered_map<std::string, CustomUniformValue> s_Empty;
         return (m_Overrides && m_Overrides->customUniformOverrides) ? *m_Overrides->customUniformOverrides : s_Empty;
     }
-    const std::unordered_map<std::string, CustomUniformValue>& GetCachedCustomUniforms() const {
+    const std::unordered_map<std::string, CustomUniformValue>& GetCachedCustomUniforms() const
+    {
         static const std::unordered_map<std::string, CustomUniformValue> s_Empty;
         return m_SourceAsset ? m_SourceAsset->customUniforms : s_Empty;
     }
@@ -387,7 +274,7 @@ public:
 
     bool IsOverridden(MatField f) const { return m_Overrides ? m_Overrides->overrideMask.test(static_cast<size_t>(f)) : false; }
     bool HasAnyOverride() const { return m_Overrides ? (m_Overrides->overrideMask.any() || (m_Overrides->customUniformOverrides && !m_Overrides->customUniformOverrides->empty())) : false; }
-    void ClearAllOverrides() { m_Overrides.reset(); }
+    void ClearAllOverrides() { m_Overrides.reset(); ++m_Revision; }
     bool IsValid() const { return m_SourceAsset.Get() != nullptr; }
     void RebuildCache();
 
@@ -404,6 +291,7 @@ private:
     Ref<MaterialAsset> m_SourceAsset;
     std::unique_ptr<MaterialOverrideData> m_Overrides;
     Sampler m_Sampler;
+    uint64_t m_Revision = 1;
 };
 
 }

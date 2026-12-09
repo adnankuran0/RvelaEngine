@@ -1,5 +1,6 @@
 #include "rvelapch.h"
 #include "RenderPipeline.h"
+#include "GPUDebug.h"
 #include "ReflectionProbeManager.h"
 #include "Core/Profiler.h"
 #include "Core/Engine.h"
@@ -35,6 +36,10 @@ RenderPipeline::RenderPipeline()
 	m_LightUBO = std::make_unique<UniformBuffer>(sizeof(LightUBOData), 1);
 	m_ReflectionProbeUBO = std::make_unique<UniformBuffer>(sizeof(GPUReflectionProbeUBO), 2);
 
+	RV_GPU_OBJECT_LABEL(GL_BUFFER, m_CameraUBO->GetID(), "CameraUBO");
+	RV_GPU_OBJECT_LABEL(GL_BUFFER, m_LightUBO->GetID(), "LightUBO");
+	RV_GPU_OBJECT_LABEL(GL_BUFFER, m_ReflectionProbeUBO->GetID(), "ReflectionProbeUBO");
+
 	PushRenderPass(std::make_unique<GeometryPass>());
 	PushRenderPass(std::make_unique<ShadowPass>());
 	PushRenderPass(std::make_unique<SSAOPass>());
@@ -63,6 +68,7 @@ void RenderPipeline::EnsureInitialized(const RenderContext& ctx)
 	{
 		m_CurrentWidth = ctx.viewportWidth;
 		m_CurrentHeight = ctx.viewportHeight;
+		m_RenderFrame.instanceBuffer.Init();
 
 		for (auto& [id, pass] : m_RenderPasses)
 			pass->Init(ctx, m_RenderFrame);
@@ -207,11 +213,15 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 	}
 
 	UpdateUBOs(ctx);
+	m_RenderFrame.SortCommands();
+	m_RenderFrame.stateCache.Reset();
 
 	for (auto& [id, pass] : m_RenderPasses)
 	{
+		RV_GPU_DEBUG_GROUP(pass->GetName());
 		RV_PROFILE_GPU(pass->GetName());
 		RV_PROFILE_CPU(pass->GetName());
+		m_RenderFrame.stateCache.Reset();
 		pass->Execute(ctx, m_RenderFrame);
 	}
 	GLenum afterErr = glGetError();
@@ -221,35 +231,26 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 	{
 		if (cmd.mesh)
 		{
-			if (ctx.camera && !ctx.camera->Intersects(cmd.mesh->worldAABB))
-				continue;
-
 			m_Stats.drawCalls++;
 			m_Stats.meshCount++;
-			m_Stats.triangles += cmd.mesh->indexCount / 3;
-			m_Stats.vertices += cmd.mesh->indexCount;
+			m_Stats.triangles += cmd.indexCount / 3;
+			m_Stats.vertices += cmd.indexCount;
 		}
 	}
 	for (const auto& cmd : m_RenderFrame.transparentCommands)
 	{
 		if (cmd.mesh)
 		{
-			if (ctx.camera && !ctx.camera->Intersects(cmd.mesh->worldAABB))
-				continue;
-
 			m_Stats.drawCalls++;
 			m_Stats.meshCount++;
-			m_Stats.triangles += cmd.mesh->indexCount / 3;
-			m_Stats.vertices += cmd.mesh->indexCount;
+			m_Stats.triangles += cmd.indexCount / 3;
+			m_Stats.vertices += cmd.indexCount;
 		}
 	}
 	for (const auto& cmd : m_RenderFrame.skeletalOpaqueCommands)
 	{
 		if (cmd.mesh)
 		{
-			if (ctx.camera && cmd.mesh->worldAABB.IsValid() && !ctx.camera->Intersects(cmd.mesh->worldAABB))
-				continue;
-
 			m_Stats.drawCalls++;
 			m_Stats.skeletalMeshCount++;
 			m_Stats.triangles += cmd.mesh->indexCount / 3;
@@ -260,9 +261,6 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 	{
 		if (cmd.mesh)
 		{
-			if (ctx.camera && cmd.mesh->worldAABB.IsValid() && !ctx.camera->Intersects(cmd.mesh->worldAABB))
-				continue;
-
 			m_Stats.drawCalls++;
 			m_Stats.skeletalMeshCount++;
 			m_Stats.triangles += cmd.mesh->indexCount / 3;

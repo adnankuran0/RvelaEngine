@@ -4,6 +4,7 @@
 #include "sol/sol.hpp"
 #include "Scene/Entity.h"
 #include "Scene/Scene.h"
+#include "Scene/Components.h"
 #include "Script/ScriptSystem.h"
 #include "Scene/Components/UIComponents.h"
 #include "Scene/Components/ParticleEmitterComponent.h"

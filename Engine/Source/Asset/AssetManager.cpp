@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include "Core/Log.h"
 #include "Core/VFS.h"
+#include "Core/ProjectManager.h"
 #include "Asset/Loaders/PrefabLoader.h"
 #include "Asset/Loaders/MaterialLoader.h"
 #include "Asset/Loaders/MeshLoader.h"
@@ -21,16 +22,24 @@
 #include "Asset/Types/ShaderAsset.h"
 #include "Asset/Types/AudioClipAsset.h"
 #include "Asset/Types/TerrainAsset.h"
-#include "Renderer/TextureCache.h"
-#include "Renderer/MeshCache.h"
-#include "Renderer/TerrainCache.h"
-#include "Core/ProjectManager.h"
+#include <algorithm>
 
 using namespace rv;
+
+AssetManager::~AssetManager()
+{
+    StopWorkers();
+}
 
 void AssetManager::Init(AssetRegistry& registry)
 {
     m_Registry = &registry;
+
+    {
+        std::unique_lock<std::shared_mutex> lock(m_AssetMutex);
+        m_Loaders.clear();
+    }
+
     RegisterLoader(std::make_unique<PrefabLoader>());
     RegisterLoader(std::make_unique<MaterialLoader>());
     RegisterLoader(std::make_unique<ShaderLoader>());
@@ -43,6 +52,7 @@ void AssetManager::Init(AssetRegistry& registry)
     RegisterLoader(std::make_unique<SkeletalMeshLoader>());
     RegisterLoader(std::make_unique<SkeletonLoader>());
     RegisterLoader(std::make_unique<TerrainLoader>());
+
     if (VFS::Get().IsMounted())
     {
         m_Registry->ScanFromVFS();
@@ -50,6 +60,71 @@ void AssetManager::Init(AssetRegistry& registry)
     else if (ProjectManager::IsProjectLoaded())
     {
         m_Registry->Scan(ProjectManager::GetAssetDirectory());
+    }
+
+    size_t hw = std::thread::hardware_concurrency();
+    size_t workerCount = std::clamp<size_t>(hw / 2, 2, 4);
+    StartWorkers(workerCount);
+}
+
+void AssetManager::Shutdown()
+{
+    StopWorkers();
+    UnloadAll();
+}
+
+void AssetManager::StartWorkers(size_t count)
+{
+    if (!m_Workers.empty())
+        return;
+
+    m_StopWorkers.store(false, std::memory_order_release);
+    m_Workers.reserve(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        m_Workers.emplace_back(&AssetManager::WorkerLoop, this);
+    }
+}
+
+void AssetManager::StopWorkers()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_QueueMutex);
+        m_StopWorkers.store(true, std::memory_order_release);
+    }
+    m_QueueCV.notify_all();
+
+    for (auto& t : m_Workers)
+    {
+        if (t.joinable())
+            t.join();
+    }
+    m_Workers.clear();
+
+    std::lock_guard<std::mutex> lock(m_QueueMutex);
+    m_TaskQueue.clear();
+}
+
+void AssetManager::WorkerLoop()
+{
+    while (true)
+    {
+        std::function<void()> task;
+        {
+            std::unique_lock<std::mutex> lock(m_QueueMutex);
+            m_QueueCV.wait(lock, [this]() {
+                return m_StopWorkers.load(std::memory_order_acquire) || !m_TaskQueue.empty();
+            });
+
+            if (m_StopWorkers.load(std::memory_order_acquire) && m_TaskQueue.empty())
+                return;
+
+            task = std::move(m_TaskQueue.front());
+            m_TaskQueue.pop_front();
+        }
+
+        if (task)
+            task();
     }
 }
 
@@ -59,35 +134,61 @@ void AssetManager::RegisterLoader(std::unique_ptr<IAssetLoader> loader)
     m_Loaders.push_back(std::move(loader));
 }
 
-Ref<Asset> AssetManager::GetAssetInternal(const AssetUUID& uuid)
+uint64_t AssetManager::Subscribe(AssetEventCallback callback)
+{
+    std::lock_guard<std::mutex> lock(m_EventMutex);
+    uint64_t handle = m_NextSubscriberHandle++;
+    m_Subscribers.emplace_back(handle, std::move(callback));
+    return handle;
+}
+
+void AssetManager::Unsubscribe(uint64_t handle)
+{
+    std::lock_guard<std::mutex> lock(m_EventMutex);
+    m_Subscribers.erase(
+        std::remove_if(m_Subscribers.begin(), m_Subscribers.end(),
+            [handle](const auto& pair) { return pair.first == handle; }),
+        m_Subscribers.end());
+}
+
+void AssetManager::NotifySubscribers(const AssetUUID& uuid, AssetEventType type)
+{
+    std::vector<AssetEventCallback> callbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_EventMutex);
+        callbacks.reserve(m_Subscribers.size());
+        for (const auto& [handle, cb] : m_Subscribers)
+            callbacks.push_back(cb);
+    }
+    for (const auto& cb : callbacks)
+    {
+        if (cb)
+            cb(uuid, type);
+    }
+}
+
+Ref<Asset> AssetManager::GetAssetIfLoadedInternal(const AssetUUID& uuid) const
+{
+    if (!uuid.IsValid()) return nullptr;
+    std::shared_lock<std::shared_mutex> readLock(m_AssetMutex);
+    auto it = m_LoadedAssets.find(uuid);
+    if (it != m_LoadedAssets.end())
+        return it->second.Lock();
+    return nullptr;
+}
+
+bool AssetManager::IsLoading(const AssetUUID& uuid) const
+{
+    std::shared_lock<std::shared_mutex> readLock(m_AssetMutex);
+    return m_PendingLoads.find(uuid) != m_PendingLoads.end();
+}
+
+Ref<Asset> AssetManager::LoadFromDiskInternal(const AssetUUID& uuid)
 {
     if (!m_Registry) return nullptr;
 
-    {
-        std::shared_lock<std::shared_mutex> readLock(m_AssetMutex);
-        auto it = m_LoadedAssets.find(uuid);
-        if (it != m_LoadedAssets.end())
-        {
-            if (auto asset = it->second.Lock())
-                return asset;
-        }
-    }
-
     if (!m_Registry->Exists(uuid))
     {
-        auto assetDir = m_Registry->GetAssetDir();
-        if (assetDir.empty() && ProjectManager::IsProjectLoaded())
-            assetDir = ProjectManager::GetAssetDirectory();
-
-        if (!assetDir.empty() && std::filesystem::exists(assetDir))
-        {
-            m_Registry->Scan(assetDir);
-        }
-    }
-
-    if (!m_Registry->Exists(uuid))
-    {
-        LOG_ERROR("UUID not found: {}", uuid.ToString()); 
         return nullptr;
     }
 
@@ -102,8 +203,8 @@ Ref<Asset> AssetManager::GetAssetInternal(const AssetUUID& uuid)
     IAssetLoader* loader = FindLoader(ext);
     if (!loader)
     {
-        std::string candidateExtensions[] = { ".rtex", ".rmesh", ".rskmesh" };
-        for (const auto& candidateExt : candidateExtensions)
+        static const char* candidateExtensions[] = { ".rtex", ".rmesh", ".rskmesh" };
+        for (const char* candidateExt : candidateExtensions)
         {
             auto cachePath = m_Registry->GetCacheDir() / (uuid.ToString() + candidateExt);
             if ((VFS::Get().IsMounted() && VFS::Get().FileExists(cachePath.generic_string())) ||
@@ -146,6 +247,37 @@ Ref<Asset> AssetManager::GetAssetInternal(const AssetUUID& uuid)
         asset = loader->Load(path, meta);
     }
 
+    return asset;
+}
+
+Ref<Asset> AssetManager::GetAssetInternal(const AssetUUID& uuid)
+{
+    if (!m_Registry || !uuid.IsValid()) return nullptr;
+
+    std::shared_future<Ref<Asset>> existingFuture;
+    {
+        std::shared_lock<std::shared_mutex> readLock(m_AssetMutex);
+        auto it = m_LoadedAssets.find(uuid);
+        if (it != m_LoadedAssets.end())
+        {
+            if (auto asset = it->second.Lock())
+                return asset;
+        }
+        auto pendingIt = m_PendingLoads.find(uuid);
+        if (pendingIt != m_PendingLoads.end())
+        {
+            existingFuture = pendingIt->second;
+        }
+    }
+
+    if (existingFuture.valid())
+    {
+        return existingFuture.get();
+    }
+
+    Ref<Asset> asset = LoadFromDiskInternal(uuid);
+
+    bool newlyInserted = false;
     {
         std::unique_lock<std::shared_mutex> writeLock(m_AssetMutex);
         auto it = m_LoadedAssets.find(uuid);
@@ -156,28 +288,131 @@ Ref<Asset> AssetManager::GetAssetInternal(const AssetUUID& uuid)
         }
 
         if (asset)
+        {
             m_LoadedAssets[uuid] = WeakRef<Asset>(asset);
+            newlyInserted = true;
+        }
         else if (it != m_LoadedAssets.end())
+        {
             m_LoadedAssets.erase(it);
+        }
     }
+
+    if (newlyInserted)
+        NotifySubscribers(uuid, AssetEventType::Loaded);
 
     return asset;
 }
 
+void AssetManager::LoadAssetAsyncInternal(const AssetUUID& uuid, std::function<void(Ref<Asset>)> onComplete)
+{
+    if (!m_Registry || !uuid.IsValid())
+    {
+        if (onComplete)
+            onComplete(nullptr);
+        return;
+    }
+
+    std::shared_future<Ref<Asset>> pendingFuture;
+    bool shouldDispatch = false;
+    std::shared_ptr<std::promise<Ref<Asset>>> sharedPromise;
+
+    {
+        std::unique_lock<std::shared_mutex> writeLock(m_AssetMutex);
+        auto it = m_LoadedAssets.find(uuid);
+        if (it != m_LoadedAssets.end())
+        {
+            if (auto asset = it->second.Lock())
+            {
+                writeLock.unlock();
+                if (onComplete)
+                    onComplete(asset);
+                return;
+            }
+        }
+
+        auto pendingIt = m_PendingLoads.find(uuid);
+        if (pendingIt != m_PendingLoads.end())
+        {
+            pendingFuture = pendingIt->second;
+        }
+        else
+        {
+            sharedPromise = std::make_shared<std::promise<Ref<Asset>>>();
+            pendingFuture = sharedPromise->get_future().share();
+            m_PendingLoads[uuid] = pendingFuture;
+            shouldDispatch = true;
+        }
+    }
+
+    if (shouldDispatch)
+    {
+        if (m_Workers.empty())
+            StartWorkers(2);
+
+        {
+            std::lock_guard<std::mutex> qLock(m_QueueMutex);
+            m_TaskQueue.emplace_back([this, uuid, sharedPromise, onComplete = std::move(onComplete)]() mutable {
+                Ref<Asset> loaded = LoadFromDiskInternal(uuid);
+                bool newlyInserted = false;
+                {
+                    std::unique_lock<std::shared_mutex> writeLock(m_AssetMutex);
+                    m_PendingLoads.erase(uuid);
+                    if (loaded)
+                    {
+                        auto it = m_LoadedAssets.find(uuid);
+                        if (it != m_LoadedAssets.end())
+                        {
+                            if (auto existing = it->second.Lock())
+                                loaded = existing;
+                            else
+                            {
+                                m_LoadedAssets[uuid] = WeakRef<Asset>(loaded);
+                                newlyInserted = true;
+                            }
+                        }
+                        else
+                        {
+                            m_LoadedAssets[uuid] = WeakRef<Asset>(loaded);
+                            newlyInserted = true;
+                        }
+                    }
+                }
+
+                if (newlyInserted)
+                    NotifySubscribers(uuid, AssetEventType::Loaded);
+
+                sharedPromise->set_value(loaded);
+                if (onComplete)
+                    onComplete(loaded);
+            });
+        }
+        m_QueueCV.notify_one();
+    }
+    else if (onComplete)
+    {
+        std::lock_guard<std::mutex> qLock(m_QueueMutex);
+        m_TaskQueue.emplace_back([pendingFuture, onComplete = std::move(onComplete)]() mutable {
+            onComplete(pendingFuture.get());
+        });
+        m_QueueCV.notify_one();
+    }
+}
+
 void AssetManager::Unload(const AssetUUID& uuid)
 {
+    bool removed = false;
     {
         std::unique_lock<std::shared_mutex> lock(m_AssetMutex);
         auto it = m_LoadedAssets.find(uuid);
-        if (it == m_LoadedAssets.end())
+        if (it != m_LoadedAssets.end())
         {
-            return;
+            m_LoadedAssets.erase(it);
+            removed = true;
         }
-        m_LoadedAssets.erase(it);
     }
-    TextureCache::Get().Remove(uuid);
-    MeshCache::Get().Remove(uuid);
-    TerrainCache::Get().Remove(uuid);
+    if (removed)
+        NotifySubscribers(uuid, AssetEventType::Unloaded);
 }
 
 void AssetManager::Reload(const AssetUUID& uuid)
@@ -188,44 +423,30 @@ void AssetManager::Reload(const AssetUUID& uuid)
         if (!m_Registry || !m_Registry->Exists(uuid)) return;
 
         auto it = m_LoadedAssets.find(uuid);
-        if (it == m_LoadedAssets.end()) return;
+        if (it == m_LoadedAssets.end())
+        {
+            lock.unlock();
+            NotifySubscribers(uuid, AssetEventType::Reloaded);
+            return;
+        }
 
         existingAsset = it->second.Lock();
     }
 
     if (!existingAsset)
     {
-        std::unique_lock<std::shared_mutex> lock(m_AssetMutex);
-        m_LoadedAssets.erase(uuid);
+        {
+            std::unique_lock<std::shared_mutex> lock(m_AssetMutex);
+            m_LoadedAssets.erase(uuid);
+        }
+        NotifySubscribers(uuid, AssetEventType::Unloaded);
         return;
     }
 
-    auto path = m_Registry->GetPath(uuid);
-    if (path.empty()) return;
-
-    auto ext = path.extension().string();
-    IAssetLoader* loader = FindLoader(ext);
-    if (!loader) return;
-
-    auto meta = m_Registry->GetMeta(uuid);
-    Ref<Asset> reloaded = nullptr;
-    if (VFS::Get().IsMounted())
-    {
-        std::vector<uint8_t> buffer;
-        std::string vfsPath = path.generic_string();
-        if (VFS::Get().ReadFile(vfsPath, buffer) ||
-            (vfsPath.rfind("Assets/", 0) != 0 && VFS::Get().ReadFile("Assets/" + vfsPath, buffer)))
-        {
-            reloaded = loader->LoadFromMemory(buffer.data(), buffer.size(), meta);
-        }
-    }
+    Ref<Asset> reloaded = LoadFromDiskInternal(uuid);
     if (!reloaded)
     {
-        reloaded = loader->Load(path, meta);
-    }
-    if (!reloaded)
-    {
-        LOG_ERROR("Failed to reload asset: {}", path.string());
+        LOG_ERROR("Failed to reload asset: {}", uuid.ToString());
         return;
     }
 
@@ -239,31 +460,22 @@ void AssetManager::Reload(const AssetUUID& uuid)
             texAsset->m_Format = newTexAsset->m_Format;
             texAsset->m_SRGB = newTexAsset->m_SRGB;
             texAsset->m_Pixels = std::move(newTexAsset->m_Pixels);
-            TextureCache::Get().Remove(uuid);
         }
     }
     else if (auto meshAsset = DynamicCast<MeshAsset>(existingAsset))
     {
         if (auto newMeshAsset = DynamicCast<MeshAsset>(reloaded))
-        {
             meshAsset->CopyFrom(*newMeshAsset);
-            MeshCache::Get().Remove(uuid);
-        }
     }
     else if (auto skelMeshAsset = DynamicCast<SkeletalMeshAsset>(existingAsset))
     {
         if (auto newSkelMeshAsset = DynamicCast<SkeletalMeshAsset>(reloaded))
-        {
             skelMeshAsset->CopyFrom(*newSkelMeshAsset);
-            MeshCache::Get().Remove(uuid);
-        }
     }
     else if (auto matAsset = DynamicCast<MaterialAsset>(existingAsset))
     {
         if (auto newMatAsset = DynamicCast<MaterialAsset>(reloaded))
-        {
             *matAsset = *newMatAsset;
-        }
     }
     else if (auto shaderAsset = DynamicCast<ShaderAsset>(existingAsset))
     {
@@ -272,37 +484,35 @@ void AssetManager::Reload(const AssetUUID& uuid)
             shaderAsset->filePath = std::move(newShader->filePath);
             shaderAsset->lastWriteTime = newShader->lastWriteTime;
             shaderAsset->source = std::move(newShader->source);
-            shaderAsset->isLit = newShader->isLit;
-            shaderAsset->renderModes = newShader->renderModes;
-            shaderAsset->uniforms = std::move(newShader->uniforms);
-            shaderAsset->samplers = std::move(newShader->samplers);
-            shaderAsset->compileError = std::move(newShader->compileError);
-            shaderAsset->compileSuccess = newShader->compileSuccess;
-            shaderAsset->staticShader = std::move(newShader->staticShader);
-            shaderAsset->skeletalShader = std::move(newShader->skeletalShader);
+            shaderAsset->BumpVersion();
         }
     }
     else if (auto audioAsset = DynamicCast<AudioClipAsset>(existingAsset))
     {
         if (auto newAudio = DynamicCast<AudioClipAsset>(reloaded))
-        {
             audioAsset->CopyFrom(*newAudio);
-        }
     }
     else if (auto terrainAsset = DynamicCast<TerrainAsset>(existingAsset))
     {
         if (auto newTerrain = DynamicCast<TerrainAsset>(reloaded))
-        {
             terrainAsset->CopyFrom(*newTerrain);
-            TerrainCache::Get().Remove(uuid);
-        }
     }
+
+    NotifySubscribers(uuid, AssetEventType::Reloaded);
 }
 
 void AssetManager::UnloadAll()
 {
-    std::unique_lock<std::shared_mutex> lock(m_AssetMutex);
-    m_LoadedAssets.clear();
+    std::vector<AssetUUID> allIds;
+    {
+        std::unique_lock<std::shared_mutex> lock(m_AssetMutex);
+        allIds.reserve(m_LoadedAssets.size());
+        for (const auto& [uuid, ref] : m_LoadedAssets)
+            allIds.push_back(uuid);
+        m_LoadedAssets.clear();
+    }
+    for (const auto& uuid : allIds)
+        NotifySubscribers(uuid, AssetEventType::Unloaded);
 }
 
 void AssetManager::UnloadUnusedAssets()
@@ -325,18 +535,14 @@ void AssetManager::UnloadUnusedAssets()
     }
 
     for (const auto& uuid : unused)
-    {
-        TextureCache::Get().Remove(uuid);
-        MeshCache::Get().Remove(uuid);
-        TerrainCache::Get().Remove(uuid);
-    }
+        NotifySubscribers(uuid, AssetEventType::Unloaded);
 }
 
 IAssetLoader* AssetManager::FindLoader(const std::string& ext) const
 {
     std::shared_lock<std::shared_mutex> lock(m_AssetMutex);
-    for (auto& loader : m_Loaders)
-        for (auto& supported : loader->GetSupportedExtensions())
+    for (const auto& loader : m_Loaders)
+        for (const auto& supported : loader->GetSupportedExtensions())
             if (supported == ext)
                 return loader.get();
     return nullptr;
