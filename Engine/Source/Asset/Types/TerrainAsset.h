@@ -96,6 +96,7 @@ struct TerrainGrassPrototype
     glm::vec4 tipColor = glm::vec4(0.46f, 0.70f, 0.24f, 1.0f);
     glm::vec4 dryColor = glm::vec4(0.58f, 0.54f, 0.24f, 1.0f);
     float albedoTintStrength = 0.25f;
+    float translucency = 0.35f;
 
     float minWidth = 0.6f;
     float maxWidth = 1.0f;

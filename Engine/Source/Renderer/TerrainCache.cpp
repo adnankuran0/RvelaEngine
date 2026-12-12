@@ -1991,6 +1991,7 @@ void TerrainCache::RenderGrassPBR(
             grassPBRShader.setVec4("u_DryColor", proto.dryColor);
             grassPBRShader.setFloat("u_ColorRandomness", proto.colorRandomness);
             grassPBRShader.setFloat("u_AlbedoTintStrength", proto.albedoTintStrength);
+            grassPBRShader.setFloat("u_Translucency", proto.translucency);
         }
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, slot.instanceSSBO);

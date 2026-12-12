@@ -1825,6 +1825,9 @@ void DrawGrassTab(Scene& scene, TerrainAsset& asset)
         UI::PropertyLabel("Color Randomness");
         changed |= ImGui::SliderFloat("##GrassColRand", &proto.colorRandomness, 0.0f, 1.0f, "%.2f");
 
+        UI::PropertyLabel("Translucency");
+        changed |= ImGui::SliderFloat("##GrassTranslucency", &proto.translucency, 0.0f, 1.5f, "%.2f");
+
         UI::PropertyLabel("Density (per m2)");
         changed |= ImGui::SliderFloat("##GrassDensityMult", &proto.densityMultiplier, 0.1f, 12.0f, "%.2f");
 

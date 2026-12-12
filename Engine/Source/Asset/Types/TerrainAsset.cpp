@@ -81,6 +81,7 @@ json TerrainGrassPrototype::Serialize() const
     j["tipColor"] = { tipColor.r, tipColor.g, tipColor.b, tipColor.a };
     j["dryColor"] = { dryColor.r, dryColor.g, dryColor.b, dryColor.a };
     j["albedoTintStrength"] = albedoTintStrength;
+    j["translucency"] = translucency;
     j["minWidth"] = minWidth;
     j["maxWidth"] = maxWidth;
     j["minHeight"] = minHeight;
@@ -125,6 +126,7 @@ void TerrainGrassPrototype::Deserialize(const json& j)
         dryColor = { c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c.size() > 3 ? c[3].get<float>() : 1.0f };
     }
     albedoTintStrength = std::clamp(j.value("albedoTintStrength", albedoTintStrength), 0.0f, 1.0f);
+    translucency = std::clamp(j.value("translucency", translucency), 0.0f, 1.5f);
 
     minWidth = j.value("minWidth", minWidth);
     maxWidth = j.value("maxWidth", maxWidth);

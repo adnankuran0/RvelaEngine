@@ -115,6 +115,7 @@ uniform vec4 u_TipColor;
 uniform vec4 u_DryColor;
 uniform float u_ColorRandomness;
 uniform float u_AlbedoTintStrength;
+uniform float u_Translucency;
 uniform bool receiveShadows;
 
 uniform vec3 ambientColor;
@@ -166,6 +167,7 @@ void main()
     float ao = rootAO * mix(1.0, screenAO, 0.75);
 
     vec3 V = normalize(camPos - v_WorldPos);
+    float rawNdotV = dot(Nmap, V);
     vec3 F0 = vec3(0.04);
     vec3 Lo = vec3(0.0);
 
@@ -174,14 +176,18 @@ void main()
         vec3 L = normalize(-directionalLight.direction.xyz);
         float NdotL = max(dot(Nmap, L), 0.0);
         float wrapDiffuse = clamp((dot(Nmap, L) + 0.50) / 1.50, 0.0, 1.0);
-        float translucency = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.35 * v_HeightGrad;
+        float translucency = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * u_Translucency * v_HeightGrad;
         if (wrapDiffuse > 0.0 || translucency > 0.0)
         {
-            vec3 H = normalize(V + L);
+            vec3 halfVec = V + L;
+            float halfLen = length(halfVec);
+            vec3 H = (halfLen > 0.0001) ? (halfVec / halfLen) : Nmap;
+
             float NDF = DistributionGGX(Nmap, H, roughness);
             float G = GeometrySmith(Nmap, V, L, roughness);
             vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
-            vec3 specular = (NDF * G * F) / (4.0 * max(dot(Nmap, V), 0.0) * max(NdotL, 0.05) + 0.0001);
+            float horizonFade = smoothstep(0.0, 0.35, rawNdotV) * smoothstep(0.0, 0.25, NdotL);
+            vec3 specular = ((NDF * G * F) / (4.0 * max(rawNdotV, 0.05) * max(NdotL, 0.05) + 0.0001)) * horizonFade;
 
             bool dirCast = directionalLight.direction.w > 0.5;
             float viewDepth = abs((view * vec4(v_WorldPos, 1.0)).z);
