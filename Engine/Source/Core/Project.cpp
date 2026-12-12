@@ -226,7 +226,7 @@ void Project::Deserialize(const std::string& jsonStr)
 			m_Settings.physicsGravity = glm::vec3(s["physicsGravity"][0], s["physicsGravity"][1], s["physicsGravity"][2]);
 		}
 		m_Settings.physicsTicksPerSecond = s.value("physicsTicksPerSecond", 60);
-		m_Settings.physicsSubSteps = s.value("physicsSubSteps", 1);
+		m_Settings.physicsSubSteps = s.value("physicsSubSteps", 2);
 		m_Settings.physicsMaxBodies = s.value("physicsMaxBodies", 1024u);
 		m_Settings.physicsMaxBodyPairs = s.value("physicsMaxBodyPairs", 1024u);
 		m_Settings.physicsMaxContactConstraints = s.value("physicsMaxContactConstraints", 1024u);

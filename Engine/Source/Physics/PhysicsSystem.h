@@ -116,7 +116,7 @@ private:
 	unsigned int m_NumBodyMutexes = 0;
 	unsigned int m_MaxBodyPairs = 1024;
 	unsigned int m_MaxContactConstraints = 1024;
-	int m_CollisionSteps = 1;
+	int m_CollisionSteps = 2;
 
 	Scene& m_Scene;
 

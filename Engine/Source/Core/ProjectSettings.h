@@ -144,7 +144,7 @@ struct ProjectSettings
 	// Physics Settings
 	glm::vec3 physicsGravity = glm::vec3(0.0f, -9.81f, 0.0f);
 	int physicsTicksPerSecond = 60;
-	int physicsSubSteps = 1;
+	int physicsSubSteps = 2;
 	uint32_t physicsMaxBodies = 1024;
 	uint32_t physicsMaxBodyPairs = 1024;
 	uint32_t physicsMaxContactConstraints = 1024;

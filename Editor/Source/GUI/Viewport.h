@@ -110,6 +110,7 @@ private:
 	ImVec2 m_SelectionBoxStart{ 0.0f, 0.0f };
 
 	bool m_PendingContextMenu = false;
+	bool m_GizmoDrawnThisFrame = false;
 	ImVec2 m_ContextMenuMousePos{ 0.0f, 0.0f };
 	glm::vec3 m_ContextSpawnPos{ 0.0f };
 	std::optional<glm::vec3> m_ContextSpawnNormal;

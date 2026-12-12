@@ -722,7 +722,7 @@ void ProjectSettingsPanel::Draw(Engine* engine)
                 settings.physicsGravity = glm::vec3(grav[0], grav[1], grav[2]);
             }
 
-            if (ImGui::SliderInt("Physics Tick Rate", &settings.physicsTicksPerSecond, 15, 240, "%d Hz"))
+            if (ImGui::SliderInt("Physics Tick Rate", &settings.physicsTicksPerSecond, 15, 240, "%d"))
             {
                 settings.physicsTicksPerSecond = std::clamp(settings.physicsTicksPerSecond, 15, 240);
                 Time::SetFixedDeltaTime(1.0f / static_cast<float>(settings.physicsTicksPerSecond));

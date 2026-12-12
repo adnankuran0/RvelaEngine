@@ -523,10 +523,11 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		cmd.distanceToCamera = glm::length2(camPos - transform.GetWorldPosition());
 		cmd.worldAABB = decal.worldAABB;
 
-		if (auto texAsset = decal.GetTexture())
+		if (decal.textureUUID.IsValid())
 		{
-			cmd.textureID = resMgr.GetOrUploadTexture(texAsset).GetID();
-			cmd.hasTexture = true;
+			const Texture& tex = resMgr.GetTextureOrRequestAsync(decal.textureUUID);
+			cmd.textureID = tex.GetID();
+			cmd.hasTexture = (cmd.textureID != 0);
 		}
 
 		m_RenderPipeline->m_RenderFrame.decalCommands.push_back(cmd);

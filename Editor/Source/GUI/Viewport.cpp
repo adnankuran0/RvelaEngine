@@ -72,6 +72,8 @@ bool Viewport::ContainsPoint(const glm::vec2& point) const
 
 void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySize)
 {
+    m_GizmoDrawnThisFrame = false;
+
     entt::entity selectedEntity = EditorSelection::Get().GetPrimary();
     const auto& selectedEntities = EditorSelection::Get().GetSelectedEntities();
 
@@ -93,6 +95,8 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
         m_InitialRectTransforms.clear();
         return;
     }
+
+    m_GizmoDrawnThisFrame = true;
 
     bool isUI = false;
     if (reg.any_of<RectTransformComponent>(selectedEntity))
@@ -1752,9 +1756,10 @@ void Viewport::HandleSelection(Engine* engine, ImVec2& displayPos, ImVec2& displ
     }
 
     bool isBlockedByUI = isOverOrientationGizmo || isOverLeftToolbar || isOverRightToolbar || isOverStats;
+    bool isBlockedByGizmo = m_GizmoDrawnThisFrame && (ImGuizmo::IsUsing() || ImGuizmo::IsOver());
 
     if (isMouseInViewport && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-        !ImGuizmo::IsUsing() && !ImGuizmo::IsOver() && !isBlockedByUI &&
+        !isBlockedByGizmo && !isBlockedByUI &&
         !ImGui::IsPopupOpen((const char*)nullptr, ImGuiPopupFlags_AnyPopupId))
     {
         m_SelectionBoxPotential = true;
@@ -2497,7 +2502,8 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                     m_ContextMenuMousePos.y <= (displayPos.y + statsY + statsH);
             }
 
-            if (!isOverOrientationGizmo && !isOverLeftToolbar && !isOverRightToolbar && !isOverStats && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing())
+            bool isBlockedByGizmo = m_GizmoDrawnThisFrame && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
+            if (!isOverOrientationGizmo && !isOverLeftToolbar && !isOverRightToolbar && !isOverStats && !isBlockedByGizmo)
             {
                 m_ContextSpawnPos = CalculateSpawnPosition(engine, m_ContextMenuMousePos, displayPos, displaySize);
                 ImGui::OpenPopup("ViewportContextMenu");

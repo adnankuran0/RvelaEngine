@@ -21,6 +21,11 @@ DecalPass::~DecalPass()
         glDeleteBuffers(1, &m_CubeVBO);
         m_CubeVBO = 0;
     }
+    if (m_InstanceSSBO != 0)
+    {
+        glDeleteBuffers(1, &m_InstanceSSBO);
+        m_InstanceSSBO = 0;
+    }
 }
 
 void DecalPass::Init(const RenderContext& ctx, RenderFrame& frame)
@@ -87,6 +92,12 @@ void DecalPass::Init(const RenderContext& ctx, RenderFrame& frame)
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glGenBuffers(1, &m_InstanceSSBO);
+    m_SSBOCapacity = 64;
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_InstanceSSBO);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, m_SSBOCapacity * sizeof(DecalInstanceData), nullptr, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 }
 
 void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
@@ -99,6 +110,59 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     auto* normalRes = frame.registry.Get(RenderTargetID::NormalTexture);
 
     if (!screenRes || !depthRes || !normalRes)
+        return;
+
+    m_InstanceData.clear();
+    m_Batches.clear();
+
+    bool anyLit = false;
+    bool anyShadows = false;
+
+    for (const auto& cmd : frame.decalCommands)
+    {
+        if (cmd.distanceFade)
+        {
+            float maxDistSq = cmd.fadeEnd * cmd.fadeEnd;
+            if (cmd.distanceToCamera > maxDistSq)
+                continue;
+        }
+
+        if (cmd.lit)
+        {
+            anyLit = true;
+            if (cmd.receiveShadows)
+                anyShadows = true;
+        }
+
+        const GLuint texID = (cmd.hasTexture && cmd.textureID != 0) ? cmd.textureID : 0;
+
+        DecalInstanceData inst;
+        inst.model = cmd.worldMatrix;
+        inst.invModel = cmd.invWorldMatrix;
+        inst.color = cmd.color;
+        inst.params0 = glm::vec4(cmd.opacity, cmd.angleCutoff, cmd.upperFade, cmd.lowerFade);
+        inst.params1 = glm::vec4(cmd.fadeStart, cmd.fadeEnd, 0.0f, 0.0f);
+        inst.flags = glm::vec4(
+            texID != 0 ? 1.0f : 0.0f,
+            cmd.lit ? 1.0f : 0.0f,
+            cmd.receiveShadows ? 1.0f : 0.0f,
+            cmd.distanceFade ? 1.0f : 0.0f
+        );
+
+        const uint32_t idx = static_cast<uint32_t>(m_InstanceData.size());
+        m_InstanceData.push_back(inst);
+
+        if (!m_Batches.empty() && m_Batches.back().textureID == texID)
+        {
+            m_Batches.back().count++;
+        }
+        else
+        {
+            m_Batches.push_back(DecalBatch{ texID, idx, 1 });
+        }
+    }
+
+    if (m_InstanceData.empty())
         return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, screenRes->id);
@@ -115,84 +179,78 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(0, depthRes->id);
     glBindTextureUnit(1, normalRes->id);
 
-    auto& env = *ctx.environment;
-    auto& skybox = env.GetSkybox();
-
-    shader.setVec3("ambientColor", env.Lighting_AmbientColor);
-    shader.setFloat("ambientIntensity", env.Lighting_AmbientIntensity);
-    shader.setBool("useIBL", env.Lighting_IBL);
-    shader.setFloat("iblIntensity", env.Lighting_IBLIntensity);
-
-    auto* dirShadowRes = frame.registry.Get(RenderTargetID::DirectionalShadowMap);
-    auto* pointShadowRes = frame.registry.Get(RenderTargetID::PointShadowMap);
-
     constexpr int DIR_SHADOW_MAP_SLOT = 6;
     constexpr int POINT_SHADOW_MAP_SLOT = 7;
     constexpr int IRRADIANCE_MAP_SLOT = 8;
+    constexpr int DECAL_SSBO_BINDING = 10;
 
-    shader.setInt("shadowMap", DIR_SHADOW_MAP_SLOT);
-    if (dirShadowRes)
-        glBindTextureUnit(DIR_SHADOW_MAP_SLOT, dirShadowRes->id);
+    if (anyLit)
+    {
+        auto& env = *ctx.environment;
+        auto& skybox = env.GetSkybox();
 
-    shader.setInt("pointShadowMap", POINT_SHADOW_MAP_SLOT);
-    if (pointShadowRes)
-        glBindTextureUnit(POINT_SHADOW_MAP_SLOT, pointShadowRes->id);
+        shader.setVec3("ambientColor", env.Lighting_AmbientColor);
+        shader.setFloat("ambientIntensity", env.Lighting_AmbientIntensity);
+        shader.setBool("useIBL", env.Lighting_IBL);
+        shader.setFloat("iblIntensity", env.Lighting_IBLIntensity);
 
-    shader.setInt("irradianceMap", IRRADIANCE_MAP_SLOT);
-    if (skybox.GetIrradianceMap() != 0)
-        glBindTextureUnit(IRRADIANCE_MAP_SLOT, skybox.GetIrradianceMap());
+        if (env.Lighting_IBL && skybox.GetIrradianceMap() != 0)
+        {
+            shader.setInt("irradianceMap", IRRADIANCE_MAP_SLOT);
+            glBindTextureUnit(IRRADIANCE_MAP_SLOT, skybox.GetIrradianceMap());
+        }
+
+        if (anyShadows)
+        {
+            auto* dirShadowRes = frame.registry.Get(RenderTargetID::DirectionalShadowMap);
+            auto* pointShadowRes = frame.registry.Get(RenderTargetID::PointShadowMap);
+
+            shader.setInt("shadowMap", DIR_SHADOW_MAP_SLOT);
+            if (dirShadowRes)
+                glBindTextureUnit(DIR_SHADOW_MAP_SLOT, dirShadowRes->id);
+
+            shader.setInt("pointShadowMap", POINT_SHADOW_MAP_SLOT);
+            if (pointShadowRes)
+                glBindTextureUnit(POINT_SHADOW_MAP_SLOT, pointShadowRes->id);
+        }
+    }
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_InstanceSSBO);
+    if (m_InstanceData.size() > m_SSBOCapacity)
+    {
+        m_SSBOCapacity = std::max(m_InstanceData.size(), m_SSBOCapacity * 2);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, m_SSBOCapacity * sizeof(DecalInstanceData), nullptr, GL_DYNAMIC_DRAW);
+    }
+    glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, m_InstanceData.size() * sizeof(DecalInstanceData), m_InstanceData.data());
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, DECAL_SSBO_BINDING, m_InstanceSSBO);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
     glBindVertexArray(m_CubeVAO);
 
-    for (const auto& cmd : frame.decalCommands)
+    bool hasBoundTexture = false;
+    for (const auto& batch : m_Batches)
     {
-        if (ctx.camera && cmd.worldAABB.IsValid() && !ctx.camera->Intersects(cmd.worldAABB))
-            continue;
-
-        if (cmd.distanceFade)
+        if (batch.textureID != 0)
         {
-            float maxDistSq = cmd.fadeEnd * cmd.fadeEnd;
-            if (cmd.distanceToCamera > maxDistSq)
-                continue;
+            glBindTextureUnit(2, batch.textureID);
+            hasBoundTexture = true;
         }
-
-        shader.setMat4("u_Model", cmd.worldMatrix);
-        shader.setMat4("u_InvModel", cmd.invWorldMatrix);
-
-        shader.setVec4("u_Color", cmd.color);
-        shader.setFloat("u_Opacity", cmd.opacity);
-        shader.setFloat("u_AngleCutoff", cmd.angleCutoff);
-
-        shader.setBool("u_Lit", cmd.lit);
-        shader.setBool("u_ReceiveShadows", cmd.receiveShadows);
-
-        shader.setFloat("u_UpperFade", cmd.upperFade);
-        shader.setFloat("u_LowerFade", cmd.lowerFade);
-        shader.setBool("u_DistanceFade", cmd.distanceFade);
-        shader.setFloat("u_FadeStart", cmd.fadeStart);
-        shader.setFloat("u_FadeEnd", cmd.fadeEnd);
-
-        if (cmd.hasTexture && cmd.textureID != 0)
-        {
-            glBindTextureUnit(2, cmd.textureID);
-            shader.setBool("u_HasTexture", true);
-        }
-        else
-        {
-            glBindTextureUnit(2, 0);
-            shader.setBool("u_HasTexture", false);
-        }
-
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        shader.setInt("u_BaseInstance", static_cast<int>(batch.offset));
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 36, static_cast<GLsizei>(batch.count));
     }
 
     glBindVertexArray(0);
     glBindTextureUnit(0, 0);
     glBindTextureUnit(1, 0);
-    glBindTextureUnit(2, 0);
-    glBindTextureUnit(DIR_SHADOW_MAP_SLOT, 0);
-    glBindTextureUnit(POINT_SHADOW_MAP_SLOT, 0);
-    glBindTextureUnit(IRRADIANCE_MAP_SLOT, 0);
+    if (hasBoundTexture)
+        glBindTextureUnit(2, 0);
+    if (anyShadows)
+    {
+        glBindTextureUnit(DIR_SHADOW_MAP_SLOT, 0);
+        glBindTextureUnit(POINT_SHADOW_MAP_SLOT, 0);
+    }
+    if (anyLit)
+        glBindTextureUnit(IRRADIANCE_MAP_SLOT, 0);
 
     frame.stateCache.SetBlend(false);
     frame.stateCache.SetDepthTest(true);
