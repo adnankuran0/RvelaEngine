@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,8 +10,7 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -69,24 +70,17 @@ void main()
     float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * FXAA_REDUCE_MUL), FXAA_REDUCE_MIN);
     float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
 
-    dir = min(vec2(FXAA_SPAN_MAX), max(vec2(-FXAA_SPAN_MAX), dir * rcpDirMin)) * u_TexelSize;
+    dir = clamp(dir * rcpDirMin, vec2(-FXAA_SPAN_MAX), vec2(FXAA_SPAN_MAX)) * u_TexelSize;
 
     vec3 rgbA = 0.5 * (
         texture(u_Texture, TexCoords + dir * (1.0 / 3.0 - 0.5)).rgb +
         texture(u_Texture, TexCoords + dir * (2.0 / 3.0 - 0.5)).rgb);
 
     vec3 rgbB = rgbA * 0.5 + 0.25 * (
-        texture(u_Texture, TexCoords + dir * (0.0 / 3.0 - 0.5)).rgb +
-        texture(u_Texture, TexCoords + dir * (3.0 / 3.0 - 0.5)).rgb);
+        texture(u_Texture, TexCoords + dir * (-0.5)).rgb +
+        texture(u_Texture, TexCoords + dir * ( 0.5)).rgb);
 
     float lumaB = FxaaLuma(rgbB);
-
-    if ((lumaB < lumaMin) || (lumaB > lumaMax))
-    {
-        FragColor = vec4(rgbA, 1.0);
-    }
-    else
-    {
-        FragColor = vec4(rgbB, 1.0);
-    }
+    vec3 finalRGB = mix(rgbB, rgbA, float(lumaB < lumaMin || lumaB > lumaMax));
+    FragColor = vec4(finalRGB, 1.0);
 }

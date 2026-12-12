@@ -3,28 +3,9 @@
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
+#include "Common/LensFlareData.glsl"
+
 layout(binding = 0) uniform sampler2D u_DepthTexture;
-
-struct FlareLightData
-{
-    vec2 uv;
-    float depth;
-    float scale;
-    vec3 color;
-    uint lightID;
-    float edgeFade;
-    float isDirectional;
-    uint slotIndex;
-    float _pad;
-};
-
-struct FlareVisibilityData
-{
-    uint lightID;
-    float visibility;
-    float _pad0;
-    float _pad1;
-};
 
 layout(std430, binding = 0) readonly buffer FlareLightBuffer
 {
@@ -55,7 +36,7 @@ void main()
 
     float visibleSamples = 0.0;
     float validSamples = 0.0;
-    float baseRadius = 0.018;
+    const float baseRadius = 0.018;
     vec2 aspectScale = vec2(1.0 / max(u_AspectRatio, 0.001), 1.0);
 
     for (int i = 0; i < SAMPLE_COUNT; ++i)
@@ -87,14 +68,10 @@ void main()
 
     float prevVis = targetVis;
     if (b_Vis[slot].lightID == light.lightID)
-    {
         prevVis = b_Vis[slot].visibility;
-    }
     else
-    {
         b_Vis[slot].lightID = light.lightID;
-    }
 
-    float t = clamp(u_DeltaTime * u_FadeSpeed, 0.0, 1.0);
+    float t = 1.0 - exp(-max(u_DeltaTime, 0.0) * max(u_FadeSpeed, 0.0));
     b_Vis[slot].visibility = mix(prevVis, targetVis, t);
 }

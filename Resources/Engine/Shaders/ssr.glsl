@@ -18,6 +18,8 @@ layout(location = 0) out vec4 FragColor;
 
 #include "Common/Camera.glsl"
 #include "Common/Depth.glsl"
+#include "Common/Dither.glsl"
+#include "Common/PBR.glsl"
 
 layout(binding = 0) uniform sampler2D uDepthTexture;
 layout(binding = 1) uniform sampler2D uNormalTexture;
@@ -52,7 +54,6 @@ void main()
 
     float metallic = texture(uMetallicTexture, uv).r;
 
-    vec3 viewPos = ReconstructViewPos(uv, depth, invProjection);
     vec3 rawNormal = texture(uNormalTexture, uv).xyz;
     if (dot(rawNormal, rawNormal) < 0.0001)
     {
@@ -60,9 +61,9 @@ void main()
         return;
     }
     vec3 viewNormal = normalize(rawNormal);
-
+    vec3 viewPos = ReconstructViewPos(uv, depth, invProjection);
     vec3 viewDir = normalize(viewPos);
-    vec3 reflectDir = normalize(reflect(viewDir, viewNormal));
+    vec3 reflectDir = reflect(viewDir, viewNormal);
 
     if (reflectDir.z > 0.05)
     {
@@ -70,9 +71,10 @@ void main()
         return;
     }
 
-    float stepSize = uMaxDistance / float(uMaxSteps);
+    float stepSize = uMaxDistance / float(max(uMaxSteps, 1));
     vec3 rayStep = reflectDir * stepSize;
-    vec3 rayPos = viewPos + rayStep * 0.5;
+    float jitter = GetDitherThreshold(gl_FragCoord.xy);
+    vec3 rayPos = viewPos + rayStep * (0.25 + jitter * 0.75);
 
     bool hit = false;
     vec2 hitUV = vec2(0.0);
@@ -82,21 +84,16 @@ void main()
     {
         rayPos += rayStep;
 
-        vec4 clip = projection * vec4(rayPos, 1.0);
-        if (clip.w <= 0.0) break;
-
-        vec2 sampleUV = (clip.xy / clip.w) * 0.5 + 0.5;
-        if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0)
+        vec2 sampleUV;
+        float ndcZ;
+        if (!ProjectViewToUV(rayPos, projection, sampleUV, ndcZ))
             break;
 
         float sampleDepth = texture(uDepthTexture, sampleUV).r;
         if (sampleDepth >= 0.99999) continue;
 
-        vec3 scenePos = ReconstructViewPos(sampleUV, sampleDepth, invProjection);
-
-        float rayDepth = -rayPos.z;
-        float sceneDepth = -scenePos.z;
-        float depthDiff = rayDepth - sceneDepth;
+        float sceneDepth = -ReconstructViewZ(sampleDepth, invProjection);
+        float depthDiff = (-rayPos.z) - sceneDepth;
 
         if (depthDiff > 0.0 && depthDiff < uThickness)
         {
@@ -106,11 +103,16 @@ void main()
             for (int j = 0; j < 4; ++j)
             {
                 vec3 midP = (startP + endP) * 0.5;
-                vec4 midClip = projection * vec4(midP, 1.0);
-                vec2 midUV = (midClip.xy / midClip.w) * 0.5 + 0.5;
+                vec2 midUV;
+                float midNdcZ;
+                if (!ProjectViewToUV(midP, projection, midUV, midNdcZ))
+                {
+                    startP = midP;
+                    continue;
+                }
                 float midDepth = texture(uDepthTexture, midUV).r;
-                vec3 midScene = ReconstructViewPos(midUV, midDepth, invProjection);
-                float diff = (-midP.z) - (-midScene.z);
+                float midSceneDepth = -ReconstructViewZ(midDepth, invProjection);
+                float diff = (-midP.z) - midSceneDepth;
 
                 if (diff > 0.0 && diff < uThickness)
                 {
@@ -123,8 +125,8 @@ void main()
                 }
             }
 
-            vec3 hitNormal = normalize(texture(uNormalTexture, sampleUV).xyz);
-            if (dot(hitNormal, reflectDir) < 0.0)
+            vec3 rawHitN = texture(uNormalTexture, sampleUV).xyz;
+            if (dot(rawHitN, rawHitN) > 1e-6 && dot(normalize(rawHitN), reflectDir) < 0.0)
             {
                 hit = true;
                 hitUV = sampleUV;
@@ -140,18 +142,13 @@ void main()
         return;
     }
 
-    vec2 edgeDist = min(hitUV, 1.0 - hitUV);
-    float edgeFactor = min(edgeDist.x, edgeDist.y);
-    float edgeFade = smoothstep(0.0, uEdgeFade, edgeFactor);
-
+    float edgeFade = ScreenEdgeFade(hitUV, uEdgeFade);
     float distFade = 1.0 - smoothstep(uMaxDistance * 0.5, uMaxDistance, hitDistance);
-
     float roughnessFade = 1.0 - smoothstep(0.0, uMaxRoughness, roughness);
-
     float dirFade = clamp(-reflectDir.z * 5.0, 0.0, 1.0);
 
     float nDotV = clamp(dot(viewNormal, -viewDir), 0.0, 1.0);
-    float fresnel = mix(0.04, 1.0, pow(max(1.0 - nDotV, 0.0001), 5.0));
+    float fresnel = mix(0.04, 1.0, Pow5(1.0 - nDotV));
     float finalAlpha = clamp(mix(fresnel, 1.0, metallic) * edgeFade * distFade * roughnessFade * dirFade, 0.0, 1.0);
 
     if (!(finalAlpha > 0.001))

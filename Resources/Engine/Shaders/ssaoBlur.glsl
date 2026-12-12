@@ -1,15 +1,16 @@
 #shader vertex
 #version 460 core
 
-layout (location = 0) in vec2 aPos;
-layout (location = 1) in vec2 aTexCoords;
+#include "Common/FullscreenQuad.glsl"
+
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aTexCoords;
 
 out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos.xy, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -37,21 +38,12 @@ void main()
     }
 
     float centerAO = texture(u_RawSSAO, TexCoords).r;
-    vec3 centerPos = ReconstructViewPos(TexCoords, centerDepth, invProjection);
+    float centerZ = ReconstructViewZ(centerDepth, invProjection);
+    float invDepthTolerance = 1.0 / max(0.10, abs(centerZ) * 0.05);
 
-    vec3 dX = dFdx(centerPos);
-    vec3 dY = dFdy(centerPos);
-    vec3 centerNormal = cross(dX, dY);
-    if (dot(centerNormal, centerNormal) > 1e-8)
-    {
-        centerNormal = normalize(centerNormal);
-        if (dot(centerNormal, -centerPos) < 0.0)
-            centerNormal = -centerNormal;
-    }
-    else
-    {
-        centerNormal = normalize(texture(gNormal, TexCoords).xyz);
-    }
+    vec3 rawCenterN = texture(gNormal, TexCoords).xyz;
+    bool hasCenterN = dot(rawCenterN, rawCenterN) > 1e-6;
+    vec3 centerNormal = hasCenterN ? normalize(rawCenterN) : vec3(0.0, 0.0, 1.0);
 
     float totalAO = centerAO * 1.5;
     float totalWeight = 1.5;
@@ -72,36 +64,26 @@ void main()
             if (sampleDepth >= 0.999999)
                 continue;
 
-            vec3 samplePos = ReconstructViewPos(offsetUV, sampleDepth, invProjection);
+            float sampleZ = ReconstructViewZ(sampleDepth, invProjection);
+            float depthWeight = exp(-abs(centerZ - sampleZ) * invDepthTolerance);
+            if (depthWeight < 0.02)
+                continue;
 
-            float spatialDistSq = float(x * x + y * y);
-            float spatialWeight = exp(-0.5 * spatialDistSq);
+            float spatialWeight = (x == 0 || y == 0) ? 0.60653066 : 0.36787944;
 
-            float depthDiff = abs(centerPos.z - samplePos.z);
-            float depthTolerance = max(0.10, abs(centerPos.z) * 0.05);
-            float depthWeight = exp(-depthDiff / depthTolerance);
-
-            vec3 sDX = dFdx(samplePos);
-            vec3 sDY = dFdy(samplePos);
-            vec3 sampleNormal = cross(sDX, sDY);
-            if (dot(sampleNormal, sampleNormal) > 1e-8)
+            float normalWeight = 1.0;
+            if (hasCenterN && (x == 0 || y == 0))
             {
-                sampleNormal = normalize(sampleNormal);
-                if (dot(sampleNormal, -samplePos) < 0.0)
-                    sampleNormal = -sampleNormal;
+                vec3 rawSampleN = texture(gNormal, offsetUV).xyz;
+                if (dot(rawSampleN, rawSampleN) > 1e-6)
+                {
+                    float ndot = max(0.0, dot(centerNormal, normalize(rawSampleN)));
+                    normalWeight = ndot * ndot;
+                }
             }
-            else
-            {
-                sampleNormal = normalize(texture(gNormal, offsetUV).xyz);
-            }
-
-            float normalDot = max(0.0, dot(centerNormal, sampleNormal));
-            float normalWeight = normalDot * normalDot;
 
             float weight = spatialWeight * depthWeight * normalWeight;
-            float sampleAO = texture(u_RawSSAO, offsetUV).r;
-
-            totalAO += sampleAO * weight;
+            totalAO += texture(u_RawSSAO, offsetUV).r * weight;
             totalWeight += weight;
         }
     }

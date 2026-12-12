@@ -1,20 +1,18 @@
 #ifndef POST_PROCESS_GLSL
 #define POST_PROCESS_GLSL
 
+#include "Color.glsl"
+
 vec3 ChromaticAberration(sampler2D tex, vec2 uv, float strength)
 {
     vec2 direction = uv - 0.5;
-    direction *= direction;
-    float redCoeff   =  strength;
-    float greenCoeff =  0.0;
-    float blueCoeff  = -strength;
+    direction *= length(direction);
 
-    vec2 uvRed   = clamp(uv + direction * redCoeff,   0.0, 1.0);
-    vec2 uvGreen = clamp(uv + direction * greenCoeff, 0.0, 1.0);
-    vec2 uvBlue  = clamp(uv + direction * blueCoeff,  0.0, 1.0);
+    vec2 uvRed  = clamp(uv + direction * strength, 0.0, 1.0);
+    vec2 uvBlue = clamp(uv - direction * strength, 0.0, 1.0);
 
     float r = texture(tex, uvRed).r;
-    float g = texture(tex, uvGreen).g;
+    float g = texture(tex, uv).g;
     float b = texture(tex, uvBlue).b;
 
     return vec3(r, g, b);
@@ -35,12 +33,9 @@ float Vignette(vec2 uv, float intensity, float smoothness)
 vec3 AdjustColor(vec3 color, float brightness, float contrast, float saturation)
 {
     color += brightness;
-
     color = (color - 0.5) * contrast + 0.5;
-
-    vec3 luminance = vec3(dot(color, vec3(0.2126, 0.7152, 0.0722)));
+    vec3 luminance = vec3(Luminance(color));
     color = mix(luminance, color, saturation);
-
     return max(color, vec3(0.0));
 }
 
@@ -57,12 +52,11 @@ vec3 SampleLUT(sampler2D lutTex, vec3 color)
     float slice1 = min(slice0 + 1.0, lutSize - 1.0);
     float fractB = blue - slice0;
 
+    float invWidth = 1.0 / size.x;
+    float invHeight = 1.0 / size.y;
     vec2 uv0, uv1;
     if (size.x >= size.y)
     {
-        float invWidth = 1.0 / size.x;
-        float invHeight = 1.0 / size.y;
-
         uv0.x = (slice0 * lutSize + 0.5 + color.r * (lutSize - 1.0)) * invWidth;
         uv0.y = (0.5 + color.g * (lutSize - 1.0)) * invHeight;
 
@@ -71,9 +65,6 @@ vec3 SampleLUT(sampler2D lutTex, vec3 color)
     }
     else
     {
-        float invWidth = 1.0 / size.x;
-        float invHeight = 1.0 / size.y;
-
         uv0.x = (0.5 + color.r * (lutSize - 1.0)) * invWidth;
         uv0.y = (slice0 * lutSize + 0.5 + color.g * (lutSize - 1.0)) * invHeight;
 
@@ -85,6 +76,27 @@ vec3 SampleLUT(sampler2D lutTex, vec3 color)
     vec3 col1 = textureLod(lutTex, uv1, 0.0).rgb;
 
     return mix(col0, col1, fractB);
+}
+
+float ComputeDistanceFogFactor(float dist, int mode, float startDist, float endDist, float density)
+{
+    float fogFactor = 0.0;
+    if (mode == 0)
+    {
+        fogFactor = (dist - startDist) / max(endDist - startDist, 0.0001);
+    }
+    else if (mode == 1)
+    {
+        float d = max(dist - startDist, 0.0);
+        fogFactor = 1.0 - exp(-d * density);
+    }
+    else
+    {
+        float d = max(dist - startDist, 0.0);
+        float dd = d * density;
+        fogFactor = 1.0 - exp(-(dd * dd));
+    }
+    return clamp(fogFactor, 0.0, 1.0);
 }
 
 #endif

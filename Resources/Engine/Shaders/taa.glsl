@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,12 +10,13 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
 #version 460 core
+
+#include "Common/Temporal.glsl"
 
 in vec2 TexCoords;
 out vec4 FragColor;
@@ -26,33 +29,6 @@ layout(binding = 3) uniform sampler2D u_DepthTex;
 uniform vec2 u_TexelSize;
 uniform int u_HistoryValid;
 uniform float u_Sharpness;
-
-vec3 RGBToYCoCg(vec3 c)
-{
-    return vec3(
-         0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
-         0.5  * c.r             - 0.5  * c.b,
-        -0.25 * c.r + 0.5 * c.g - 0.25 * c.b
-    );
-}
-
-vec3 YCoCgToRGB(vec3 c)
-{
-    float tmp = c.x - c.z;
-    return vec3(tmp + c.y, c.x + c.z, tmp - c.y);
-}
-
-vec3 ReinhardWeight(vec3 c)
-{
-    vec3 s = max(c, vec3(0.0));
-    return s / (1.0 + max(s.r, max(s.g, s.b)));
-}
-
-vec3 InvReinhardWeight(vec3 c)
-{
-    vec3 s = max(c, vec3(0.0));
-    return s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-3);
-}
 
 vec3 SampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texelSize)
 {
@@ -69,9 +45,11 @@ vec3 SampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texelSize)
     vec2 w12 = w1 + w2;
     vec2 offset12 = w2 / max(w12, vec2(1e-5));
 
-    vec2 texPos0 = (texPos1 - 1.0) * texelSize;
-    vec2 texPos3 = (texPos1 + 2.0) * texelSize;
-    vec2 texPos12 = (texPos1 + offset12) * texelSize;
+    vec2 minUV = texelSize * 0.5;
+    vec2 maxUV = vec2(1.0) - minUV;
+    vec2 texPos0 = clamp((texPos1 - 1.0) * texelSize, minUV, maxUV);
+    vec2 texPos3 = clamp((texPos1 + 2.0) * texelSize, minUV, maxUV);
+    vec2 texPos12 = clamp((texPos1 + offset12) * texelSize, minUV, maxUV);
 
     vec3 result = vec3(0.0);
     result += texture(tex, vec2(texPos12.x, texPos0.y)).rgb * (w12.x * w0.y);
@@ -81,28 +59,13 @@ vec3 SampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texelSize)
     result += texture(tex, vec2(texPos12.x, texPos3.y)).rgb * (w12.x * w3.y);
 
     float totalWeight = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) + (w12.x * w3.y);
-    return max(result / max(totalWeight, 1e-5), vec3(0.0));
-}
-
-vec3 ClipAABB(vec3 aabbMin, vec3 aabbMax, vec3 history)
-{
-    vec3 pClip = 0.5 * (aabbMax + aabbMin);
-    vec3 eClip = 0.5 * (aabbMax - aabbMin) + 1e-5;
-
-    vec3 vClip = history - pClip;
-    vec3 vUnit = vClip / eClip;
-    vec3 aUnit = abs(vUnit);
-    float maxUnit = max(aUnit.x, max(aUnit.y, aUnit.z));
-
-    if (maxUnit > 1.0)
-        return pClip + vClip / maxUnit;
-    return history;
+    return SanitizeHDR(result / max(totalWeight, 1e-5));
 }
 
 void main()
 {
     vec4 currentSample = texture(u_CurrentTex, TexCoords);
-    vec3 currentColor = max(currentSample.rgb, vec3(0.0));
+    vec3 currentColor = SanitizeHDR(currentSample.rgb);
 
     if (u_HistoryValid == 0)
     {
@@ -180,6 +143,6 @@ void main()
     blendFactor = max(blendFactor, mix(0.88, 0.965, distantFactor * smoothstep(0.02, 0.15, sigma.x)));
 
     vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, blendFactor);
-    vec3 resolvedRGB = max(InvReinhardWeight(YCoCgToRGB(resolvedYCoCg)), vec3(0.0));
+    vec3 resolvedRGB = InvReinhardWeight(YCoCgToRGB(resolvedYCoCg));
     FragColor = vec4(resolvedRGB, currentSample.a);
 }

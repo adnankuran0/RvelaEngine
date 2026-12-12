@@ -22,19 +22,19 @@ layout(std140, binding = 2) uniform ReflectionProbeUBO {
 
 vec3 EvaluateReflectionProbes(vec3 worldPos, vec3 N, vec3 V, float roughness, vec3 skyboxPrefiltered)
 {
-    if (u_ReflectionProbeCount <= 0)
-    {
+    int probeCount = min(u_ReflectionProbeCount, MAX_REFLECTION_PROBES);
+    if (probeCount <= 0)
         return skyboxPrefiltered;
-    }
 
-    vec3 R = normalize(reflect(-V, N));
+    vec3 R = reflect(-V, N);
     float lod = roughness * 7.0;
 
     vec3 accumColor = vec3(0.0);
-    float accumWeight = 0.0;
+    float accumWeighted = 0.0;
+    float accumCoverage = 0.0;
     float maxInterior = 0.0;
 
-    for (int i = 0; i < u_ReflectionProbeCount; ++i)
+    for (int i = 0; i < probeCount; ++i)
     {
         float cubeIdx = u_ReflectionProbes[i].params.z;
         if (cubeIdx < 0.0) continue;
@@ -49,33 +49,26 @@ vec3 EvaluateReflectionProbes(vec3 worldPos, vec3 N, vec3 V, float roughness, ve
         bool interior = (u_ReflectionProbes[i].params.y > 0.5);
 
         vec3 localPos = worldPos - pCenter;
-
         vec3 absLocal = abs(localPos);
         if (absLocal.x > boxExtents.x || absLocal.y > boxExtents.y || absLocal.z > boxExtents.z)
-        {
             continue;
-        }
 
-        float weight = 1.0;
+        float baseWeight = 1.0;
         if (blendDist > 0.001)
         {
-            vec3 axisBlendDist = min(vec3(blendDist), boxExtents);
+            vec3 axisBlendDist = min(vec3(blendDist), max(boxExtents, vec3(0.0001)));
             vec3 blendAxes = clamp((boxExtents - absLocal) / axisBlendDist, 0.0, 1.0);
-            weight = blendAxes.x * blendAxes.y * blendAxes.z;
+            baseWeight = blendAxes.x * blendAxes.y * blendAxes.z;
         }
 
-        if (weight <= 0.0001) continue;
+        if (baseWeight <= 0.0001) continue;
 
-        weight *= (1.0 + max(priority, 0.0) * 4.0);
+        float priorityWeight = baseWeight * (1.0 + max(priority, 0.0) * 4.0);
 
         vec3 sampleDir = R;
         if (boxProj)
         {
-            vec3 nrdir = normalize(R);
-            vec3 dirSign = sign(nrdir);
-            vec3 safeDir = mix(nrdir, dirSign * 0.00001, equal(nrdir, vec3(0.0)));
-
-            // Clamp local pos strictly inside box so boundary rays never self ntersect or collapse to 0
+            vec3 safeDir = mix(R, vec3(0.00001), lessThan(abs(R), vec3(0.00001)));
             vec3 clampedLocalPos = clamp(localPos, -boxExtents * 0.999, boxExtents * 0.999);
 
             vec3 rbmax = (boxExtents - clampedLocalPos) / safeDir;
@@ -83,28 +76,24 @@ vec3 EvaluateReflectionProbes(vec3 worldPos, vec3 N, vec3 V, float roughness, ve
             vec3 rbminmax = mix(rbmin, rbmax, greaterThan(safeDir, vec3(0.0)));
             float fa = min(min(rbminmax.x, rbminmax.y), rbminmax.z);
 
-            vec3 posOnBox = clampedLocalPos + safeDir * fa;
-            sampleDir = posOnBox - originOffset;
+            sampleDir = (clampedLocalPos + safeDir * fa) - originOffset;
         }
 
         vec3 probeColor = textureLod(reflectionProbeArray, vec4(sampleDir, cubeIdx), lod).rgb * intensity;
 
-        accumColor += probeColor * weight;
-        accumWeight += weight;
+        accumColor += probeColor * priorityWeight;
+        accumWeighted += priorityWeight;
+        accumCoverage = min(1.0, accumCoverage + baseWeight);
 
         if (interior)
-        {
-            maxInterior = max(maxInterior, weight);
-        }
+            maxInterior = max(maxInterior, baseWeight);
     }
 
-    if (accumWeight > 0.0001)
+    if (accumWeighted > 0.0001)
     {
-        vec3 probeSpecular = accumColor / accumWeight;
-        float blendFactor = clamp(accumWeight, 0.0, 1.0);
-
+        vec3 probeSpecular = accumColor / accumWeighted;
         vec3 skyContrib = skyboxPrefiltered * (1.0 - maxInterior);
-        return mix(skyContrib, probeSpecular, blendFactor);
+        return mix(skyContrib, probeSpecular, accumCoverage);
     }
 
     return skyboxPrefiltered;

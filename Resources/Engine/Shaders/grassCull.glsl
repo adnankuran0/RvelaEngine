@@ -3,12 +3,9 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-struct GrassInstanceGPU
-{
-    vec4 posScaleY;        // xyz = worldPos, w = scaleY
-    vec4 rotScaleXZFade;   // x = yaw, y = scaleXZ, z = fade, w = phase
-    vec4 terrainNormalPad; // xyz = worldNormal, w = pad
-};
+#define GRASS_BUFFER_WRITEONLY
+#include "Common/Constants.glsl"
+#include "Common/GrassCommon.glsl"
 
 layout(std430, binding = 3) buffer GrassIndirectBuffer
 {
@@ -18,11 +15,6 @@ layout(std430, binding = 3) buffer GrassIndirectBuffer
     int  baseVertex;
     uint baseInstance;
 } b_Indirect;
-
-layout(std430, binding = 4) writeonly buffer GrassInstanceBuffer
-{
-    GrassInstanceGPU b_Instances[];
-};
 
 layout(binding = 0) uniform sampler2D u_HeightMap;
 layout(binding = 1) uniform sampler2D u_HoleMap;
@@ -65,7 +57,7 @@ vec3 Hash23(ivec2 p, int seed)
 float SampleNormHeight(vec2 uv)
 {
     vec2 cUV = clamp(uv, 0.0, 1.0);
-    vec2 texUV = (cUV * u_HeightMapTexel.y + 0.5) / u_HeightMapTexel.x;
+    vec2 texUV = (cUV * u_HeightMapTexel.y + 0.5) / max(1.0, u_HeightMapTexel.x);
     return textureLod(u_HeightMap, texUV, 0.0).r;
 }
 
@@ -98,20 +90,8 @@ void main()
     if (density <= 0.004 || rnd.z > density)
         return;
 
-    float stepUV = 1.0 / max(1.0, u_HeightMapTexel.y);
+    // Sample center height and run distance + frustum cull before fetching 4 neighbors
     float hC = SampleNormHeight(uv) * u_TerrainDims.y;
-    float hL = SampleNormHeight(uv - vec2(stepUV, 0.0)) * u_TerrainDims.y;
-    float hR = SampleNormHeight(uv + vec2(stepUV, 0.0)) * u_TerrainDims.y;
-    float hD = SampleNormHeight(uv - vec2(0.0, stepUV)) * u_TerrainDims.y;
-    float hU = SampleNormHeight(uv + vec2(0.0, stepUV)) * u_TerrainDims.y;
-
-    float dx = (2.0 * stepUV) * u_TerrainDims.x;
-    float dz = (2.0 * stepUV) * u_TerrainDims.z;
-    vec3 localN = normalize(vec3((hL - hR) / max(0.0001, dx), 1.0, (hD - hU) / max(0.0001, dz)));
-
-    if (localN.y < u_SlopeCosRange.x || localN.y > u_SlopeCosRange.y + 0.001)
-        return;
-
     vec3 localPos = vec3(jitteredLocalXZ.x, hC, jitteredLocalXZ.y);
     vec3 worldPos = (u_TerrainModel * vec4(localPos, 1.0)).xyz;
 
@@ -131,6 +111,19 @@ void main()
             return;
     }
 
+    float stepUV = 1.0 / max(1.0, u_HeightMapTexel.y);
+    float hL = SampleNormHeight(uv - vec2(stepUV, 0.0)) * u_TerrainDims.y;
+    float hR = SampleNormHeight(uv + vec2(stepUV, 0.0)) * u_TerrainDims.y;
+    float hD = SampleNormHeight(uv - vec2(0.0, stepUV)) * u_TerrainDims.y;
+    float hU = SampleNormHeight(uv + vec2(0.0, stepUV)) * u_TerrainDims.y;
+
+    float dx = max(0.0001, (2.0 * stepUV) * u_TerrainDims.x);
+    float dz = max(0.0001, (2.0 * stepUV) * u_TerrainDims.z);
+    vec3 localN = normalize(vec3((hL - hR) / dx, 1.0, (hD - hU) / dz));
+
+    if (localN.y < u_SlopeCosRange.x || localN.y > u_SlopeCosRange.y + 0.001)
+        return;
+
     uint dstIdx = atomicAdd(b_Indirect.instanceCount, 1u);
     if (dstIdx >= u_MaxInstances)
     {
@@ -140,12 +133,12 @@ void main()
 
     float fade = clamp((u_DistanceFade.x - dist) / max(0.01, u_DistanceFade.y), 0.0, 1.0);
     vec3 worldN = normalize(u_TerrainNormalMatrix * localN);
-    float yaw = rnd2.z * 6.2831853 * u_JitterRotRandom.y;
+    float yaw = rnd2.z * TWO_PI * u_JitterRotRandom.y;
     vec3 rnd3 = Hash23(cellID + ivec2(173, 419), u_ProtoIndex + 109);
 
     GrassInstanceGPU outInst;
     outInst.posScaleY = vec4(worldPos, scaleY);
-    outInst.rotScaleXZFade = vec4(yaw, scaleXZ, fade, rnd3.y * 6.2831853);
+    outInst.rotScaleXZFade = vec4(yaw, scaleXZ, fade, rnd3.y * TWO_PI);
     outInst.terrainNormalPad = vec4(worldN, rnd3.x);
     b_Instances[dstIdx] = outInst;
 }

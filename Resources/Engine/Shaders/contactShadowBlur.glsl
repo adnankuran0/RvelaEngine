@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,8 +10,7 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos.xy, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -36,7 +37,6 @@ void main()
         return;
     }
 
-    vec3 centerPos = ReconstructViewPos(TexCoords, centerDepth, invProjection);
     vec3 centerNormal = texture(gNormal, TexCoords).xyz;
     if (dot(centerNormal, centerNormal) < 0.001)
     {
@@ -45,6 +45,7 @@ void main()
     }
     centerNormal = normalize(centerNormal);
 
+    float centerZ = ReconstructViewZ(centerDepth, invProjection);
     float centerShadow = texture(u_ContactShadowTexture, TexCoords).r;
 
     float totalShadow = centerShadow;
@@ -64,18 +65,17 @@ void main()
             if (neighborDepth >= 0.999999)
                 continue;
 
-            vec3 neighborPos = ReconstructViewPos(offsetUV, neighborDepth, invProjection);
-            vec3 neighborNormal = normalize(texture(gNormal, offsetUV).xyz);
+            vec3 rawNeighborN = texture(gNormal, offsetUV).xyz;
+            if (dot(rawNeighborN, rawNeighborN) < 1e-6)
+                continue;
 
-            float depthDiff = abs(centerPos.z - neighborPos.z);
-            float depthWeight = exp(-depthDiff * 15.0);
-            float normalWeight = max(0.0, dot(centerNormal, neighborNormal));
-            normalWeight = normalWeight * normalWeight;
+            float neighborZ = ReconstructViewZ(neighborDepth, invProjection);
+            float depthWeight = exp(-abs(centerZ - neighborZ) * 15.0);
+            float normalWeight = max(0.0, dot(centerNormal, normalize(rawNeighborN)));
+            normalWeight *= normalWeight;
 
             float weight = depthWeight * normalWeight;
-            float neighborShadow = texture(u_ContactShadowTexture, offsetUV).r;
-
-            totalShadow += neighborShadow * weight;
+            totalShadow += texture(u_ContactShadowTexture, offsetUV).r * weight;
             totalWeight += weight;
         }
     }

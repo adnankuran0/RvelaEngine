@@ -98,12 +98,19 @@ TerrainSurfaceSample EvaluateTerrainLayers(
         float autoCov = min(1.0, autoSum);
         float baseRemain = 1.0 - autoCov;
         float invAuto = (autoSum > 1.0) ? (1.0 / autoSum) : 1.0;
+        float reSum = 0.0;
         for (int i = 0; i < 8; ++i)
         {
             if (u_LayerAutoSlope[i].x > 0.5)
                 rawW[i] = max(rawW[i] * baseRemain, autoW[i] * invAuto);
             else
                 rawW[i] *= baseRemain;
+            reSum += rawW[i];
+        }
+        if (reSum > 0.0001)
+        {
+            float invReSum = 1.0 / reSum;
+            for (int i = 0; i < 8; ++i) rawW[i] *= invReSum;
         }
     }
 
@@ -173,7 +180,7 @@ TerrainSurfaceSample EvaluateTerrainLayers(
         else
         {
             float sharpness = max(1.0, u_LayerBlend[i].z);
-            vec3 triW = pow(abs(geomN), vec3(sharpness));
+            vec3 triW = pow(max(abs(geomN), vec3(1e-5)), vec3(sharpness));
             triW /= max(0.00001, triW.x + triW.y + triW.z);
             triW = mix(vec3(0.0, 1.0, 0.0), triW, cliffMask);
 
@@ -248,7 +255,7 @@ TerrainSurfaceSample EvaluateTerrainLayers(
     float maxH = -10.0;
     for (int i = 0; i < 8; ++i)
     {
-        if (rawW[i] > 0.005)
+        if (rawW[i] > 0.02)
             maxH = max(maxH, modHeight[i]);
     }
     maxH -= transitionDepth;
@@ -257,7 +264,7 @@ TerrainSurfaceSample EvaluateTerrainLayers(
     float sumFinal = 0.0;
     for (int i = 0; i < 8; ++i)
     {
-        finalW[i] = (rawW[i] > 0.005) ? max(modHeight[i] - maxH, 0.0) * rawW[i] : 0.0;
+        finalW[i] = (rawW[i] > 0.02) ? max(modHeight[i] - maxH, 0.0) * rawW[i] : 0.0;
         sumFinal += finalW[i];
     }
 
@@ -285,7 +292,8 @@ TerrainSurfaceSample EvaluateTerrainLayers(
         surf.metallic += sampledARM[i].z * w;
     }
 
-    surf.worldNormal = normalize(surf.worldNormal);
+    float nLen = length(surf.worldNormal);
+    surf.worldNormal = (nLen > 1e-5) ? (surf.worldNormal / nLen) : geomN;
     surf.roughness = clamp(surf.roughness, 0.04, 1.0);
     surf.metallic = clamp(surf.metallic, 0.0, 1.0);
     surf.ao = clamp(surf.ao, 0.0, 1.0);

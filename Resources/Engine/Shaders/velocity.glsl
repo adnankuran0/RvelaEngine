@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,12 +10,13 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
 #version 460 core
+
+#include "Common/Depth.glsl"
 
 in vec2 TexCoords;
 layout(location = 0) out vec2 outVelocity;
@@ -27,16 +30,10 @@ uniform int u_PrevValid;
 uniform float u_NearPlane;
 uniform float u_FarPlane;
 
-float LinearizeDepth(float depth)
-{
-    float z = depth * 2.0 - 1.0;
-    return (2.0 * u_NearPlane * u_FarPlane) / max(u_FarPlane + u_NearPlane - z * (u_FarPlane - u_NearPlane), 1e-5);
-}
-
 void main()
 {
     float depth = texture(u_DepthTexture, TexCoords).r;
-    outLinearDepth = LinearizeDepth(depth);
+    outLinearDepth = LinearizeDepth(depth, u_NearPlane, u_FarPlane);
 
     if (u_PrevValid == 0)
     {

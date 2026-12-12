@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,8 +10,7 @@ out vec2 v_UV;
 
 void main()
 {
-    v_UV = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, v_UV);
 }
 
 #shader fragment
@@ -35,7 +36,7 @@ uniform bool u_HasRoughness;
 uniform bool u_HasMetallic;
 uniform bool u_HasHeight;
 
-vec3 LinearToSRGB(vec3 c)
+vec3 LinearToSRGBExact(vec3 c)
 {
     c = max(c, vec3(0.0));
     vec3 lo = c * 12.92;
@@ -47,7 +48,7 @@ void main()
 {
     vec3 linearAlbedo = u_HasAlbedo ? texture(u_SrcAlbedo, v_UV).rgb : vec3(1.0);
     float heightVal = u_HasHeight ? texture(u_SrcHeight, v_UV).r : 0.5;
-    o_AlbedoHeight = vec4(clamp(LinearToSRGB(linearAlbedo), 0.0, 1.0), clamp(heightVal, 0.0, 1.0));
+    o_AlbedoHeight = vec4(clamp(LinearToSRGBExact(linearAlbedo), 0.0, 1.0), clamp(heightVal, 0.0, 1.0));
 
     vec2 normalRG = u_HasNormal ? texture(u_SrcNormal, v_UV).rg : vec2(0.5, 0.5);
     o_NormalRG = clamp(normalRG, 0.0, 1.0);

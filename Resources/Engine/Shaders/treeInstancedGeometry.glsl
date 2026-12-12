@@ -7,17 +7,8 @@ layout(location = 2) in vec3 aTangent;
 layout(location = 3) in vec2 aTexCoords;
 
 #include "Common/Camera.glsl"
-
-struct TreeInstanceGPU
-{
-    mat4 model;
-    vec4 fadePad; // x = fade
-};
-
-layout(std430, binding = 4) readonly buffer TreeInstanceBuffer
-{
-    TreeInstanceGPU b_TreeInstances[];
-};
+#include "Common/TreeCommon.glsl"
+#include "Common/VertexTBN.glsl"
 
 uniform uint u_InstanceOffset;
 uniform vec2 UVScale;
@@ -26,7 +17,6 @@ uniform vec2 UVOffset;
 out vec3 v_WorldPos;
 out vec3 v_WorldNormal;
 out vec3 v_WorldTangent;
-out vec3 v_WorldBitangent;
 out vec2 v_UV;
 out float v_Fade;
 
@@ -38,15 +28,12 @@ void main()
 
     vec4 worldPos = model * vec4(aPos, 1.0);
     mat3 m3 = mat3(model);
-    vec3 N = normalize(transpose(inverse(m3)) * aNormal);
-    vec3 T = normalize(m3 * aTangent);
-    T = normalize(T - dot(T, N) * N);
-    vec3 B = normalize(cross(N, T));
+    vec3 N, T;
+    ComputeVertexNT(transpose(inverse(m3)), m3, aNormal, aTangent, N, T);
 
     v_WorldPos = worldPos.xyz;
     v_WorldNormal = N;
     v_WorldTangent = T;
-    v_WorldBitangent = B;
     v_UV = aTexCoords * UVScale + UVOffset;
 
     gl_Position = projection * view * worldPos;
@@ -57,11 +44,11 @@ void main()
 
 #include "Common/Camera.glsl"
 #include "Common/Dither.glsl"
+#include "Common/NormalMapping.glsl"
 
 in vec3 v_WorldPos;
 in vec3 v_WorldNormal;
 in vec3 v_WorldTangent;
-in vec3 v_WorldBitangent;
 in vec2 v_UV;
 in float v_Fade;
 
@@ -99,25 +86,13 @@ void main()
             discard;
     }
 
-    vec3 N = normalize(v_WorldNormal);
-    vec3 T = normalize(v_WorldTangent);
-    if (!gl_FrontFacing)
-    {
-        N = -N;
-        T = -T;
-    }
-    vec3 B = normalize(cross(N, T));
-
-    vec3 worldNmap = N;
-    if (useNormalMap)
-    {
-        vec2 rg = (texture(normalMap, v_UV).rg * 2.0 - 1.0) * normalScale;
-        float nz = sqrt(max(0.0, 1.0 - dot(rg, rg)));
-        worldNmap = normalize(mat3(T, B, N) * normalize(vec3(rg, nz)));
-    }
+    mat3 TBN = BuildFastTBN(v_WorldNormal, v_WorldTangent, true);
+    vec3 worldNmap = useNormalMap
+        ? normalize(TBN * UnpackNormalRG(texture(normalMap, v_UV).rg, normalScale))
+        : TBN[2];
 
     gNormal = normalize(mat3(view) * worldNmap);
-    gRoughness = useRoughnessMap ? texture(roughnessMap, v_UV).r : roughness;
-    gMetallic = useMetallicMap ? texture(metallicMap, v_UV).r : metallic;
+    gRoughness = clamp(useRoughnessMap ? texture(roughnessMap, v_UV).r : roughness, 0.04, 1.0);
+    gMetallic = clamp(useMetallicMap ? texture(metallicMap, v_UV).r : metallic, 0.0, 1.0);
     gEntityID = u_EntityID;
 }

@@ -6,17 +6,16 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aTangent;
 layout(location = 3) in vec2 aTexCoords;
 
-#ifdef SKELETAL
-layout(location = 4) in uvec4 aBoneIDs;
-layout(location = 5) in vec4 aWeights;
-const int MAX_BONES = 200;
-uniform mat4 u_BoneMatrices[MAX_BONES];
-#else
+#define RVELA_CUSTOM_VS
+#include "Common/Camera.glsl"
+#include "Common/Skinning.glsl"
 #include "Common/Billboard.glsl"
+#include "Common/CustomShaderMacros.glsl"
+#include "Common/CustomGrassInstancing.glsl"
+
+#ifndef SKELETAL
 uniform int billboardMode;
 #endif
-
-#include "Common/Camera.glsl"
 
 out vec2 TexCoords;
 
@@ -27,110 +26,28 @@ uniform float u_Time;
 uniform vec2 UVScale;
 uniform vec2 UVOffset;
 
-#define TIME u_Time
-#define MODEL_MATRIX model
-#define MODEL model
-#define VIEW_MATRIX view
-#define VIEW view
-#define PROJECTION_MATRIX projection
-#define PROJECTION projection
-#define INV_VIEW_MATRIX invView
-#define INV_VIEW invView
-#define INV_PROJECTION_MATRIX invProjection
-#define INV_PROJECTION invProjection
-#define CAMERA_POSITION camPos
-#define CAMERA_POS camPos
-#define VIEWPORT_SIZE windowSize
-#define NEAR_PLANE nearPlane
-#define FAR_PLANE farPlane
-
 #ifdef GRASS_INSTANCED
-struct GrassInstanceGPU
-{
-    vec4 posScaleY;
-    vec4 rotScaleXZFade;
-    vec4 terrainNormalPad;
-};
-
-layout(std430, binding = 4) readonly buffer GrassInstanceBuffer
-{
-    GrassInstanceGPU b_Instances[];
-};
-
-uniform bool u_AlignToNormal;
-uniform float u_MeshHeight;
-uniform float u_TiltRandomness;
 out float v_GrassFade;
 #endif
 
 // === USER_GLOBALS_VERTEX ===
 
-void main() 
+void main()
 {
     vec3 VERTEX = aPos;
     vec3 NORMAL = aNormal;
     vec3 TANGENT = aTangent;
-    vec3 BINORMAL = normalize(cross(aNormal, aTangent));
+    vec3 rawB = cross(aNormal, aTangent);
+    vec3 BINORMAL = (dot(rawB, rawB) > 1e-6) ? normalize(rawB) : vec3(0.0, 0.0, 1.0);
     vec3 BITANGENT = BINORMAL;
     vec2 UV = aTexCoords;
     vec4 COLOR = vec4(1.0);
     vec4 POSITION = vec4(0.0);
 
 #ifdef GRASS_INSTANCED
-    GrassInstanceGPU grassInst = b_Instances[gl_InstanceID];
-    vec3 gBasePos = grassInst.posScaleY.xyz;
-    float gScaleY = grassInst.posScaleY.w;
-    float gYaw = grassInst.rotScaleXZFade.x;
-    float gScaleXZ = grassInst.rotScaleXZFade.y;
-    v_GrassFade = grassInst.rotScaleXZFade.z;
-    float gPhase = grassInst.rotScaleXZFade.w;
-    vec3 gTerrainN = normalize(grassInst.terrainNormalPad.xyz);
-
-    float gCy = cos(gYaw);
-    float gSy = sin(gYaw);
-    mat3 gRotY = mat3(
-        vec3( gCy, 0.0, gSy),
-        vec3( 0.0, 1.0, 0.0),
-        vec3(-gSy, 0.0, gCy)
-    );
-
-    mat3 gAlignMat = mat3(1.0);
-    if (u_AlignToNormal)
-    {
-        vec3 gUp = gTerrainN;
-        vec3 gRefAxis = abs(gUp.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-        vec3 gRight = normalize(cross(gRefAxis, gUp));
-        vec3 gFwd = cross(gUp, gRight);
-        gAlignMat = mat3(gRight, gUp, gFwd);
-    }
-
-    float gTiltX = sin(gPhase * 1.73) * (u_TiltRandomness * 0.45);
-    float gTiltZ = cos(gPhase * 2.19) * (u_TiltRandomness * 0.45);
-    float gCx = cos(gTiltX), gSx = sin(gTiltX);
-    float gCz = cos(gTiltZ), gSz = sin(gTiltZ);
-    mat3 gTiltXMat = mat3(
-        vec3(1.0,  0.0, 0.0),
-        vec3(0.0,  gCx, gSx),
-        vec3(0.0, -gSx, gCx)
-    );
-    mat3 gTiltZMat = mat3(
-        vec3( gCz, gSz, 0.0),
-        vec3(-gSz, gCz, 0.0),
-        vec3( 0.0, 0.0, 1.0)
-    );
-
-    mat3 gScaleMat = mat3(
-        vec3(gScaleXZ, 0.0,      0.0),
-        vec3(0.0,      gScaleY,  0.0),
-        vec3(0.0,      0.0,      gScaleXZ)
-    );
-    mat3 gRS = gAlignMat * gRotY * gTiltZMat * gTiltXMat * gScaleMat;
-    mat4 grassModel = mat4(
-        vec4(gRS[0], 0.0),
-        vec4(gRS[1], 0.0),
-        vec4(gRS[2], 0.0),
-        vec4(gBasePos, 1.0)
-    );
+    mat4 grassModel;
+    mat3 grassNormalMatrix;
+    BuildCustomGrassMatrices(b_Instances[gl_InstanceID], grassModel, grassNormalMatrix, v_GrassFade);
     #undef MODEL_MATRIX
     #undef MODEL
     #define MODEL_MATRIX grassModel
@@ -143,48 +60,24 @@ void main()
 
 #ifdef GRASS_INSTANCED
     vec4 worldPos = grassModel * vec4(VERTEX, 1.0);
-    if (POSITION == vec4(0.0))
-        gl_Position = lightSpaceMatrix * worldPos;
-    else
-        gl_Position = POSITION;
 #elif defined(SKELETAL)
-    mat4 skinMatrix = mat4(0.0);
-    float totalWeight = 0.0;
-
-    for (int i = 0; i < 4; ++i)
-    {
-        if (aWeights[i] <= 0.0) continue;
-        if (aBoneIDs[i] < MAX_BONES)
-        {
-            skinMatrix += u_BoneMatrices[aBoneIDs[i]] * aWeights[i];
-            totalWeight += aWeights[i];
-        }
-    }
-
-    if (totalWeight <= 0.0001)
-        skinMatrix = mat4(1.0);
-
-    vec4 skinnedPos = skinMatrix * vec4(VERTEX, 1.0);
-    vec4 worldPos = model * skinnedPos;
-    if (POSITION == vec4(0.0))
-        gl_Position = lightSpaceMatrix * worldPos;
-    else
-        gl_Position = POSITION;
+    vec4 worldPos = model * (ComputeSkinMatrix() * vec4(VERTEX, 1.0));
 #else
     BillboardTransform bb = CalculateBillboard(billboardMode, model, view, VERTEX, camPos);
-    if (POSITION == vec4(0.0))
-        gl_Position = lightSpaceMatrix * bb.worldPos;
-    else
-        gl_Position = POSITION;
+    vec4 worldPos = bb.worldPos;
 #endif
+
+    gl_Position = (POSITION == vec4(0.0)) ? (lightSpaceMatrix * worldPos) : POSITION;
 }
 
 #shader fragment
 #version 460 core
+
+#include "Common/Dither.glsl"
+
 in vec2 TexCoords;
 
 #ifdef GRASS_INSTANCED
-#include "Common/Dither.glsl"
 in float v_GrassFade;
 #endif
 
@@ -194,7 +87,7 @@ uniform vec4 albedoColor;
 uniform int transparencyMode;
 uniform float alphaCutoff;
 
-void main() 
+void main()
 {
 #ifdef GRASS_INSTANCED
     if (v_GrassFade < 0.999 && GetDitherThreshold(gl_FragCoord.xy) > v_GrassFade)
@@ -203,7 +96,7 @@ void main()
     if (transparencyMode == 1)
         discard;
 
-    if (transparencyMode == 2 || transparencyMode == 3) 
+    if (transparencyMode == 2 || transparencyMode == 3)
     {
         float alpha = (useAlbedoMap ? texture(albedoMap, TexCoords).a : 1.0) * albedoColor.a;
         if (alpha < alphaCutoff)

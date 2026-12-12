@@ -5,27 +5,19 @@
 #extension GL_NV_viewport_array2 : enable
 #define USE_MATERIAL_UBO
 
-layout (location = 0) in vec3 aPos;
-layout (location = 3) in vec2 aTexCoords;
+layout(location = 0) in vec3 aPos;
+layout(location = 3) in vec2 aTexCoords;
 
 #include "Common/Camera.glsl"
 #include "Common/MaterialUBO.glsl"
 #include "Common/InstanceData.glsl"
-
-#ifdef SKELETAL
-layout (location = 4) in uvec4 aBoneIDs;
-layout (location = 5) in vec4 aWeights;
-
-const int MAX_BONES = 200;
-uniform mat4 u_BoneMatrices[MAX_BONES];
-#else
+#include "Common/Skinning.glsl"
 #include "Common/Billboard.glsl"
-#endif
 
 uniform mat4 model;
-uniform mat4 shadowMatrix;  
+uniform mat4 shadowMatrix;
 uniform int baseLayer;
-uniform int currentFace;    
+uniform int currentFace;
 
 out vec4 FragPos;
 out vec2 TexCoords;
@@ -37,26 +29,9 @@ void main()
 
 #ifdef SKELETAL
     v_InstanceIdx = -1;
-    mat4 skinMatrix = mat4(0.0);
-    float totalWeight = 0.0;
-
-    for (int i = 0; i < 4; ++i)
-    {
-        if (aWeights[i] <= 0.0) continue;
-        if (aBoneIDs[i] < MAX_BONES)
-        {
-            skinMatrix += u_BoneMatrices[aBoneIDs[i]] * aWeights[i];
-            totalWeight += aWeights[i];
-        }
-    }
-
-    if (totalWeight <= 0.0001)
-        skinMatrix = mat4(1.0);
-
-    vec4 skinnedPos = skinMatrix * vec4(aPos, 1.0);
-    FragPos = model * skinnedPos;
+    FragPos = model * (ComputeSkinMatrix() * vec4(aPos, 1.0));
 #else
-    int instIdx = (u_UseInstancing != 0) ? (u_InstanceOffset + gl_InstanceID) : -1;
+    int instIdx = (u_UseInstancing != 0) ? GetInstanceIndex() : -1;
     v_InstanceIdx = instIdx;
     mat4 instModel = (instIdx >= 0) ? u_Instances[instIdx].model : model;
     BillboardTransform bb = CalculateBillboard(billboardMode, instModel, view, aPos, camPos);
@@ -70,6 +45,7 @@ void main()
 #shader fragment
 #version 460 core
 #define USE_MATERIAL_UBO
+
 #include "Common/MaterialUBO.glsl"
 #include "Common/InstanceData.glsl"
 #include "Common/Dither.glsl"
@@ -93,13 +69,12 @@ void main()
     if (transparencyMode == 1)
         discard;
 
-    if (transparencyMode == 2 || transparencyMode == 3) {
+    if (transparencyMode == 2 || transparencyMode == 3)
+    {
         float alpha = (useAlbedoMap ? texture(albedoMap, TexCoords).a : 1.0) * albedoColor.a;
         if (alpha < alphaCutoff)
             discard;
     }
 
-    float lightDistance = length(FragPos.xyz - lightPos);
-    lightDistance = lightDistance / far_plane;
-    gl_FragDepth = lightDistance;
+    gl_FragDepth = length(FragPos.xyz - lightPos) / far_plane;
 }

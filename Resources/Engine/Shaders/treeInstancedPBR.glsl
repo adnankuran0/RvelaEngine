@@ -7,17 +7,8 @@ layout(location = 2) in vec3 aTangent;
 layout(location = 3) in vec2 aTexCoords;
 
 #include "Common/Camera.glsl"
-
-struct TreeInstanceGPU
-{
-    mat4 model;
-    vec4 fadePad;
-};
-
-layout(std430, binding = 4) readonly buffer TreeInstanceBuffer
-{
-    TreeInstanceGPU b_TreeInstances[];
-};
+#include "Common/TreeCommon.glsl"
+#include "Common/VertexTBN.glsl"
 
 uniform uint u_InstanceOffset;
 uniform vec2 UVScale;
@@ -37,9 +28,8 @@ void main()
 
     vec4 worldPos = model * vec4(aPos, 1.0);
     mat3 m3 = mat3(model);
-    vec3 N = normalize(transpose(inverse(m3)) * aNormal);
-    vec3 T = normalize(m3 * aTangent);
-    T = normalize(T - dot(T, N) * N);
+    vec3 N, T;
+    ComputeVertexNT(transpose(inverse(m3)), m3, aNormal, aTangent, N, T);
 
     v_WorldPos = worldPos.xyz;
     v_WorldNormal = N;
@@ -61,11 +51,8 @@ in vec2 v_UV;
 in float v_Fade;
 
 #include "Common/Camera.glsl"
-#include "Common/Lights.glsl"
-#include "Common/Constants.glsl"
-#include "Common/PBR.glsl"
-#include "Common/Shadows.glsl"
-#include "Common/ReflectionProbe.glsl"
+#include "Common/Lighting.glsl"
+#include "Common/NormalMapping.glsl"
 #include "Common/Dither.glsl"
 
 layout(binding = 0) uniform sampler2D albedoMap;
@@ -118,29 +105,14 @@ void main()
 
     vec4 albTex = useAlbedoMap ? texture(albedoMap, v_UV) : vec4(1.0);
     vec4 fullAlbedo = albTex * albedoColor;
-    if (transparencyMode > 0)
-    {
-        if (fullAlbedo.a < alphaCutoff)
-            discard;
-    }
+    if (transparencyMode > 0 && fullAlbedo.a < alphaCutoff)
+        discard;
 
     vec3 albedo = fullAlbedo.rgb;
-    vec3 N = normalize(v_WorldNormal);
-    vec3 T = normalize(v_WorldTangent);
-    if (!gl_FrontFacing)
-    {
-        N = -N;
-        T = -T;
-    }
-    vec3 B = normalize(cross(N, T));
-
-    vec3 Nmap = N;
-    if (useNormalMap)
-    {
-        vec2 rg = (texture(normalMap, v_UV).rg * 2.0 - 1.0) * normalScale;
-        float nz = sqrt(max(0.0, 1.0 - dot(rg, rg)));
-        Nmap = normalize(mat3(T, B, N) * normalize(vec3(rg, nz)));
-    }
+    mat3 TBN = BuildFastTBN(v_WorldNormal, v_WorldTangent, true);
+    vec3 Nmap = useNormalMap
+        ? normalize(TBN * UnpackNormalRG(texture(normalMap, v_UV).rg, normalScale))
+        : TBN[2];
 
     float matAO = aoValue;
     float roughTex = 1.0;
@@ -160,125 +132,27 @@ void main()
         if (useAOMap)        matAO = texture(aoMap, v_UV).r;
     }
 
+    vec2 screenUV = gl_FragCoord.xy / windowSize;
     float roughness = clamp(roughnessValue * roughTex, 0.04, 1.0);
-    float screenAO = useSSAO ? texture(ssaoTexture, gl_FragCoord.xy / windowSize).r : 1.0;
+    float screenAO = useSSAO ? texture(ssaoTexture, screenUV).r : 1.0;
     float ao = matAO * screenAO;
 
     vec3 V = normalize(camPos - v_WorldPos);
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
-    vec3 Lo = vec3(0.0);
+    float viewDepth = abs(view[0][2] * v_WorldPos.x + view[1][2] * v_WorldPos.y + view[2][2] * v_WorldPos.z + view[3][2]);
+    float extraDirShadow = (useContactShadows && receiveShadows) ? texture(contactShadowTexture, screenUV).r : 0.0;
 
-    if (hasDirectionalLight == 1)
-    {
-        vec3 L = normalize(-directionalLight.direction.xyz);
-        float NdotL = dot(Nmap, L);
-        if (NdotL > 0.0)
-        {
-            vec3 H = normalize(V + L);
-            float NDF = DistributionGGX(Nmap, H, roughness);
-            float G = GeometrySmith(Nmap, V, L, roughness);
-            vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
-            vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
-            vec3 specular = (NDF * G * F) / (4.0 * max(dot(Nmap, V), 0.0) * NdotL + 0.0001);
+    vec3 Lo = EvaluateDirectPBRLighting(
+        v_WorldPos, Nmap, V, albedo, metallic, roughness, F0, 1.0,
+        viewDepth, receiveShadows, extraDirShadow,
+        shadowMap, pointShadowMap, spotShadowMap
+    );
 
-            bool dirCast = directionalLight.direction.w > 0.5;
-            float viewDepth = abs((view * vec4(v_WorldPos, 1.0)).z);
-            float shadow = (dirCast && receiveShadows) ?
-                calculateDirectionalShadow(shadowMap, v_WorldPos, Nmap, L, viewDepth, directionalLight.shadowBias, directionalLight.normalBias, directionalLight.blurRadius) : 0.0;
-
-            if (useContactShadows && receiveShadows)
-                shadow = max(shadow, texture(contactShadowTexture, gl_FragCoord.xy / windowSize).r);
-
-            vec3 radiance = directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.a;
-            Lo += (1.0 - shadow) * (kD * albedo / PI + specular) * radiance * NdotL;
-        }
-    }
-
-    for (int i = 0; i < pointLightCount; ++i)
-    {
-        PointLight light = pointLights[i];
-        vec3 L_vec = light.position.xyz - v_WorldPos;
-        float dist2 = dot(L_vec, L_vec);
-        float radius2 = light.radius * light.radius;
-        if (dist2 > radius2) continue;
-
-        float dist = sqrt(dist2);
-        vec3 L = L_vec / dist;
-        float NdotL = dot(Nmap, L);
-        if (NdotL <= 0.0) continue;
-
-        vec3 H = normalize(V + L);
-        float num = clamp(1.0 - (dist2 / radius2) * (dist2 / radius2), 0.0, 1.0);
-        float attenuation = (num * num) / (dist2 + 1.0);
-
-        float NDF = DistributionGGX(Nmap, H, roughness);
-        float G = GeometrySmith(Nmap, V, L, roughness);
-        vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
-        vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
-        vec3 specular = (NDF * G * F) / (4.0 * max(dot(Nmap, V), 0.0) * NdotL + 0.0001);
-
-        bool ptCast = light.shadowIndex >= 0;
-        float shadow = (ptCast && receiveShadows) ?
-            calculatePointLightShadow(pointShadowMap, light.shadowIndex, v_WorldPos, light.position.xyz, light.radius, Nmap, light.shadowBias, light.blurRadius) : 0.0;
-
-        vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * attenuation;
-        Lo += (1.0 - shadow) * (kD * albedo / PI + specular) * radiance * NdotL;
-    }
-
-    for (int i = 0; i < spotLightCount; ++i)
-    {
-        SpotLight light = spotLights[i];
-        vec3 L_vec = light.position.xyz - v_WorldPos;
-        float dist2 = dot(L_vec, L_vec);
-        float radius2 = light.position.w * light.position.w;
-        if (dist2 > radius2) continue;
-
-        float dist = sqrt(dist2);
-        vec3 L = L_vec / dist;
-        float theta = dot(L, normalize(-light.direction.xyz));
-        if (theta < light.cutoffs.y) continue;
-
-        float NdotL = dot(Nmap, L);
-        if (NdotL <= 0.0) continue;
-
-        float spotFactor = clamp((theta - light.cutoffs.y) / max(0.0001, light.cutoffs.x - light.cutoffs.y), 0.0, 1.0);
-        float num = clamp(1.0 - (dist2 / radius2) * (dist2 / radius2), 0.0, 1.0);
-        float attenuation = (num * num) / (dist2 + 1.0) * spotFactor;
-
-        vec3 H = normalize(V + L);
-        float NDF = DistributionGGX(Nmap, H, roughness);
-        float G = GeometrySmith(Nmap, V, L, roughness);
-        vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
-        vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
-        vec3 specular = (NDF * G * F) / (4.0 * max(dot(Nmap, V), 0.0) * NdotL + 0.0001);
-
-        int sIndex = int(light.direction.w);
-        float shadow = (sIndex >= 0 && receiveShadows) ?
-            calculateSpotLightShadow(spotShadowMap, sIndex, v_WorldPos, light.lightSpaceMatrix, Nmap, light.cutoffs.z, light.cutoffs.w) : 0.0;
-
-        vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * attenuation;
-        Lo += (1.0 - shadow) * (kD * albedo / PI + specular) * radiance * NdotL;
-    }
-
-    vec3 ambient;
-    vec3 R = normalize(reflect(-V, Nmap));
-    float NdotV = max(dot(Nmap, V), 0.0);
-    vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
-    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
-    vec2 brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
-
-    if (useIBL)
-    {
-        vec3 irradiance = texture(irradianceMap, Nmap).rgb;
-        vec3 skyPref = textureLod(prefilterMap, R, roughness * 7.0).rgb;
-        vec3 prefCol = EvaluateReflectionProbes(v_WorldPos, Nmap, V, roughness, skyPref);
-        ambient = (kD * irradiance * albedo + prefCol * (F * brdf.x + brdf.y)) * ao * iblIntensity;
-    }
-    else
-    {
-        vec3 prefCol = EvaluateReflectionProbes(v_WorldPos, Nmap, V, roughness, vec3(0.0));
-        ambient = (kD * ambientColor * ambientIntensity * albedo + prefCol * (F * brdf.x + brdf.y)) * ao;
-    }
+    vec3 ambient = EvaluateAmbientIBL(
+        v_WorldPos, Nmap, V, albedo, metallic, roughness, F0, 1.0,
+        ao, useIBL, iblIntensity, ambientColor, ambientIntensity,
+        irradianceMap, prefilterMap, brdfLUT
+    );
 
     FragColor = vec4(ambient + Lo, 1.0);
 }

@@ -9,25 +9,23 @@ uniform float heightScale;
 uniform bool invertHeight;
 #endif
 
+float sampleHeightValue(vec2 uv, vec2 ddx, vec2 ddy)
+{
+    float h = textureGrad(heightMap, uv, ddx, ddy).r;
+    return invertHeight ? (1.0 - h) : h;
+}
+
 vec3 getNormalFromHeightMap(vec2 uv, vec2 ddx, vec2 ddy, float scale)
 {
     vec2 texelSize = 1.0 / vec2(max(textureSize(heightMap, 0), ivec2(1)));
-    float hL = textureGrad(heightMap, uv - vec2(texelSize.x, 0.0), ddx, ddy).r;
-    float hR = textureGrad(heightMap, uv + vec2(texelSize.x, 0.0), ddx, ddy).r;
-    float hD = textureGrad(heightMap, uv - vec2(0.0, texelSize.y), ddx, ddy).r;
-    float hU = textureGrad(heightMap, uv + vec2(0.0, texelSize.y), ddx, ddy).r;
+    float hL = sampleHeightValue(uv - vec2(texelSize.x, 0.0), ddx, ddy);
+    float hR = sampleHeightValue(uv + vec2(texelSize.x, 0.0), ddx, ddy);
+    float hD = sampleHeightValue(uv - vec2(0.0, texelSize.y), ddx, ddy);
+    float hU = sampleHeightValue(uv + vec2(0.0, texelSize.y), ddx, ddy);
 
-    if (invertHeight)
-    {
-        hL = 1.0 - hL;
-        hR = 1.0 - hR;
-        hD = 1.0 - hD;
-        hU = 1.0 - hU;
-    }
-
-    float effScale = clamp(scale, 0.001, 10.0);
-    float dHdX = (hR - hL) * effScale * 15.0;
-    float dHdY = (hU - hD) * effScale * 15.0;
+    float effScale = clamp(scale, 0.001, 10.0) * 15.0;
+    float dHdX = (hR - hL) * effScale;
+    float dHdY = (hU - hD) * effScale;
 
     return normalize(vec3(-dHdX, -dHdY, 1.0));
 }
@@ -52,19 +50,13 @@ vec2 parallaxOcclusionMapping(vec2 texCoords, vec3 viewDirTS, vec2 ddx, vec2 ddy
 
     vec2 currentTexCoords = texCoords;
     float currentLayerDepth = 0.0;
-
-    float initialHeight = textureGrad(heightMap, currentTexCoords, ddx, ddy).r;
-    if (invertHeight) initialHeight = 1.0 - initialHeight;
-    float currentDepthMapValue = 1.0 - initialHeight;
+    float currentDepthMapValue = 1.0 - sampleHeightValue(currentTexCoords, ddx, ddy);
 
     while (currentLayerDepth < currentDepthMapValue)
     {
         currentTexCoords -= deltaTexCoords;
         currentLayerDepth += layerDepth;
-
-        float h = textureGrad(heightMap, currentTexCoords, ddx, ddy).r;
-        if (invertHeight) h = 1.0 - h;
-        currentDepthMapValue = 1.0 - h;
+        currentDepthMapValue = 1.0 - sampleHeightValue(currentTexCoords, ddx, ddy);
 
         if (currentLayerDepth >= 1.0)
             break;
@@ -85,9 +77,7 @@ vec2 parallaxOcclusionMapping(vec2 texCoords, vec3 viewDirTS, vec2 ddx, vec2 ddy
     {
         vec2 midUV = 0.5 * (minUV + maxUV);
         float midDepth = 0.5 * (minDepth + maxDepth);
-        float h = textureGrad(heightMap, midUV, ddx, ddy).r;
-        if (invertHeight) h = 1.0 - h;
-        float d = 1.0 - h;
+        float d = 1.0 - sampleHeightValue(midUV, ddx, ddy);
 
         if (midDepth < d)
         {
@@ -101,33 +91,27 @@ vec2 parallaxOcclusionMapping(vec2 texCoords, vec3 viewDirTS, vec2 ddx, vec2 ddy
         }
     }
 
-    float h0 = textureGrad(heightMap, minUV, ddx, ddy).r;
-    if (invertHeight) h0 = 1.0 - h0;
-    float d0 = (1.0 - h0) - minDepth;
-
-    float h1 = textureGrad(heightMap, maxUV, ddx, ddy).r;
-    if (invertHeight) h1 = 1.0 - h1;
-    float d1 = maxDepth - (1.0 - h1);
+    float d0 = (1.0 - sampleHeightValue(minUV, ddx, ddy)) - minDepth;
+    float d1 = maxDepth - (1.0 - sampleHeightValue(maxUV, ddx, ddy));
 
     float denom = d0 + d1;
     float weight = (denom > 1e-5) ? clamp(d0 / denom, 0.0, 1.0) : 0.5;
 
-    vec2 finalUV = mix(minUV, maxUV, weight);
     outHitDepth = mix(minDepth, maxDepth, weight);
-
-    return finalUV;
+    return mix(minUV, maxUV, weight);
 }
 
 float calculateParallaxShadow(vec2 hitUV, float hitDepth, vec3 lightDirTS, vec2 ddx, vec2 ddy, float scale)
 {
-    float lz = abs(lightDirTS.z);
+    float lz = lightDirTS.z;
     if (hitDepth <= 0.03 || lz <= 0.001 || abs(scale) <= 0.0001)
         return 1.0;
 
     const int shadowSteps = 5;
-    float stepDepth = hitDepth / float(shadowSteps);
+    float invSteps = 1.0 / float(shadowSteps);
+    float stepDepth = hitDepth * invSteps;
     vec2 P_light = (lightDirTS.xy / max(lz, 0.08)) * scale;
-    vec2 deltaUV = (P_light * hitDepth) / float(shadowSteps);
+    vec2 deltaUV = (P_light * hitDepth) * invSteps;
 
     float currentDepth = hitDepth;
     vec2 currentUV = hitUV;
@@ -138,13 +122,10 @@ float calculateParallaxShadow(vec2 hitUV, float hitDepth, vec3 lightDirTS, vec2 
         currentDepth -= stepDepth;
         currentUV += deltaUV;
 
-        float h = textureGrad(heightMap, currentUV, ddx, ddy).r;
-        if (invertHeight) h = 1.0 - h;
-        float sDepth = 1.0 - h;
-
+        float sDepth = 1.0 - sampleHeightValue(currentUV, ddx, ddy);
         if (sDepth < currentDepth)
         {
-            float diff = (currentDepth - sDepth) * (float(shadowSteps - i) / float(shadowSteps));
+            float diff = (currentDepth - sDepth) * (float(shadowSteps - i) * invSteps);
             maxShadow = max(maxShadow, diff);
         }
     }
@@ -152,4 +133,4 @@ float calculateParallaxShadow(vec2 hitUV, float hitDepth, vec3 lightDirTS, vec2 
     return clamp(1.0 - maxShadow * 2.5, 0.0, 1.0);
 }
 
-#endif // PARALLAX_GLSL
+#endif

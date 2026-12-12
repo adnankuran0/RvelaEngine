@@ -66,7 +66,7 @@ uniform float u_CloudScattering;
 
 uniform int u_IsIBLCapture;
 
-const float PI = 3.14159265359;
+#include "Common/Constants.glsl"
 
 float hash12(vec2 p)
 {
@@ -280,19 +280,26 @@ vec3 ComputeStarfield(vec3 dir, float nightFactor)
     }
 
     // Procedural Milky Way band
-    vec3 mwDir = normalize(vec3(
-        starDir.x * 0.866 - starDir.y * 0.5,
-        starDir.x * 0.5 + starDir.y * 0.866,
-        starDir.z
-    ));
-    float band = exp(-pow(mwDir.y * 4.2, 2.0));
-    float dust = fbm3D(mwDir * 5.5, 4);
-    float fineDust = fbm3D(mwDir * 14.0 + 3.1, 3);
-    float mwMask = band * smoothstep(0.28, 0.78, dust) * (1.0 - 0.55 * smoothstep(0.45, 0.80, fineDust));
+    vec3 milkyWay = vec3(0.0);
+    if (u_MilkyWayIntensity > 0.001)
+    {
+        vec3 mwDir = normalize(vec3(
+            starDir.x * 0.866 - starDir.y * 0.5,
+            starDir.x * 0.5 + starDir.y * 0.866,
+            starDir.z
+        ));
+        float band = exp(-pow(mwDir.y * 4.2, 2.0));
+        if (band > 0.01)
+        {
+            float dust = fbm3D(mwDir * 5.5, 4);
+            float fineDust = fbm3D(mwDir * 14.0 + 3.1, 3);
+            float mwMask = band * smoothstep(0.28, 0.78, dust) * (1.0 - 0.55 * smoothstep(0.45, 0.80, fineDust));
 
-    vec3 mwCore = vec3(0.45, 0.40, 0.55);
-    vec3 mwEdge = vec3(0.18, 0.24, 0.42);
-    vec3 milkyWay = mix(mwEdge, mwCore, smoothstep(0.3, 0.8, dust)) * mwMask * u_MilkyWayIntensity * 0.35;
+            vec3 mwCore = vec3(0.45, 0.40, 0.55);
+            vec3 mwEdge = vec3(0.18, 0.24, 0.42);
+            milkyWay = mix(mwEdge, mwCore, smoothstep(0.3, 0.8, dust)) * mwMask * u_MilkyWayIntensity * 0.35;
+        }
+    }
 
     return (totalStars * u_StarIntensity + milkyWay) * nightFactor * horizonFade;
 }
@@ -406,18 +413,23 @@ vec4 ComputeProceduralClouds(vec3 dir, vec3 sunDir, vec3 moonDir, vec3 sunTransm
         float shape = smoothstep(threshold, threshold + 0.28, density);
         cumulusAlpha = clamp(shape * u_CumulusDensity, 0.0, 1.0) * horizonFade;
 
-        vec2 shadowOffset = lightDir.xz / max(abs(lightDir.y) + 0.25, 0.25) * 0.12;
-        float shadowSample = fbm2D(mUV + shadowOffset, 3);
-        float selfShadow = exp(-max(shadowSample - threshold, 0.0) * 2.8 * u_CumulusDensity);
+        if (cumulusAlpha > 0.001)
+        {
+            vec2 shadowOffset = lightDir.xz / max(abs(lightDir.y) + 0.25, 0.25) * 0.12;
+            float shadowSample = fbm2D(mUV + shadowOffset, 3);
+            float selfShadow = exp(-max(shadowSample - threshold, 0.0) * 2.8 * u_CumulusDensity);
 
-        vec3 cloudAmbient = mix(u_NightTint * 2.2, vec3(0.42, 0.54, 0.72) * u_SkyTint, dayFactor);
-        vec3 directLit = lightColor * (0.35 + 0.85 * selfShadow + hgForward * (1.0 - shape * 0.5));
+            vec3 cloudAmbient = mix(u_NightTint * 2.2, vec3(0.42, 0.54, 0.72) * u_SkyTint, dayFactor);
+            vec3 directLit = lightColor * (0.35 + 0.85 * selfShadow + hgForward * (1.0 - shape * 0.5));
 
-        cumulusCol = cloudAmbient * (0.7 + 0.3 * (1.0 - shape)) + directLit * (0.55 + 0.45 * selfShadow);
+            cumulusCol = cloudAmbient * (0.7 + 0.3 * (1.0 - shape)) + directLit * (0.55 + 0.45 * selfShadow);
+        }
     }
 
-    vec3 combinedColor = mix(cirrusCol * cirrusAlpha, cumulusCol, cumulusAlpha);
     float combinedAlpha = clamp(cumulusAlpha + cirrusAlpha * (1.0 - cumulusAlpha), 0.0, 1.0);
+    vec3 combinedColor = (combinedAlpha > 0.0001)
+        ? (cumulusCol * cumulusAlpha + cirrusCol * cirrusAlpha * (1.0 - cumulusAlpha)) / combinedAlpha
+        : vec3(0.0);
 
     return vec4(combinedColor, combinedAlpha);
 }

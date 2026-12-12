@@ -19,4 +19,6 @@ layout(std430, binding = 7) readonly buffer InstanceBatchSSBO
 uniform int u_UseInstancing = 0;
 uniform int u_InstanceOffset = 0;
 
+#define GetInstanceIndex() (u_InstanceOffset + gl_InstanceID)
+
 #endif

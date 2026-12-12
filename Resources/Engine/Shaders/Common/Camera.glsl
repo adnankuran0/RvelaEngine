@@ -1,3 +1,6 @@
+#ifndef CAMERA_GLSL
+#define CAMERA_GLSL
+
 layout(std140, binding = 0) uniform CameraData
 {
     mat4 view;
@@ -12,3 +15,5 @@ layout(std140, binding = 0) uniform CameraData
     float nearPlane;
     float farPlane;
 };
+
+#endif

@@ -9,16 +9,7 @@
 layout(location = 0) in vec3 aPos;
 layout(location = 3) in vec2 aTexCoords;
 
-struct TreeInstanceGPU
-{
-    mat4 model;
-    vec4 fadePad;
-};
-
-layout(std430, binding = 4) readonly buffer TreeInstanceBuffer
-{
-    TreeInstanceGPU b_TreeInstances[];
-};
+#include "Common/TreeCommon.glsl"
 
 uniform uint u_InstanceOffset;
 #ifdef POINT_SHADOW
@@ -82,7 +73,6 @@ void main()
     }
 
 #ifdef POINT_SHADOW
-    float lightDistance = length(v_FragPos.xyz - lightPos);
-    gl_FragDepth = lightDistance / far_plane;
+    gl_FragDepth = length(v_FragPos.xyz - lightPos) / far_plane;
 #endif
 }

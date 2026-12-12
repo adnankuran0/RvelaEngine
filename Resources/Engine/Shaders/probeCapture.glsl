@@ -20,7 +20,7 @@ void main()
 {
     vec4 worldPos = u_Model * vec4(aPos, 1.0);
     v_FragPos = worldPos.xyz;
-    v_Normal = mat3(transpose(inverse(u_Model))) * aNormal;
+    v_Normal = transpose(inverse(mat3(u_Model))) * aNormal;
     v_LocalPos = aPos;
     v_LocalNormal = aNormal;
     v_TexCoords = aTexCoords;
@@ -29,6 +29,9 @@ void main()
 
 #shader fragment
 #version 460 core
+
+#include "Common/NormalMapping.glsl"
+#include "Common/PBR.glsl"
 
 out vec4 FragColor;
 
@@ -55,7 +58,8 @@ uniform vec3 u_LightDir;
 uniform vec3 u_LightColor;
 uniform vec3 u_AmbientColor;
 
-struct CapturePointLight {
+struct CapturePointLight
+{
     vec4 positionRadius;
     vec4 colorIntensity;
 };
@@ -63,36 +67,21 @@ struct CapturePointLight {
 uniform int u_PointLightCount;
 uniform CapturePointLight u_PointLights[16];
 
-vec3 getTriplanarWeights(vec3 normal, float sharpness)
-{
-    vec3 w = pow(abs(normal), vec3(sharpness));
-    return w / max(0.00001, (w.x + w.y + w.z));
-}
-
-vec4 sampleTriplanar(sampler2D tex, vec3 p, vec3 weights)
-{
-    if (weights.y > 0.95) return texture(tex, p.xz);
-    if (weights.x > 0.95) return texture(tex, p.zy * vec2(-1.0, 1.0));
-    if (weights.z > 0.95) return texture(tex, p.xy);
-
-    vec4 sampX = (weights.x > 0.001) ? texture(tex, p.zy * vec2(-1.0, 1.0)) * weights.x : vec4(0.0);
-    vec4 sampY = (weights.y > 0.001) ? texture(tex, p.xz) * weights.y : vec4(0.0);
-    vec4 sampZ = (weights.z > 0.001) ? texture(tex, p.xy) * weights.z : vec4(0.0);
-    return sampX + sampY + sampZ;
-}
-
 void main()
 {
+    vec3 N = normalize(v_Normal);
+    if (!gl_FrontFacing) N = -N;
+
     vec4 baseColor = u_AlbedoColor;
     if (u_UseAlbedoMap)
     {
         if (u_UseTriplanar)
         {
             vec3 triPos = u_UseWorldTriplanar ? v_FragPos : v_LocalPos;
-            vec3 triNorm = u_UseWorldTriplanar ? normalize(v_Normal) : normalize(v_LocalNormal);
+            vec3 triNorm = u_UseWorldTriplanar ? N : normalize(v_LocalNormal);
             vec3 triP = triPos * u_UVScale.x + vec3(u_UVOffset.x, u_UVOffset.y, 0.0);
-            vec3 weights = getTriplanarWeights(triNorm, u_TriplanarSharpness);
-            baseColor *= sampleTriplanar(u_AlbedoMap, triP, weights);
+            vec3 weights = GetTriplanarWeights(triNorm, u_TriplanarSharpness);
+            baseColor *= SampleTriplanar(u_AlbedoMap, triP, weights, dFdx(triP), dFdy(triP));
         }
         else
         {
@@ -101,14 +90,10 @@ void main()
         }
     }
 
-    vec3 N = normalize(v_Normal);
-    vec3 diffuseLight = vec3(0.0);
+    vec3 diffuseLight = max(dot(N, normalize(-u_LightDir)), 0.0) * u_LightColor;
 
-    vec3 L_dir = normalize(-u_LightDir);
-    float diffDir = max(dot(N, L_dir), 0.0);
-    diffuseLight += diffDir * u_LightColor;
-
-    for (int i = 0; i < u_PointLightCount; ++i)
+    int numPoints = min(u_PointLightCount, 16);
+    for (int i = 0; i < numPoints; ++i)
     {
         vec3 lightPos = u_PointLights[i].positionRadius.xyz;
         float radius = u_PointLights[i].positionRadius.w;
@@ -116,21 +101,15 @@ void main()
 
         vec3 L_vec = lightPos - v_FragPos;
         float dist2 = dot(L_vec, L_vec);
-        float radius2 = radius * radius;
-        if (dist2 > radius2) continue;
+        if (dist2 > radius * radius) continue;
 
-        float dist = sqrt(dist2);
-        vec3 L = L_vec / dist;
+        vec3 L = L_vec * inversesqrt(max(dist2, 1e-8));
         float NdotL = max(dot(N, L), 0.0);
         if (NdotL <= 0.0) continue;
 
-        float num = clamp(1.0 - (dist2 / radius2) * (dist2 / radius2), 0.0, 1.0);
-        float atten = (num * num) / (dist2 + 1.0);
-        diffuseLight += NdotL * lightCol * atten;
+        diffuseLight += NdotL * lightCol * ComputeWindowedAttenuation(dist2, radius);
     }
 
-    vec3 ambient = u_AmbientColor;
-    vec3 color = (ambient + diffuseLight) * baseColor.rgb + (u_EmissiveColor * u_EmissiveIntensity);
-
+    vec3 color = (u_AmbientColor + diffuseLight) * baseColor.rgb + (u_EmissiveColor * u_EmissiveIntensity);
     FragColor = vec4(color, 1.0);
 }

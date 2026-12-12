@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,8 +10,7 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -31,51 +32,59 @@ void main()
 {
     float centerDepth = texture(gDepth, TexCoords).r;
     if (centerDepth >= 0.999999)
-    {
         discard;
-    }
 
-    vec3 centerNormal = normalize(texture(gNormal, TexCoords).xyz);
-    float centerLinearDepth = -ReconstructViewPos(TexCoords, centerDepth, invProjection).z;
+    vec3 rawCenterN = texture(gNormal, TexCoords).xyz;
+    if (dot(rawCenterN, rawCenterN) < 1e-6)
+        discard;
 
-    vec3 result = vec3(0.0);
-    float totalWeight = 0.0;
+    vec3 centerNormal = normalize(rawCenterN);
+    float centerLinearDepth = -ReconstructViewZ(centerDepth, invProjection);
 
+    const float spatialWeights[3] = float[3](1.0, 0.8824969, 0.60653066);
+
+    vec3 result = texture(u_SSGITexture, TexCoords).rgb;
+    float totalWeight = 1.0;
+
+    // 13-tap diamond 5x5 bilateral filter with depth early-out
     for (int x = -2; x <= 2; ++x)
     {
-        for (int y = -2; y <= 2; ++y)
+        int ax = abs(x);
+        int maxY = 2 - ax;
+        float wx = spatialWeights[ax];
+        for (int y = -maxY; y <= maxY; ++y)
         {
-            vec2 offset = vec2(float(x), float(y)) * u_TexelSize;
-            vec2 sampleUV = TexCoords + offset;
+            if (x == 0 && y == 0) continue;
 
+            vec2 sampleUV = TexCoords + vec2(float(x), float(y)) * u_TexelSize;
             float sampleDepth = texture(gDepth, sampleUV).r;
-            float sampleLinearDepth = -ReconstructViewPos(sampleUV, sampleDepth, invProjection).z;
-            vec3 sampleNormal = normalize(texture(gNormal, sampleUV).xyz);
+            if (sampleDepth >= 0.999999)
+                continue;
 
-            float depthDiff = abs(centerLinearDepth - sampleLinearDepth);
-            float depthWeight = exp(-depthDiff * 4.0);
+            float sampleLinearDepth = -ReconstructViewZ(sampleDepth, invProjection);
+            float depthWeight = exp(-abs(centerLinearDepth - sampleLinearDepth) * 4.0);
+            if (depthWeight < 0.01)
+                continue;
 
-            float normalWeight = max(0.0, dot(centerNormal, sampleNormal));
-            normalWeight = pow(normalWeight, 16.0);
+            vec3 rawSampleN = texture(gNormal, sampleUV).xyz;
+            if (dot(rawSampleN, rawSampleN) < 1e-6)
+                continue;
 
-            float spatialWeight = exp(-float(x * x + y * y) / (2.0 * 2.0));
+            float nw = max(0.0, dot(centerNormal, normalize(rawSampleN)));
+            nw *= nw;
+            nw *= nw;
+            nw *= nw;
+            nw *= nw;
 
-            float weight = depthWeight * normalWeight * spatialWeight;
-
+            float weight = depthWeight * nw * (wx * spatialWeights[abs(y)]);
             result += texture(u_SSGITexture, sampleUV).rgb * weight;
             totalWeight += weight;
         }
     }
 
-    if (totalWeight > 0.0001)
-        result /= totalWeight;
-    else
-        result = texture(u_SSGITexture, TexCoords).rgb;
-
+    result /= totalWeight;
     if (dot(result, vec3(0.3333)) <= 0.0001)
-    {
         discard;
-    }
 
     FragColor = vec4(result, 1.0);
 }

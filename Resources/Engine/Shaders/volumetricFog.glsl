@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,8 +10,7 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -19,6 +20,7 @@ in vec2 TexCoords;
 layout(location = 0) out vec4 FragColor;
 
 #include "Common/Camera.glsl"
+#include "Common/Constants.glsl"
 #include "Common/Depth.glsl"
 #include "Common/Shadows.glsl"
 #include "Common/Dither.glsl"
@@ -41,15 +43,14 @@ uniform float u_TemporalNoiseOffset;
 float HenyeyGreenstein(float cosTheta, float g)
 {
     float g2 = g * g;
-    float denom = 1.0 + g2 - 2.0 * g * cosTheta;
-    return (1.0 - g2) / (4.0 * 3.14159265359 * pow(max(denom, 0.0001), 1.5));
+    float denom = max(1.0 + g2 - 2.0 * g * cosTheta, 0.0001);
+    return (1.0 - g2) / (4.0 * PI * denom * sqrt(denom));
 }
 
 float GetFogDensity(vec3 pos)
 {
     float height = pos.y - u_BaseHeight;
-    float factor = exp(-max(height, 0.0) * u_HeightFalloff);
-    return u_FogDensity * factor;
+    return u_FogDensity * exp(-max(height, 0.0) * u_HeightFalloff);
 }
 
 void main()
@@ -76,18 +77,22 @@ void main()
 
     int steps = clamp(u_StepCount, 4, 64);
     float stepSize = rayLength / float(steps);
-
     float dither = fract(GetDitherThreshold(gl_FragCoord.xy) + u_TemporalNoiseOffset);
 
     vec3 accumScattering = vec3(0.0);
     float transmittance = 1.0;
 
-    vec3 lightDir = (hasDirectionalLight == 1) ? normalize(directionalLight.direction.xyz) : vec3(0.0, -1.0, 0.0);
-    float cosTheta = dot(rayDir, -lightDir);
-    float phase = HenyeyGreenstein(cosTheta, u_Anisotropy);
+    bool dirLit = (hasDirectionalLight == 1);
+    bool dirShadows = dirLit && (directionalLight.direction.w > 0.5);
+    vec3 lightDir = dirLit ? normalize(directionalLight.direction.xyz) : vec3(0.0, -1.0, 0.0);
+    float phase = HenyeyGreenstein(dot(rayDir, -lightDir), u_Anisotropy);
 
-    vec3 sunColor = (hasDirectionalLight == 1) ? (directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.w) : vec3(0.0);
+    vec3 sunColor = dirLit ? (directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.w) : vec3(0.0);
     vec3 ambientLight = u_FogColor * u_AmbientIntensity;
+
+    // Linear view-space depth along ray: -((view * vec4(camPos + rayDir * t, 1.0)).z)
+    float viewZOrigin = -(view[0][2] * camPos.x + view[1][2] * camPos.y + view[2][2] * camPos.z + view[3][2]);
+    float viewZDir = -(view[0][2] * rayDir.x + view[1][2] * rayDir.y + view[2][2] * rayDir.z);
 
     for (int i = 0; i < steps; ++i)
     {
@@ -100,15 +105,13 @@ void main()
         if (density > 0.00001)
         {
             float shadow = 0.0;
-            if (hasDirectionalLight == 1 && directionalLight.direction.w > 0.5)
+            if (dirShadows)
             {
-                float sampleViewDepth = -((view * vec4(samplePos, 1.0)).z);
+                float sampleViewDepth = viewZOrigin + viewZDir * t;
                 shadow = calculateDirectionalShadow(u_DirectionalShadowMap, samplePos, vec3(0.0), -lightDir, sampleViewDepth, 0.001, 0.0, 0.0);
             }
 
-            float lightVisibility = 1.0 - shadow;
-            vec3 stepLight = sunColor * lightVisibility * phase + ambientLight;
-
+            vec3 stepLight = sunColor * ((1.0 - shadow) * phase) + ambientLight;
             float stepExtinction = density * (u_Extinction + 0.0001);
             vec3 stepScattering = density * stepLight * u_FogColor;
 

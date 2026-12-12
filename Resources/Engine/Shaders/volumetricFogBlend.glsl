@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,8 +10,7 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -36,33 +37,28 @@ void main()
     }
 
     float centerDepth = texture(gDepth, TexCoords).r;
-    float centerLinearDepth = -ReconstructViewPos(TexCoords, centerDepth, invProjection).z;
+    float centerLinearDepth = -ReconstructViewZ(centerDepth, invProjection);
 
     vec4 totalColor = vec4(0.0);
     float totalWeight = 0.0;
+    vec2 stepUV = u_TexelSize * 2.0;
 
     for (int x = -1; x <= 1; ++x)
     {
         for (int y = -1; y <= 1; ++y)
         {
-            vec2 offsetUV = TexCoords + vec2(float(x), float(y)) * u_TexelSize * 2.0;
+            vec2 offsetUV = TexCoords + vec2(float(x), float(y)) * stepUV;
             float sampleDepth = texture(gDepth, offsetUV).r;
-            float sampleLinearDepth = -ReconstructViewPos(offsetUV, sampleDepth, invProjection).z;
+            float sampleLinearDepth = -ReconstructViewZ(sampleDepth, invProjection);
 
-            float depthDiff = abs(centerLinearDepth - sampleLinearDepth);
-            float depthWeight = exp(-depthDiff * 0.5);
+            float depthWeight = exp(-abs(centerLinearDepth - sampleLinearDepth) * 0.5);
             float spatialWeight = (x == 0 && y == 0) ? 1.0 : ((x == 0 || y == 0) ? 0.5 : 0.25);
 
             float weight = depthWeight * spatialWeight;
-
-            vec4 fogSample = texture(u_FogTexture, offsetUV);
-            totalColor += fogSample * weight;
+            totalColor += texture(u_FogTexture, offsetUV) * weight;
             totalWeight += weight;
         }
     }
 
-    if (totalWeight > 0.0001)
-        FragColor = totalColor / totalWeight;
-    else
-        FragColor = texture(u_FogTexture, TexCoords);
+    FragColor = (totalWeight > 0.0001) ? (totalColor / totalWeight) : texture(u_FogTexture, TexCoords);
 }

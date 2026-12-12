@@ -1,6 +1,8 @@
 #shader vertex
 #version 460 core
 
+#include "Common/FullscreenQuad.glsl"
+
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aTexCoords;
 
@@ -8,12 +10,13 @@ out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
 #version 460 core
+
+#include "Common/Temporal.glsl"
 
 in vec2 TexCoords;
 out vec4 FragColor;
@@ -30,51 +33,10 @@ uniform float u_BlendFactor;
 uniform float u_DepthThreshold;
 uniform float u_ClampGamma;
 
-vec3 RGBToYCoCg(vec3 c)
-{
-    return vec3(
-         0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
-         0.5  * c.r             - 0.5  * c.b,
-        -0.25 * c.r + 0.5 * c.g - 0.25 * c.b
-    );
-}
-
-vec3 YCoCgToRGB(vec3 c)
-{
-    float tmp = c.x - c.z;
-    return vec3(tmp + c.y, c.x + c.z, tmp - c.y);
-}
-
-vec3 ReinhardWeight(vec3 c)
-{
-    vec3 s = max(c, vec3(0.0));
-    return s / (1.0 + max(s.r, max(s.g, s.b)));
-}
-
-vec3 InvReinhardWeight(vec3 c)
-{
-    vec3 s = max(c, vec3(0.0));
-    return s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-3);
-}
-
-vec3 ClipAABB(vec3 aabbMin, vec3 aabbMax, vec3 history)
-{
-    vec3 pClip = 0.5 * (aabbMax + aabbMin);
-    vec3 eClip = 0.5 * (aabbMax - aabbMin) + 1e-5;
-
-    vec3 vClip = history - pClip;
-    vec3 vUnit = vClip / eClip;
-    vec3 aUnit = abs(vUnit);
-    float maxUnit = max(aUnit.x, max(aUnit.y, aUnit.z));
-
-    if (maxUnit > 1.0)
-        return pClip + vClip / maxUnit;
-    return history;
-}
-
 void main()
 {
-    vec4 current = max(texture(u_CurrentTex, TexCoords), vec4(0.0));
+    vec4 rawCurr = texture(u_CurrentTex, TexCoords);
+    vec4 current = vec4(SanitizeHDR(rawCurr.rgb), max(SanitizeFloat(rawCurr.a), 0.0));
 
     if (u_HistoryValid == 0)
     {
@@ -92,18 +54,9 @@ void main()
     }
 
     float currDepth = texture(u_CurrDepthTex, TexCoords).r;
-    vec2 depthTexel = 1.0 / vec2(textureSize(u_PrevDepthTex, 0));
-    vec2 prevDepthBase = (floor(prevUV / depthTexel - 0.5) + 0.5) * depthTexel;
-    float minRelDiff = 1e6;
-    for (int dy = 0; dy <= 1; ++dy)
-    {
-        for (int dx = 0; dx <= 1; ++dx)
-        {
-            float pd = texture(u_PrevDepthTex, prevDepthBase + vec2(float(dx), float(dy)) * depthTexel).r;
-            float diff = abs(currDepth - pd) / max(max(currDepth, pd), 0.1);
-            minRelDiff = min(minRelDiff, diff);
-        }
-    }
+    vec4 prevDepths = textureGather(u_PrevDepthTex, prevUV, 0);
+    vec4 relDiffs = abs(vec4(currDepth) - prevDepths) / max(max(vec4(currDepth), prevDepths), vec4(0.1));
+    float minRelDiff = min(min(relDiffs.x, relDiffs.y), min(relDiffs.z, relDiffs.w));
 
     float disocclusion = 1.0 - smoothstep(u_DepthThreshold * 0.5, u_DepthThreshold * 1.25, minRelDiff);
     if (disocclusion <= 0.001)
@@ -146,7 +99,8 @@ void main()
     float clampMinA = m1A - gamma * sigmaA;
     float clampMaxA = m1A + gamma * sigmaA;
 
-    vec4 history = max(texture(u_HistoryTex, prevUV), vec4(0.0));
+    vec4 rawHist = texture(u_HistoryTex, prevUV);
+    vec4 history = vec4(SanitizeHDR(rawHist.rgb), max(SanitizeFloat(rawHist.a), 0.0));
     vec3 historyYCoCg = RGBToYCoCg(ReinhardWeight(history.rgb));
     vec3 clippedHistoryYCoCg = ClipAABB(aabbMin, aabbMax, historyYCoCg);
     float clampedHistoryA = clamp(history.a, clampMinA, clampMaxA);
@@ -163,7 +117,7 @@ void main()
     alpha = mix(alpha, min(0.95, alpha + 0.06), flickerBoost * disocclusion);
 
     vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, alpha);
-    vec3 resolvedRGB = max(InvReinhardWeight(YCoCgToRGB(resolvedYCoCg)), vec3(0.0));
+    vec3 resolvedRGB = InvReinhardWeight(YCoCgToRGB(resolvedYCoCg));
     float resolvedA = mix(current.a, clampedHistoryA, alpha);
 
     FragColor = vec4(resolvedRGB, resolvedA);

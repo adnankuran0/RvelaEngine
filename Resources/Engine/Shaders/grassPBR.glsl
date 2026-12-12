@@ -7,18 +7,7 @@ layout(location = 2) in vec3 aTangent;
 layout(location = 3) in vec2 aTexCoords;
 
 #include "Common/Camera.glsl"
-
-struct GrassInstanceGPU
-{
-    vec4 posScaleY;
-    vec4 rotScaleXZFade;
-    vec4 terrainNormalPad;
-};
-
-layout(std430, binding = 4) readonly buffer GrassInstanceBuffer
-{
-    GrassInstanceGPU b_Instances[];
-};
+#include "Common/GrassCommon.glsl"
 
 uniform float u_Time;
 uniform vec2 u_WindDir;
@@ -37,52 +26,18 @@ out float v_ColorVar;
 
 void main()
 {
-    GrassInstanceGPU inst = b_Instances[gl_InstanceID];
-    vec3 basePos = inst.posScaleY.xyz;
-    float scaleY = inst.posScaleY.w;
-    float yaw = inst.rotScaleXZFade.x;
-    float scaleXZ = inst.rotScaleXZFade.y;
-    v_Fade = inst.rotScaleXZFade.z;
-    float phase = inst.rotScaleXZFade.w;
-    vec3 terrainN = normalize(inst.terrainNormalPad.xyz);
-
-    float cy = cos(yaw);
-    float sy = sin(yaw);
-    mat3 rotY = mat3(
-        vec3( cy, 0.0, sy),
-        vec3(0.0, 1.0, 0.0),
-        vec3(-sy, 0.0, cy)
+    GrassVertexResult gv = EvaluateGrassVertex(
+        b_Instances[gl_InstanceID], aPos, aNormal,
+        u_AlignToNormal, u_MeshHeight, u_TiltRandomness,
+        u_Time, u_WindDir, u_WindStrength, u_WindSpeed
     );
 
-    mat3 alignMat = mat3(1.0);
-    if (u_AlignToNormal)
-    {
-        vec3 up = terrainN;
-        vec3 refAxis = abs(up.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-        vec3 right = normalize(cross(refAxis, up));
-        vec3 fwd = cross(up, right);
-        alignMat = mat3(right, up, fwd);
-    }
-
-    vec3 scaledLocal = vec3(aPos.x * scaleXZ, aPos.y * scaleY, aPos.z * scaleXZ);
-    float hFactor = clamp(aPos.y / max(0.05, u_MeshHeight), 0.0, 1.0);
-    float bendWeight = hFactor * hFactor;
-
-    vec2 tiltXZ = vec2(sin(phase * 1.73), cos(phase * 2.19)) * (u_TiltRandomness * 0.55 * hFactor * scaleY);
-    vec3 worldOffset = alignMat * (rotY * scaledLocal + vec3(tiltXZ.x, -length(tiltXZ) * 0.22 * hFactor, tiltXZ.y));
-
-    float wave = sin(u_Time * u_WindSpeed + dot(basePos.xz, u_WindDir) * 0.45 + phase)
-               + 0.45 * sin(u_Time * u_WindSpeed * 2.1 + basePos.x * 1.1 - phase);
-    vec2 windDisp = u_WindDir * (wave * u_WindStrength * bendWeight * scaleY);
-    worldOffset.xz += windDisp;
-    worldOffset.y -= length(windDisp) * 0.25 * bendWeight;
-
-    v_WorldPos = basePos + worldOffset;
-    vec3 bladeNormal = normalize(alignMat * (rotY * aNormal));
-    v_WorldNormal = normalize(mix(terrainN, vec3(0.0, 1.0, 0.0), 0.20) + bladeNormal * 0.12);
+    v_WorldPos = gv.worldPos;
+    v_WorldNormal = gv.worldNormal;
     v_UV = aTexCoords;
-    v_HeightGrad = hFactor;
-    v_ColorVar = inst.terrainNormalPad.w;
+    v_Fade = gv.fade;
+    v_HeightGrad = gv.heightGrad;
+    v_ColorVar = gv.colorVar;
 
     gl_Position = projection * view * vec4(v_WorldPos, 1.0);
 }
@@ -104,7 +59,6 @@ in float v_ColorVar;
 #include "Common/Constants.glsl"
 #include "Common/PBR.glsl"
 #include "Common/Shadows.glsl"
-#include "Common/ReflectionProbe.glsl"
 #include "Common/Dither.glsl"
 
 layout(binding = 0) uniform sampler2D u_GrassAlbedo;
@@ -157,18 +111,18 @@ void main()
     float dryBlend = smoothstep(0.35, 0.95, colorMixSeed) * u_ColorRandomness;
     vec3 albedo = mix(baseAlbedo, dryTarget, dryBlend);
     albedo *= (1.0 + (v_ColorVar - 0.5) * 0.40 * u_ColorRandomness);
+    vec3 albedoOverPI = albedo * INV_PI;
 
     vec3 Nmap = normalize(v_WorldNormal);
 
-    float roughness = 0.88;
-    float metallic = 0.0;
+    const float roughness = 0.88;
     float rootAO = mix(0.58, 1.0, smoothstep(0.0, 0.7, v_HeightGrad));
     float screenAO = useSSAO ? texture(ssaoTexture, gl_FragCoord.xy / windowSize).r : 1.0;
     float ao = rootAO * mix(1.0, screenAO, 0.75);
 
     vec3 V = normalize(camPos - v_WorldPos);
     float rawNdotV = dot(Nmap, V);
-    vec3 F0 = vec3(0.04);
+    const vec3 F0 = vec3(0.04);
     vec3 Lo = vec3(0.0);
 
     if (hasDirectionalLight == 1)
@@ -176,7 +130,8 @@ void main()
         vec3 L = normalize(-directionalLight.direction.xyz);
         float NdotL = max(dot(Nmap, L), 0.0);
         float wrapDiffuse = clamp((dot(Nmap, L) + 0.50) / 1.50, 0.0, 1.0);
-        float translucency = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * u_Translucency * v_HeightGrad;
+        float vDotNegL = clamp(dot(V, -L), 0.0, 1.0);
+        float translucency = (vDotNegL * vDotNegL * vDotNegL) * u_Translucency * v_HeightGrad;
         if (wrapDiffuse > 0.0 || translucency > 0.0)
         {
             vec3 halfVec = V + L;
@@ -190,50 +145,42 @@ void main()
             vec3 specular = ((NDF * G * F) / (4.0 * max(rawNdotV, 0.05) * max(NdotL, 0.05) + 0.0001)) * horizonFade;
 
             bool dirCast = directionalLight.direction.w > 0.5;
-            float viewDepth = abs((view * vec4(v_WorldPos, 1.0)).z);
-            float shadow = (dirCast && receiveShadows) ?
-                calculateDirectionalShadow(shadowMap, v_WorldPos, Nmap, L, viewDepth, directionalLight.shadowBias, directionalLight.normalBias, directionalLight.blurRadius) : 0.0;
+            float viewDepth = abs(view[0][2] * v_WorldPos.x + view[1][2] * v_WorldPos.y + view[2][2] * v_WorldPos.z + view[3][2]);
+            float shadow = (dirCast && receiveShadows)
+                ? calculateDirectionalShadow(shadowMap, v_WorldPos, Nmap, L, viewDepth, directionalLight.shadowBias, directionalLight.normalBias, directionalLight.blurRadius)
+                : 0.0;
             shadow *= 0.80;
 
             vec3 radiance = directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.a;
-            Lo += (1.0 - shadow) * ((albedo / PI) * wrapDiffuse + albedo * translucency + specular * NdotL) * radiance;
+            Lo += (1.0 - shadow) * (albedoOverPI * wrapDiffuse + albedo * translucency + specular * NdotL) * radiance;
         }
     }
 
-    for (int i = 0; i < pointLightCount; ++i)
+    int numPoints = min(pointLightCount, MAX_POINT_LIGHTS);
+    for (int i = 0; i < numPoints; ++i)
     {
         PointLight light = pointLights[i];
         vec3 L_vec = light.position.xyz - v_WorldPos;
         float dist2 = dot(L_vec, L_vec);
-        float radius2 = light.radius * light.radius;
-        if (dist2 > radius2) continue;
+        if (dist2 > light.radius * light.radius) continue;
 
-        float dist = sqrt(dist2);
-        vec3 L = L_vec / dist;
+        vec3 L = L_vec * inversesqrt(max(dist2, 1e-8));
         float wrapDiffuse = clamp((dot(Nmap, L) + 0.3) / 1.3, 0.0, 1.0);
         if (wrapDiffuse <= 0.0) continue;
 
-        float num = clamp(1.0 - (dist2 / radius2) * (dist2 / radius2), 0.0, 1.0);
-        float attenuation = (num * num) / (dist2 + 1.0);
-
-        float shadow = (light.shadowIndex >= 0 && receiveShadows) ?
-            calculatePointLightShadow(pointShadowMap, light.shadowIndex, v_WorldPos, light.position.xyz, light.radius, Nmap, light.shadowBias, light.blurRadius) : 0.0;
+        float attenuation = ComputeWindowedAttenuation(dist2, light.radius);
+        float shadow = (light.shadowIndex >= 0 && receiveShadows)
+            ? calculatePointLightShadow(pointShadowMap, light.shadowIndex, v_WorldPos, light.position.xyz, light.radius, Nmap, light.shadowBias, light.blurRadius)
+            : 0.0;
         shadow *= 0.80;
 
         vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * attenuation;
-        Lo += (1.0 - shadow) * (albedo / PI) * radiance * wrapDiffuse;
+        Lo += (1.0 - shadow) * albedoOverPI * radiance * wrapDiffuse;
     }
 
-    vec3 ambient;
-    if (useIBL)
-    {
-        vec3 irradiance = texture(irradianceMap, Nmap).rgb;
-        ambient = irradiance * albedo * ao * iblIntensity;
-    }
-    else
-    {
-        ambient = ambientColor * ambientIntensity * albedo * ao;
-    }
+    vec3 ambient = useIBL
+        ? (texture(irradianceMap, Nmap).rgb * albedo * ao * iblIntensity)
+        : (ambientColor * ambientIntensity * albedo * ao);
 
     FragColor = vec4(ambient + Lo, 1.0);
 }

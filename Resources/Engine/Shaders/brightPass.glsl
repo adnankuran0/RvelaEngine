@@ -1,14 +1,16 @@
 #shader vertex
 #version 460 core
-layout (location = 0) in vec2 aPos;
-layout (location = 1) in vec2 aTexCoords;
+
+#include "Common/FullscreenQuad.glsl"
+
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aTexCoords;
 
 out vec2 TexCoords;
 
 void main()
 {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos.xy, 0.0, 1.0);
+    OutputFullscreenQuad(aPos, aTexCoords, TexCoords);
 }
 
 #shader fragment
@@ -25,7 +27,7 @@ uniform float knee;
 
 void main()
 {
-    vec3 color = texture(hdrTexture, TexCoords).rgb;
+    vec3 color = SanitizeHDR(texture(hdrTexture, TexCoords).rgb);
     float br = Luminance(color);
 
     float soft = clamp((br - threshold + knee) / (2.0 * knee + 0.0001), 0.0, 1.0);

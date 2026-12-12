@@ -26,11 +26,23 @@ uniform vec4 u_LayerBlend[8];     // x = heightBlendStrength, y = useTriplanar, 
 uniform vec4 u_LayerAutoSlope[8]; // x = autoBySlope, y = minSlopeDeg, z = maxSlopeDeg, w = slopeBlendDeg
 uniform vec4 u_LayerTexFlags[8];  // x = hasAlbedo, y = hasNormal, z = hasARMOrRoughMetal, w = hasHeight
 
-float SampleTerrainNormalizedHeight(vec2 terrainUV)
+float SampleHeightMapNormalized(sampler2D hMap, vec2 terrainUV, vec2 heightMapTexel)
 {
     vec2 clampedUV = clamp(terrainUV, 0.0, 1.0);
-    vec2 texUV = (clampedUV * u_HeightMapTexel.y + 0.5) / u_HeightMapTexel.x;
-    return textureLod(u_HeightMap, texUV, 0.0).r;
+    vec2 texUV = (clampedUV * heightMapTexel.y + 0.5) / max(1.0, heightMapTexel.x);
+    return textureLod(hMap, texUV, 0.0).r;
+}
+
+bool IsTerrainHoleAt(sampler2D holeMap, vec2 terrainUV, float quads)
+{
+    float safeQuads = max(1.0, quads);
+    vec2 holeUV = clamp(terrainUV, vec2(0.5 / safeQuads), vec2((safeQuads - 0.5) / safeQuads));
+    return textureLod(holeMap, holeUV, 0.0).r > 0.5;
+}
+
+float SampleTerrainNormalizedHeight(vec2 terrainUV)
+{
+    return SampleHeightMapNormalized(u_HeightMap, terrainUV, u_HeightMapTexel);
 }
 
 vec3 TerrainUVToLocalPos(vec2 terrainUV, float normalizedHeight)
@@ -56,18 +68,27 @@ TerrainVertexOutput EvaluateCDLODVertex(vec3 gridPosSkirt, vec4 nodeOffsetScale,
 
     vec2 baseUV = clamp(nodeOffsetScale.xy + (gridPos / u_PatchGridQuads) * nodeOffsetScale.z, 0.0, 1.0);
     float baseH = SampleTerrainNormalizedHeight(baseUV);
-    vec3 baseWorld = (u_Model * vec4(TerrainUVToLocalPos(baseUV, baseH), 1.0)).xyz;
+    vec3 baseLocal = TerrainUVToLocalPos(baseUV, baseH);
+    vec3 baseWorld = (u_Model * vec4(baseLocal, 1.0)).xyz;
 
     float dist = distance(u_MorphCamPos, baseWorld);
     float morphK = clamp((dist - nodeMorph.x) * nodeMorph.y, 0.0, 1.0);
-
     vec2 oddFrac = fract(gridPos * 0.5) * 2.0;
-    vec2 morphedGrid = gridPos - oddFrac * morphK;
 
     TerrainVertexOutput res;
-    res.terrainUV = clamp(nodeOffsetScale.xy + (morphedGrid / u_PatchGridQuads) * nodeOffsetScale.z, 0.0, 1.0);
-    float finalH = SampleTerrainNormalizedHeight(res.terrainUV);
-    res.localPos = TerrainUVToLocalPos(res.terrainUV, finalH);
+    if (morphK > 0.0001 && (oddFrac.x > 0.0001 || oddFrac.y > 0.0001))
+    {
+        vec2 morphedGrid = gridPos - oddFrac * morphK;
+        res.terrainUV = clamp(nodeOffsetScale.xy + (morphedGrid / u_PatchGridQuads) * nodeOffsetScale.z, 0.0, 1.0);
+        float finalH = SampleTerrainNormalizedHeight(res.terrainUV);
+        res.localPos = TerrainUVToLocalPos(res.terrainUV, finalH);
+    }
+    else
+    {
+        res.terrainUV = baseUV;
+        res.localPos = baseLocal;
+    }
+
     if (skirtFlag > 0.5)
     {
         float skirtDrop = max(1.5, nodeOffsetScale.z * max(u_TerrainDims.x, u_TerrainDims.z) * 0.05);
@@ -79,9 +100,7 @@ TerrainVertexOutput EvaluateCDLODVertex(vec3 gridPosSkirt, vec4 nodeOffsetScale,
 
 bool IsTerrainHole(vec2 terrainUV)
 {
-    float quads = max(1.0, u_HeightMapTexel.y);
-    vec2 holeUV = clamp(terrainUV, vec2(0.5 / quads), vec2((quads - 0.5) / quads));
-    return textureLod(u_HoleMap, holeUV, 0.0).r > 0.5;
+    return IsTerrainHoleAt(u_HoleMap, terrainUV, u_HeightMapTexel.y);
 }
 
 void ComputeTerrainGeometryFrame(vec2 terrainUV, out vec3 outWorldNormal, out vec3 outWorldTangent, out vec3 outWorldBitangent)
@@ -92,15 +111,17 @@ void ComputeTerrainGeometryFrame(vec2 terrainUV, out vec3 outWorldNormal, out ve
     float hD = SampleTerrainNormalizedHeight(terrainUV - vec2(0.0, stepUV)) * u_TerrainDims.y;
     float hU = SampleTerrainNormalizedHeight(terrainUV + vec2(0.0, stepUV)) * u_TerrainDims.y;
 
-    float dx = (2.0 * stepUV) * u_TerrainDims.x;
-    float dz = (2.0 * stepUV) * u_TerrainDims.z;
+    float dx = max(0.0001, (2.0 * stepUV) * u_TerrainDims.x);
+    float dz = max(0.0001, (2.0 * stepUV) * u_TerrainDims.z);
 
-    vec3 localN = normalize(vec3((hL - hR) / max(0.0001, dx), 1.0, (hD - hU) / max(0.0001, dz)));
-    vec3 localT = normalize(vec3(1.0, (hR - hL) / max(0.0001, dx), 0.0));
+    vec3 localN = normalize(vec3((hL - hR) / dx, 1.0, (hD - hU) / dz));
+    vec3 localT = normalize(vec3(1.0, (hR - hL) / dx, 0.0));
 
     outWorldNormal = normalize(u_NormalMatrix * localN);
-    outWorldTangent = normalize(mat3(u_Model) * localT);
-    outWorldTangent = normalize(outWorldTangent - dot(outWorldTangent, outWorldNormal) * outWorldNormal);
+    vec3 rawT = mat3(u_Model) * localT;
+    rawT -= dot(rawT, outWorldNormal) * outWorldNormal;
+    float tLen = length(rawT);
+    outWorldTangent = (tLen > 1e-5) ? (rawT / tLen) : normalize(cross(abs(outWorldNormal.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), outWorldNormal));
     outWorldBitangent = normalize(cross(outWorldNormal, outWorldTangent));
 }
 

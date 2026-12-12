@@ -3,7 +3,7 @@
 
 #include "Constants.glsl"
 
-const vec2 invAtan = vec2(0.15915494309, 0.31830988618); // vec2(0.5 / PI, 1.0 / PI)
+const vec2 invAtan = vec2(0.5 * INV_PI, INV_PI);
 
 vec2 SampleSphericalMap(vec3 v)
 {

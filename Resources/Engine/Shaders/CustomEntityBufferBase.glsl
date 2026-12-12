@@ -6,17 +6,11 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aTangent;
 layout(location = 3) in vec2 aTexCoords;
 
-#ifdef SKELETAL
-layout(location = 4) in uvec4 aBoneIDs;
-layout(location = 5) in vec4 aWeights;
-const int MAX_BONES = 200;
-uniform mat4 u_BoneMatrices[MAX_BONES];
-#else
-#include "Common/Billboard.glsl"
-uniform int billboardMode;
-#endif
-
+#define RVELA_CUSTOM_VS
 #include "Common/Camera.glsl"
+#include "Common/Skinning.glsl"
+#include "Common/VertexTBN.glsl"
+#include "Common/CustomShaderMacros.glsl"
 
 out vec2 TexCoords;
 out vec3 WorldPos;
@@ -30,23 +24,6 @@ uniform float u_Time;
 uniform vec2 UVScale;
 uniform vec2 UVOffset;
 
-#define TIME u_Time
-#define MODEL_MATRIX model
-#define MODEL model
-#define VIEW_MATRIX view
-#define VIEW view
-#define PROJECTION_MATRIX projection
-#define PROJECTION projection
-#define INV_VIEW_MATRIX invView
-#define INV_VIEW invView
-#define INV_PROJECTION_MATRIX invProjection
-#define INV_PROJECTION invProjection
-#define CAMERA_POSITION camPos
-#define CAMERA_POS camPos
-#define VIEWPORT_SIZE windowSize
-#define NEAR_PLANE nearPlane
-#define FAR_PLANE farPlane
-
 // === USER_GLOBALS_VERTEX ===
 
 void main()
@@ -54,7 +31,8 @@ void main()
     vec3 VERTEX = aPos;
     vec3 NORMAL = aNormal;
     vec3 TANGENT = aTangent;
-    vec3 BINORMAL = normalize(cross(aNormal, aTangent));
+    vec3 rawB = cross(aNormal, aTangent);
+    vec3 BINORMAL = (dot(rawB, rawB) > 1e-6) ? normalize(rawB) : vec3(0.0, 0.0, 1.0);
     vec3 BITANGENT = BINORMAL;
     vec2 UV = aTexCoords;
     vec4 COLOR = vec4(1.0);
@@ -63,57 +41,26 @@ void main()
     // === USER_VERTEX_CODE ===
 
     vec4 worldPos;
-    vec3 N, T, B;
+    vec3 N, T;
 
 #ifdef SKELETAL
-    mat4 skinMatrix = mat4(0.0);
-    float totalWeight = 0.0;
-
-    for (int i = 0; i < 4; ++i)
-    {
-        if (aWeights[i] <= 0.0) continue;
-        if (aBoneIDs[i] < MAX_BONES)
-        {
-            skinMatrix += u_BoneMatrices[aBoneIDs[i]] * aWeights[i];
-            totalWeight += aWeights[i];
-        }
-    }
-
-    if (totalWeight <= 0.0001)
-        skinMatrix = mat4(1.0);
-
+    mat4 skinMatrix = ComputeSkinMatrix();
     vec4 skinnedPos = skinMatrix * vec4(VERTEX, 1.0);
     mat3 skinMatrixIT = mat3(skinMatrix);
-    vec3 skinnedNormal = skinMatrixIT * NORMAL;
-    vec3 skinnedTangent = skinMatrixIT * TANGENT;
-
     worldPos = model * skinnedPos;
-    N = normalize(normalMatrix * skinnedNormal);
-    T = normalize(mat3(model) * skinnedTangent);
-    T = normalize(T - dot(T, N) * N);
-    B = normalize(cross(N, T));
+    ComputeVertexNT(normalMatrix, mat3(model), skinMatrixIT * NORMAL, skinMatrixIT * TANGENT, N, T);
 #else
     worldPos = model * vec4(VERTEX, 1.0);
-    N = normalize(normalMatrix * NORMAL);
-    T = normalize(mat3(model) * TANGENT);
-    T = normalize(T - dot(T, N) * N);
-    B = normalize(cross(N, T));
+    ComputeVertexNT(normalMatrix, mat3(model), NORMAL, TANGENT, N, T);
 #endif
 
     WorldPos = worldPos.xyz;
     WorldNormal = N;
     Tangent = T;
-    Bitangent = B;
+    Bitangent = (dot(T, T) > 1e-6) ? normalize(cross(N, T)) : vec3(0.0, 0.0, 1.0);
     TexCoords = UV * UVScale + UVOffset;
 
-    if (POSITION == vec4(0.0))
-    {
-        gl_Position = projection * view * worldPos;
-    }
-    else
-    {
-        gl_Position = POSITION;
-    }
+    gl_Position = (POSITION == vec4(0.0)) ? (projection * view * worldPos) : POSITION;
 }
 
 #shader fragment
@@ -127,7 +74,10 @@ in vec3 Bitangent;
 
 layout(location = 0) out uint outID;
 
+#define RVELA_CUSTOM_FS
+#define RVELA_CUSTOM_FS_WORLDPOS
 #include "Common/Camera.glsl"
+#include "Common/CustomShaderMacros.glsl"
 
 uniform uint u_EntityID;
 uniform mat4 model;
@@ -135,26 +85,6 @@ uniform mat3 normalMatrix;
 uniform float u_Time;
 uniform vec2 UVScale;
 uniform vec2 UVOffset;
-
-#define TIME u_Time
-#define MODEL_MATRIX model
-#define MODEL model
-#define VIEW_MATRIX view
-#define PROJECTION_MATRIX projection
-#define PROJECTION projection
-#define INV_VIEW_MATRIX invView
-#define INV_VIEW invView
-#define INV_PROJECTION_MATRIX invProjection
-#define INV_PROJECTION invProjection
-#define CAMERA_POSITION camPos
-#define CAMERA_POS camPos
-#define VIEWPORT_SIZE windowSize
-#define FRAGCOORD gl_FragCoord
-#define FRONT_FACING gl_FrontFacing
-#define NEAR_PLANE nearPlane
-#define FAR_PLANE farPlane
-#define SCREEN_UV (gl_FragCoord.xy / windowSize)
-#define VIEW normalize(camPos - WorldPos)
 
 layout(binding = 16) uniform sampler2D u_EngineScreenTexture;
 layout(binding = 17) uniform sampler2D u_EngineDepthTexture;
@@ -192,9 +122,7 @@ void main()
     // === USER_FRAGMENT_CODE ===
 
     if (ALPHA_SCISSOR > 0.0 && ALPHA < ALPHA_SCISSOR)
-    {
         discard;
-    }
 
     outID = u_EntityID;
 }
