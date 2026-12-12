@@ -140,13 +140,15 @@ struct ResolvedSamplerDesc
     MagFilter magFilter = MagFilter::LINEAR;
     Wrap wrap = Wrap::REPEAT;
     float anisotropy = 8.0f;
+    float mipLodBias = 0.0f;
 
     bool operator==(const ResolvedSamplerDesc& o) const
     {
         return minFilter == o.minFilter &&
                magFilter == o.magFilter &&
                wrap == o.wrap &&
-               anisotropy == o.anisotropy;
+               anisotropy == o.anisotropy &&
+               mipLodBias == o.mipLodBias;
     }
 };
 

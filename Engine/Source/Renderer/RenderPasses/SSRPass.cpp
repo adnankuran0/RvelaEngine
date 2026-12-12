@@ -159,6 +159,13 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     Renderer::DrawFullScreenQuad();
 
+    GLuint ssrTex = m_Temporal.Execute(
+        o_SsrTexture,
+        targetWidth, targetHeight,
+        FramebufferTextureFormat::RGBA16F,
+        frame, 0.85f, 0.05f, 1.25f);
+    frame.registry.Register(RenderTargetID::SSRTexture, { RenderResourceType::Texture, ssrTex });
+
     glBindFramebuffer(GL_FRAMEBUFFER, screenFBO);
     glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
 
@@ -172,7 +179,7 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     blendShader.use();
     blendShader.setInt("u_SSRTexture", 0);
     glBindSampler(0, 0);
-    glBindTextureUnit(0, o_SsrTexture);
+    glBindTextureUnit(0, ssrTex);
 
     Renderer::DrawFullScreenQuad();
 

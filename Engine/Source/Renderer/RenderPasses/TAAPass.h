@@ -16,15 +16,6 @@ public:
     void OnResize(uint32_t width, uint32_t height, RenderFrame& frame) override;
 
 private:
-    struct VelocityUniforms
-    {
-        Shader* shader = nullptr;
-        GLuint programID = 0;
-        GLint currUnjitterMatrix = -1;
-        GLint prevReprojMatrix = -1;
-        GLint prevValid = -1;
-    };
-
     struct TAAUniforms
     {
         Shader* shader = nullptr;
@@ -34,20 +25,28 @@ private:
         GLint sharpness = -1;
     };
 
-    void RefreshVelocityUniforms();
+    struct FogUniforms
+    {
+        Shader* shader = nullptr;
+        GLuint programID = 0;
+        GLint fogColor = -1;
+        GLint fogDensity = -1;
+        GLint fogStart = -1;
+        GLint fogEnd = -1;
+        GLint fogMode = -1;
+    };
+
     void RefreshTAAUniforms();
-    void EnsureVelocityFramebuffer(uint32_t width, uint32_t height);
+    void RefreshFogUniforms();
     void EnsureTAAFramebuffers(uint32_t width, uint32_t height);
 
-    Framebuffer m_VelocityFramebuffer;
     Framebuffer m_HistoryFramebuffers[2];
-    bool m_VelocityInitialized = false;
     bool m_TAAInitialized = false;
     bool m_HistoryValid = false;
     int m_WriteIndex = 0;
 
-    VelocityUniforms m_VelocityUniforms;
     TAAUniforms m_TAAUniforms;
+    FogUniforms m_FogUniforms;
 };
 
 }

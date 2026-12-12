@@ -482,6 +482,7 @@ void ProjectSettingsPanel::Draw(Engine* engine)
             {
                 ImGui::SliderFloat("TAA Sharpness", &settings.taaSharpness, 0.0f, 1.0f, "%.2f");
             }
+            ImGui::Checkbox("Temporal Denoising", &settings.temporalDenoising);
             ImGui::SliderInt("Motion Blur Samples", &settings.motionBlurSamples, 4, 32);
 
             ImGui::Spacing();
@@ -530,6 +531,15 @@ void ProjectSettingsPanel::Draw(Engine* engine)
             if (ImGui::Combo("Default Anisotropy", &currentDefAniso, defaultAnisoLevels, IM_ARRAYSIZE(defaultAnisoLevels)))
             {
                 settings.defaultAnisotropy = static_cast<TextureAnisotropy>(currentDefAniso + 1);
+                ProjectManager::SaveActiveProject();
+            }
+
+            if (ImGui::SliderFloat("Texture Mip Bias", &settings.textureMipBias, -2.0f, 4.0f, "%.2f"))
+            {
+                settings.textureMipBias = std::clamp(settings.textureMipBias, -2.0f, 4.0f);
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit())
+            {
                 ProjectManager::SaveActiveProject();
             }
 

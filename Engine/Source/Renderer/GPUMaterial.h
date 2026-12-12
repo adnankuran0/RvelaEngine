@@ -36,6 +36,7 @@ struct GPUMaterial
     GLuint heightTexID = 0;
     GLuint armTexID = 0;
     unsigned int samplerID = 0;
+    uint64_t samplerSettingsHash = 0;
 
     Ref<ShaderAsset> customShaderAsset;
     std::shared_ptr<GPUShaderSet> customShaderSet;

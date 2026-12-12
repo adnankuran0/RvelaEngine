@@ -93,6 +93,7 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		{
 			auto DrawBitGrid = [](const char* headerTitle, uint32_t& bitField)
 			{
+				ImGui::PushID(headerTitle);
 				ImGui::TextDisabled("%s", headerTitle);
 				float btnSize = (ImGui::GetContentRegionAvail().x - (7.0f * 4.0f)) / 8.0f;
 				btnSize = std::max(btnSize, 18.0f);
@@ -155,6 +156,7 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 						ImGui::TreePop();
 					}
 				}
+				ImGui::PopID();
 			};
 
 			DrawBitGrid("Layer Mask", rb.collisionFilter.layer);
@@ -185,6 +187,7 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		{
 			auto DrawBitGridCB = [](const char* headerTitle, uint32_t& bitField)
 			{
+				ImGui::PushID(headerTitle);
 				ImGui::TextDisabled("%s", headerTitle);
 				float btnSize = (ImGui::GetContentRegionAvail().x - (7.0f * 4.0f)) / 8.0f;
 				btnSize = std::max(btnSize, 18.0f);
@@ -223,11 +226,12 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if ((i % 8) != 7)
 						ImGui::SameLine(0, 4.0f);
 				}
+				ImGui::PopID();
 			};
 
-			DrawBitGridCB("Layer Mask##CBLayer", cb.collisionFilter.layer);
+			DrawBitGridCB("Layer Mask", cb.collisionFilter.layer);
 			ImGui::Spacing();
-			DrawBitGridCB("Collision Mask##CBMask", cb.collisionFilter.mask);
+			DrawBitGridCB("Collision Mask", cb.collisionFilter.mask);
 		}
 	});
 

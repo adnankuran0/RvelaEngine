@@ -107,6 +107,7 @@ void SSAOPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     ssaoShader.setVec2("u_TargetResolution", glm::vec2(static_cast<float>(targetWidth), static_cast<float>(targetHeight)));
     ssaoShader.setInt("u_SliceCount", sliceCount);
     ssaoShader.setInt("u_StepCount", stepCount);
+    ssaoShader.setFloat("u_TemporalNoiseOffset", m_Temporal.GetNoiseOffset());
 
     glBindTextureUnit(0, i_Normal);
     glBindTextureUnit(1, i_Depth);
@@ -139,6 +140,13 @@ void SSAOPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(0, 0);
     glBindTextureUnit(1, 0);
     glBindTextureUnit(2, 0);
+
+    GLuint finalSSAO = m_Temporal.Execute(
+        m_BlurFramebuffer.GetColorAttachment(0),
+        targetWidth, targetHeight,
+        FramebufferTextureFormat::R16F,
+        frame, 0.88f, 0.05f, 1.5f);
+    frame.registry.Register(RenderTargetID::SSAOTexture, { RenderResourceType::Texture, finalSSAO });
 
     Framebuffer::BindDefault();
     glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);

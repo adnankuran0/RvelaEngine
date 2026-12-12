@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <unordered_map>
 #include "Core/GraphicsTypes.h"
@@ -30,7 +31,8 @@ private:
             size_t h2 = std::hash<uint8_t>{}(static_cast<uint8_t>(d.magFilter));
             size_t h3 = std::hash<uint8_t>{}(static_cast<uint8_t>(d.wrap));
             size_t h4 = std::hash<uint32_t>{}(static_cast<uint32_t>(d.anisotropy * 100.0f));
-            return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3);
+            size_t h5 = std::hash<int32_t>{}(static_cast<int32_t>(std::lround(d.mipLodBias * 100.0f)));
+            return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3) ^ (h5 << 4);
         }
     };
 

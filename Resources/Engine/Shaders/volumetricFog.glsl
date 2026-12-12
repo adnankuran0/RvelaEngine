@@ -36,6 +36,7 @@ uniform float u_Intensity;
 uniform float u_AmbientIntensity;
 uniform vec3 u_FogColor;
 uniform int u_StepCount;
+uniform float u_TemporalNoiseOffset;
 
 float HenyeyGreenstein(float cosTheta, float g)
 {
@@ -76,7 +77,7 @@ void main()
     int steps = clamp(u_StepCount, 4, 64);
     float stepSize = rayLength / float(steps);
 
-    float dither = GetDitherThreshold(gl_FragCoord.xy);
+    float dither = fract(GetDitherThreshold(gl_FragCoord.xy) + u_TemporalNoiseOffset);
 
     vec3 accumScattering = vec3(0.0);
     float transmittance = 1.0;

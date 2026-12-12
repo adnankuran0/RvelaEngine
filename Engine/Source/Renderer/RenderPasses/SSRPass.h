@@ -1,5 +1,6 @@
 #pragma once
 #include "../RenderPass.h"
+#include "Renderer/TemporalAccumulator.h"
 #include <Renderer/RenderFrame.h>
 
 namespace rv {
@@ -19,6 +20,7 @@ private:
     bool m_HalfResolution = true;
     GLuint o_SsrTexture = 0;
     GLuint ssrFBO = 0;
+    TemporalAccumulator m_Temporal;
 };
 
 }

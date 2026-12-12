@@ -29,6 +29,7 @@ uniform float u_Radius = 3.0;
 uniform float u_Intensity = 1.0;
 uniform int u_Steps = 16;
 uniform float u_Thickness = 0.5;
+uniform float u_TemporalNoiseOffset = 0.0;
 
 float InterleavedGradientNoise(vec2 screenPos)
 {
@@ -71,7 +72,7 @@ void main()
     vec3 tangent, bitangent;
     CreateOrthonormalBasis(viewNormal, tangent, bitangent);
 
-    float ign = InterleavedGradientNoise(gl_FragCoord.xy);
+    float ign = fract(InterleavedGradientNoise(gl_FragCoord.xy) + u_TemporalNoiseOffset);
 
     vec3 accumulatedIndirect = vec3(0.0);
     float totalWeight = 0.0;

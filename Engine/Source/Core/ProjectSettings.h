@@ -97,6 +97,7 @@ struct ProjectSettings
 	AntiAliasingMode aaMode = AntiAliasingMode::FXAA;
 	SMAAQuality smaaQuality = SMAAQuality::High;
 	float taaSharpness = 0.25f;
+	bool temporalDenoising = true;
 	bool fxaaEnabled = true;
 
 	// Shadows Quality
@@ -136,6 +137,7 @@ struct ProjectSettings
 	TextureFilter defaultTextureFilter = TextureFilter::LinearMipmap;
 	TextureWrap defaultTextureWrap = TextureWrap::Repeat;
 	TextureAnisotropy defaultAnisotropy = TextureAnisotropy::Aniso8x;
+	float textureMipBias = 0.0f;
 
 	std::vector<AutoloadEntry> autoloads;
 

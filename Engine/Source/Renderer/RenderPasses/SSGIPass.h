@@ -1,6 +1,7 @@
 #pragma once
 #include "../RenderPass.h"
 #include "Renderer/Framebuffer.h"
+#include "Renderer/TemporalAccumulator.h"
 #include <Renderer/RenderFrame.h>
 
 namespace rv {
@@ -16,6 +17,7 @@ public:
 
 private:
     Framebuffer m_SSGIFBO;
+    TemporalAccumulator m_Temporal;
     bool m_HalfResolution = true;
 };
 

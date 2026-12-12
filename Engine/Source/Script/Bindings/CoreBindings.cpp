@@ -816,6 +816,15 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         if (activeProj)
             activeProj->GetSettings().taaSharpness = std::clamp(sharpness, 0.0f, 1.0f);
     };
+    projSettingsTable["IsTemporalDenoisingEnabled"] = []() -> bool {
+        auto activeProj = ProjectManager::GetActiveProject();
+        return activeProj ? activeProj->GetSettings().temporalDenoising : true;
+    };
+    projSettingsTable["SetTemporalDenoisingEnabled"] = [](bool enabled) {
+        auto activeProj = ProjectManager::GetActiveProject();
+        if (activeProj)
+            activeProj->GetSettings().temporalDenoising = enabled;
+    };
     projSettingsTable["GetSMAAQuality"] = []() -> int {
         auto activeProj = ProjectManager::GetActiveProject();
         return activeProj ? static_cast<int>(activeProj->GetSettings().smaaQuality) : static_cast<int>(SMAAQuality::High);
@@ -945,6 +954,14 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         auto activeProj = ProjectManager::GetActiveProject();
         if (activeProj) activeProj->GetSettings().defaultAnisotropy = static_cast<TextureAnisotropy>(aniso);
     };
+    projSettingsTable["GetTextureMipBias"] = []() -> float {
+        auto activeProj = ProjectManager::GetActiveProject();
+        return activeProj ? activeProj->GetSettings().textureMipBias : 0.0f;
+    };
+    projSettingsTable["SetTextureMipBias"] = [](float bias) {
+        auto activeProj = ProjectManager::GetActiveProject();
+        if (activeProj) activeProj->GetSettings().textureMipBias = std::clamp(bias, -2.0f, 4.0f);
+    };
 
     // Physics Settings
     projSettingsTable["GetGravity"] = []() -> glm::vec3 {
@@ -1070,6 +1087,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         if (key == "rendering/anti_aliasing/mode") return sol::make_object(s, static_cast<int>(settings.aaMode));
         if (key == "rendering/anti_aliasing/smaa_quality") return sol::make_object(s, static_cast<int>(settings.smaaQuality));
         if (key == "rendering/anti_aliasing/taa_sharpness") return sol::make_object(s, settings.taaSharpness);
+        if (key == "rendering/temporal_denoising") return sol::make_object(s, settings.temporalDenoising);
         if (key == "rendering/ssao/half_resolution") return sol::make_object(s, settings.ssaoHalfResolution);
         if (key == "rendering/ssao/slice_count") return sol::make_object(s, settings.ssaoSliceCount);
         if (key == "rendering/ssao/step_count") return sol::make_object(s, settings.ssaoStepCount);
@@ -1085,6 +1103,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         if (key == "rendering/textures/filter") return sol::make_object(s, static_cast<int>(settings.defaultTextureFilter));
         if (key == "rendering/textures/wrap") return sol::make_object(s, static_cast<int>(settings.defaultTextureWrap));
         if (key == "rendering/textures/anisotropy") return sol::make_object(s, static_cast<int>(settings.defaultAnisotropy));
+        if (key == "rendering/textures/mip_bias") return sol::make_object(s, settings.textureMipBias);
 
         if (key == "physics/gravity") return sol::make_object(s, settings.physicsGravity);
         if (key == "physics/tick_rate" || key == "physics/ticks_per_second") return sol::make_object(s, settings.physicsTicksPerSecond);
@@ -1203,6 +1222,12 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
                 return true;
             }
         }
+        else if (key == "rendering/temporal_denoising") {
+            if (val.is<bool>()) {
+                settings.temporalDenoising = val.as<bool>();
+                return true;
+            }
+        }
         else if (key == "rendering/ssao/half_resolution") {
             if (val.is<bool>()) { settings.ssaoHalfResolution = val.as<bool>(); return true; }
         }
@@ -1248,6 +1273,9 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
         else if (key == "rendering/textures/anisotropy") {
             if (val.is<int>()) { settings.defaultAnisotropy = static_cast<TextureAnisotropy>(val.as<int>()); return true; }
         }
+        else if (key == "rendering/textures/mip_bias") {
+            if (val.is<float>()) { settings.textureMipBias = std::clamp(val.as<float>(), -2.0f, 4.0f); return true; }
+        }
         else if (key == "physics/gravity") {
             if (val.is<glm::vec3>()) { settings.physicsGravity = val.as<glm::vec3>(); return true; }
         }
@@ -1288,13 +1316,14 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             "rendering/shadows/point_resolution", "rendering/shadows/spot_resolution",
             "rendering/anti_aliasing/fxaa", "rendering/fxaa",
             "rendering/anti_aliasing/mode", "rendering/anti_aliasing/smaa_quality", "rendering/anti_aliasing/taa_sharpness",
+            "rendering/temporal_denoising",
             "rendering/ssao/half_resolution", "rendering/ssao/slice_count", "rendering/ssao/step_count",
             "rendering/contact_shadows/half_resolution", "rendering/contact_shadows/steps",
             "rendering/ssr/half_resolution", "rendering/ssr/max_steps",
             "rendering/ssgi/half_resolution", "rendering/ssgi/steps",
             "rendering/volumetric_fog/half_resolution", "rendering/volumetric_fog/steps",
             "rendering/motion_blur/samples", "rendering/textures/filter", "rendering/textures/wrap",
-            "rendering/textures/anisotropy", "physics/gravity", "physics/tick_rate",
+            "rendering/textures/anisotropy", "rendering/textures/mip_bias", "physics/gravity", "physics/tick_rate",
             "physics/ticks_per_second", "physics/sub_steps", "physics/max_bodies",
             "physics/max_body_pairs", "physics/max_contact_constraints"
         };

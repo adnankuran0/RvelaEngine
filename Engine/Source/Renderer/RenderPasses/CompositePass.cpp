@@ -343,8 +343,19 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (m_CompositeUniforms.chromaticStrength != -1)
         glUniform1f(m_CompositeUniforms.chromaticStrength, env.PostProcess_ChromaticStrength);
 
+    bool taaAppliedFog = false;
+    if (ProjectManager::IsProjectLoaded())
+    {
+        const auto& settings = ProjectManager::GetActiveProject()->GetSettings();
+        if (settings.aaMode == AntiAliasingMode::TAA)
+        {
+            GLuint velocityTex = frame.registry.GetID(RenderTargetID::VelocityTexture);
+            taaAppliedFog = (i_DepthTexture != 0 && velocityTex != 0);
+        }
+    }
+
     if (m_CompositeUniforms.fogEnabled != -1)
-        glUniform1i(m_CompositeUniforms.fogEnabled, env.Fog_Enabled ? 1 : 0);
+        glUniform1i(m_CompositeUniforms.fogEnabled, (env.Fog_Enabled && !taaAppliedFog) ? 1 : 0);
     if (m_CompositeUniforms.fogColor != -1)
         glUniform3f(m_CompositeUniforms.fogColor, env.Fog_Color.x, env.Fog_Color.y, env.Fog_Color.z);
     if (m_CompositeUniforms.fogDensity != -1)

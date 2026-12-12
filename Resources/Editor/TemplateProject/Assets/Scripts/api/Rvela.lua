@@ -1106,6 +1106,14 @@ function ProjectSettings.GetDefaultAnisotropy() end
 ---@param aniso TextureAnisotropy|integer
 function ProjectSettings.SetDefaultAnisotropy(aniso) end
 
+---Returns the global texture mipmap LOD bias (-2.0..4.0).
+---@return number
+function ProjectSettings.GetTextureMipBias() end
+
+---Sets the global texture mipmap LOD bias (-2.0..4.0).
+---@param bias number
+function ProjectSettings.SetTextureMipBias(bias) end
+
 ---Returns the global 3D physics gravity vector.
 ---@return Vec3
 function ProjectSettings.GetGravity() end

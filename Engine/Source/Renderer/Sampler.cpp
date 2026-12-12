@@ -14,6 +14,7 @@ ResolvedSamplerDesc SamplerDesc::Resolve() const
     TextureFilter projFilter = TextureFilter::LinearMipmap;
     TextureWrap projWrap = TextureWrap::Repeat;
     TextureAnisotropy projAniso = TextureAnisotropy::Aniso8x;
+    float projMipBias = 0.0f;
 
     auto activeProj = ProjectManager::GetActiveProject();
     if (activeProj)
@@ -21,6 +22,7 @@ ResolvedSamplerDesc SamplerDesc::Resolve() const
         projFilter = activeProj->GetSettings().defaultTextureFilter;
         projWrap = activeProj->GetSettings().defaultTextureWrap;
         projAniso = activeProj->GetSettings().defaultAnisotropy;
+        projMipBias = activeProj->GetSettings().textureMipBias;
     }
 
     TextureFilter effFilter = (filter == TextureFilter::Default) ? projFilter : filter;
@@ -101,6 +103,12 @@ ResolvedSamplerDesc SamplerDesc::Resolve() const
         res.wrap = wrap;
     }
 
+    if (res.minFilter == MinFilter::NEAREST_MIPMAP_LINEAR || res.minFilter == MinFilter::LINEAR_MIPMAP_LINEAR)
+    {
+        float bias = std::clamp(projMipBias, -2.0f, 4.0f);
+        res.mipLodBias = (bias == 0.0f) ? 0.0f : bias;
+    }
+
     return res;
 }
 
@@ -158,6 +166,11 @@ unsigned int SamplerCache::GetOrCreate(const ResolvedSamplerDesc& desc)
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso);
         float clamped = std::min(desc.anisotropy, maxAniso);
         glSamplerParameterf(id, GL_TEXTURE_MAX_ANISOTROPY, clamped);
+    }
+
+    if (desc.mipLodBias != 0.0f)
+    {
+        glSamplerParameterf(id, GL_TEXTURE_LOD_BIAS, desc.mipLodBias);
     }
 
     m_Samplers[desc] = id;

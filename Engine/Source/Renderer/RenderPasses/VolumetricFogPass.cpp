@@ -117,11 +117,19 @@ void VolumetricFogPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     fogShader.setFloat("u_AmbientIntensity", env.VolumetricFog_AmbientIntensity);
     fogShader.setVec3("u_FogColor", env.VolumetricFog_Color);
     fogShader.setInt("u_StepCount", stepCount);
+    fogShader.setFloat("u_TemporalNoiseOffset", m_Temporal.GetNoiseOffset());
 
     Renderer::DrawFullScreenQuad();
 
     glBindTextureUnit(0, 0);
     glBindTextureUnit(1, 0);
+
+    GLuint fogTex = m_Temporal.Execute(
+        m_FogFramebuffer.GetColorAttachment(0),
+        targetWidth, targetHeight,
+        FramebufferTextureFormat::RGBA16F,
+        frame, 0.90f, 0.08f, 1.5f);
+    frame.registry.Register(RenderTargetID::VolumetricFogTexture, { RenderResourceType::Texture, fogTex });
 
     glBindFramebuffer(GL_FRAMEBUFFER, screenFBO);
     glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
@@ -134,7 +142,7 @@ void VolumetricFogPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     Shader& blendShader = ShaderManager::Get("VolumetricFogBlend");
     blendShader.use();
 
-    glBindTextureUnit(0, m_FogFramebuffer.GetColorAttachment(0));
+    glBindTextureUnit(0, fogTex);
     glBindTextureUnit(1, i_Depth);
 
     blendShader.setInt("u_FogTexture", 0);

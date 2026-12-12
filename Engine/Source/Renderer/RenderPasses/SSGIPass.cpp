@@ -116,8 +116,16 @@ void SSGIPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     ssgiShader.setFloat("u_Intensity", env.SSGI_Intensity);
     ssgiShader.setInt("u_Steps", steps);
     ssgiShader.setFloat("u_Thickness", 0.5f);
+    ssgiShader.setFloat("u_TemporalNoiseOffset", m_Temporal.GetNoiseOffset());
 
     Renderer::DrawFullScreenQuad();
+
+    GLuint ssgiTex = m_Temporal.Execute(
+        m_SSGIFBO.GetColorAttachment(0),
+        targetWidth, targetHeight,
+        FramebufferTextureFormat::RGBA16F,
+        frame, 0.90f, 0.06f, 1.5f);
+    frame.registry.Register(RenderTargetID::SSGITexture, { RenderResourceType::Texture, ssgiTex });
 
     // Blur and additive blend back to ScreenBuffer
     glBindFramebuffer(GL_FRAMEBUFFER, screenFBO);
@@ -132,7 +140,7 @@ void SSGIPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     Shader& blendShader = ShaderManager::Get("SSGIBlend");
     blendShader.use();
 
-    glBindTextureUnit(0, m_SSGIFBO.GetColorAttachment(0));
+    glBindTextureUnit(0, ssgiTex);
     glBindTextureUnit(1, i_Depth);
     glBindTextureUnit(2, i_Normal);
 

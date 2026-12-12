@@ -42,19 +42,16 @@ vec3 YCoCgToRGB(vec3 c)
     return vec3(tmp + c.y, c.x + c.z, tmp - c.y);
 }
 
-float Luma(vec3 c)
-{
-    return dot(c, vec3(0.2126, 0.7152, 0.0722));
-}
-
 vec3 ReinhardWeight(vec3 c)
 {
-    return c / (1.0 + max(c.r, max(c.g, c.b)));
+    vec3 s = max(c, vec3(0.0));
+    return s / (1.0 + max(s.r, max(s.g, s.b)));
 }
 
 vec3 InvReinhardWeight(vec3 c)
 {
-    return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3);
+    vec3 s = max(c, vec3(0.0));
+    return s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-3);
 }
 
 vec3 SampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texelSize)
@@ -105,7 +102,7 @@ vec3 ClipAABB(vec3 aabbMin, vec3 aabbMax, vec3 history)
 void main()
 {
     vec4 currentSample = texture(u_CurrentTex, TexCoords);
-    vec3 currentColor = currentSample.rgb;
+    vec3 currentColor = max(currentSample.rgb, vec3(0.0));
 
     if (u_HistoryValid == 0)
     {
@@ -113,7 +110,6 @@ void main()
         return;
     }
 
-    // Closest-depth 3x3 velocity dilation for clean silhouettes
     float closestDepth = 1.0;
     vec2 closestOffset = vec2(0.0);
     for (int y = -1; y <= 1; ++y)
@@ -141,43 +137,49 @@ void main()
 
     vec3 m1 = vec3(0.0);
     vec3 m2 = vec3(0.0);
+    vec3 currentYCoCg = RGBToYCoCg(ReinhardWeight(currentColor));
+
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
-            vec3 c = texture(u_CurrentTex, TexCoords + vec2(float(x), float(y)) * u_TexelSize).rgb;
+            vec3 c = (x == 0 && y == 0)
+                ? currentColor
+                : max(texture(u_CurrentTex, TexCoords + vec2(float(x), float(y)) * u_TexelSize).rgb, vec3(0.0));
             vec3 ycocg = RGBToYCoCg(ReinhardWeight(c));
-            m1 += ycocg;
-            m2 += ycocg * ycocg;
+
+            float w = (x == 0 && y == 0) ? 0.25 : ((x == 0 || y == 0) ? 0.125 : 0.0625);
+            m1 += ycocg * w;
+            m2 += (ycocg * ycocg) * w;
         }
     }
 
-    m1 /= 9.0;
-    m2 /= 9.0;
     vec3 sigma = sqrt(max(m2 - m1 * m1, vec3(0.0)));
 
     float pixelSpeed = length(velocity / u_TexelSize);
-    float motionFactor = clamp(pixelSpeed * 0.1, 0.0, 1.0);
+    float motionFactor = clamp(pixelSpeed * 0.08, 0.0, 1.0);
+    float distantFactor = smoothstep(0.95, 0.999, closestDepth);
 
-    // Wider variance box when static to stabilize distant foliage; tighter when moving to prevent ghosting
-    float gamma = mix(1.35, 0.85, motionFactor);
+    float baseGamma = mix(1.5, 1.05, motionFactor);
+    float gamma = mix(baseGamma, 2.0, distantFactor * 0.65);
     vec3 aabbMin = m1 - gamma * sigma;
     vec3 aabbMax = m1 + gamma * sigma;
 
     vec3 historyRGB = SampleHistoryCatmullRom(u_HistoryTex, prevUV, u_TexelSize);
     vec3 historyYCoCg = RGBToYCoCg(ReinhardWeight(historyRGB));
-    vec3 currentYCoCg = RGBToYCoCg(ReinhardWeight(currentColor));
-
     vec3 clippedHistoryYCoCg = ClipAABB(aabbMin, aabbMax, historyYCoCg);
 
-    // Anti-flicker: increase history stability on high-contrast static pixels (distant leaves/branches)
-    float lumaDiff = abs(currentYCoCg.x - clippedHistoryYCoCg.x);
-    float flickerDamp = smoothstep(0.02, 0.25, lumaDiff) * (1.0 - motionFactor);
-    float blendFactor = mix(0.95, 0.78, clamp(pixelSpeed * 0.05, 0.0, 1.0));
-    blendFactor = mix(blendFactor, 0.97, flickerDamp * 0.5);
+    float spikeDist = max(abs(currentYCoCg.x - m1.x) - (1.5 * sigma.x + 0.02), 0.0);
+    float spikeWeight = clamp(spikeDist * 4.0, 0.0, 0.65) * mix(0.35, 0.85, distantFactor);
+    vec3 filteredCurrentYCoCg = mix(currentYCoCg, m1, spikeWeight);
 
-    vec3 resolvedYCoCg = mix(currentYCoCg, clippedHistoryYCoCg, blendFactor);
+    float lumaDiff = abs(filteredCurrentYCoCg.x - clippedHistoryYCoCg.x);
+    float flickerDamp = smoothstep(0.015, 0.2, lumaDiff) * max(1.0 - motionFactor, distantFactor * 0.85);
+    float blendFactor = mix(0.95, 0.84, clamp(pixelSpeed * 0.04, 0.0, 1.0));
+    blendFactor = mix(blendFactor, 0.975, flickerDamp * 0.75);
+    blendFactor = max(blendFactor, mix(0.88, 0.965, distantFactor * smoothstep(0.02, 0.15, sigma.x)));
+
+    vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, blendFactor);
     vec3 resolvedRGB = max(InvReinhardWeight(YCoCgToRGB(resolvedYCoCg)), vec3(0.0));
-
     FragColor = vec4(resolvedRGB, currentSample.a);
 }

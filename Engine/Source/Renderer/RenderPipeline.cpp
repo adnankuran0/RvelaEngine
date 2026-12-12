@@ -18,6 +18,7 @@
 #include "Renderer/RenderPasses/LensFlarePass.h"
 #include "Renderer/RenderPasses/MotionBlurPass.h"
 #include "Renderer/RenderPasses/GeometryPass.h"
+#include "Renderer/RenderPasses/VelocityPass.h"
 #include "Renderer/RenderPasses/SSAOPass.h"
 #include "Renderer/RenderPasses/ContactShadowPass.h"
 #include "Renderer/RenderPasses/SSGIPass.h"
@@ -43,6 +44,7 @@ RenderPipeline::RenderPipeline()
 	RV_GPU_OBJECT_LABEL(GL_BUFFER, m_ReflectionProbeUBO->GetID(), "ReflectionProbeUBO");
 
 	PushRenderPass(std::make_unique<GeometryPass>());
+	PushRenderPass(std::make_unique<VelocityPass>());
 	PushRenderPass(std::make_unique<ShadowPass>());
 	PushRenderPass(std::make_unique<SSAOPass>());
 	PushRenderPass(std::make_unique<ContactShadowPass>());
@@ -154,7 +156,7 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 
 	if (useTAA && ctx.viewportWidth > 0 && ctx.viewportHeight > 0)
 	{
-		uint32_t sampleIdx = (ctx.camera->jitterIndex % 8) + 1;
+		uint32_t sampleIdx = (ctx.camera->jitterIndex % 16) + 1;
 		float jitterX = (HaltonSequence(sampleIdx, 2) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportWidth);
 		float jitterY = (HaltonSequence(sampleIdx, 3) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportHeight);
 		ctx.camera->jitterOffset = glm::vec2(jitterX, jitterY);
@@ -273,6 +275,22 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 		RV_PROFILE_CPU(pass->GetName());
 		m_RenderFrame.stateCache.Reset();
 		pass->Execute(ctx, m_RenderFrame);
+
+		if (ctx.camera && (ctx.camera->jitterOffset.x != 0.0f || ctx.camera->jitterOffset.y != 0.0f) &&
+			std::strcmp(pass->GetName(), "TAAPass") == 0)
+		{
+			CameraUBOData unjitteredCam;
+			unjitteredCam.view = ctx.camera->GetViewMatrix();
+			unjitteredCam.projection = ctx.camera->GetProjectionMatrix();
+			unjitteredCam.invView = glm::inverse(unjitteredCam.view);
+			unjitteredCam.invProjection = glm::inverse(unjitteredCam.projection);
+			unjitteredCam.camPos = ctx.camera->Position;
+			unjitteredCam.padding0 = 0.0f;
+			unjitteredCam.windowSize = glm::vec2(static_cast<float>(ctx.viewportWidth), static_cast<float>(ctx.viewportHeight));
+			unjitteredCam.nearPlane = ctx.camera->NearClip;
+			unjitteredCam.farPlane = ctx.camera->FarClip;
+			m_CameraUBO->SetData(0, sizeof(CameraUBOData), &unjitteredCam);
+		}
 	}
 
 	if (ctx.camera)
@@ -280,7 +298,7 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 		ctx.camera->prevViewProj = ctx.camera->GetProjectionMatrix() * ctx.camera->GetViewMatrix();
 		ctx.camera->prevViewProjValid = true;
 		ctx.camera->prevJitterOffset = ctx.camera->jitterOffset;
-		ctx.camera->jitterIndex = (ctx.camera->jitterIndex + 1) % 8;
+		ctx.camera->jitterIndex = (ctx.camera->jitterIndex + 1) % 16;
 	}
 	GLenum afterErr = glGetError();
 

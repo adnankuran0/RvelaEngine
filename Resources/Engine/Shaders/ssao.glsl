@@ -29,6 +29,7 @@ uniform float intensity = 1.0;
 uniform vec2 u_TargetResolution;
 uniform int u_SliceCount = 3;
 uniform int u_StepCount = 3;
+uniform float u_TemporalNoiseOffset = 0.0;
 
 const float PI = 3.14159265358979323846;
 const float HALF_PI = 1.57079632679489661923;
@@ -87,7 +88,7 @@ void main()
 
     vec2 aspectScale = vec2(1.0 / (windowSize.x / windowSize.y), 1.0);
 
-    float bayerVal = Bayer2x2(gl_FragCoord.xy);
+    float bayerVal = fract(Bayer2x2(gl_FragCoord.xy) + u_TemporalNoiseOffset);
     float stepJitter = (bayerVal - 0.5) * 0.5;
 
     float sliceDither = (bayerVal - 0.5) * (PI / float(u_SliceCount));

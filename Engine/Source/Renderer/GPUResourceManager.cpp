@@ -3,7 +3,10 @@
 #include "Asset/AssetManager.h"
 #include "Renderer/TerrainCache.h"
 #include "Core/Log.h"
+#include "Core/Project.h"
+#include "Core/ProjectManager.h"
 #include <chrono>
+#include <cmath>
 
 using namespace rv;
 
@@ -341,13 +344,34 @@ std::shared_ptr<GPUShaderSet> GPUResourceManager::GetOrCompileShader(const Ref<S
     return shaderSet;
 }
 
+static uint64_t ComputeProjectSamplerHash()
+{
+    auto activeProj = ProjectManager::GetActiveProject();
+    if (!activeProj)
+        return 0;
+
+    const auto& s = activeProj->GetSettings();
+    uint64_t h = static_cast<uint64_t>(s.defaultTextureFilter);
+    h |= (static_cast<uint64_t>(s.defaultTextureWrap) << 8);
+    h |= (static_cast<uint64_t>(s.defaultAnisotropy) << 16);
+    int32_t biasQ = static_cast<int32_t>(std::lround(s.textureMipBias * 100.0f));
+    h ^= (static_cast<uint64_t>(static_cast<uint32_t>(biasQ)) << 24);
+    return h;
+}
+
 std::shared_ptr<GPUMaterial> GPUResourceManager::GetOrCompileMaterial(const MaterialInstance& instance, uint64_t instanceKey)
 {
     const uint64_t rev = instance.GetRevision();
+    const uint64_t samplerHash = ComputeProjectSamplerHash();
     auto it = m_Materials.find(instanceKey);
     if (it != m_Materials.end() && it.value()->revision == rev)
     {
         auto& mat = it.value();
+        if (mat->samplerSettingsHash != samplerHash)
+        {
+            mat->samplerID = instance.GetSampler().GetID();
+            mat->samplerSettingsHash = samplerHash;
+        }
         if (mat->customShaderSet)
         {
             if (auto shaderAsset = instance.GetCustomShaderAsset())
@@ -393,6 +417,7 @@ std::shared_ptr<GPUMaterial> GPUResourceManager::GetOrCompileMaterial(const Mate
     mat->armTexID = resolveTex(instance.GetARMTexture(), instance.UsesARMMap(), mat->usesARMMap);
 
     mat->samplerID = instance.GetSampler().GetID();
+    mat->samplerSettingsHash = samplerHash;
 
     mat->customTextureIDs.clear();
     if (auto shaderAsset = instance.GetCustomShaderAsset())
