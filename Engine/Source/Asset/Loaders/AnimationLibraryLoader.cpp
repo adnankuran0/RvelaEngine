@@ -38,6 +38,16 @@ struct BufferReader
         offset += len;
         return str;
     }
+
+    template<typename T>
+    bool ReadKeyframes(std::vector<Keyframe<T>>& keyframes)
+    {
+        uint32_t kfCount = 0;
+        if (!Read(&kfCount, sizeof(kfCount))) return false;
+        keyframes.resize(kfCount);
+        if (kfCount > 0 && !Read(keyframes.data(), kfCount * sizeof(Keyframe<T>))) return false;
+        return true;
+    }
 };
 
 }
@@ -93,9 +103,9 @@ Ref<Asset> AnimationLibraryLoader::LoadFromMemory(const uint8_t* data, size_t si
         return nullptr;
     }
 
-    if (header.version != ANIM_LIB_VERSION)
+    if (header.version < 1 || header.version > ANIM_LIB_VERSION)
     {
-        LOG_ERROR("Animation library version mismatch (got {}, expected {}) for UUID: {}",
+        LOG_ERROR("Animation library version mismatch (got {}, expected 1..{}) for UUID: {}",
             header.version, ANIM_LIB_VERSION, meta.uuid.ToString());
         return nullptr;
     }
@@ -112,6 +122,13 @@ Ref<Asset> AnimationLibraryLoader::LoadFromMemory(const uint8_t* data, size_t si
         int32_t loopMode = 0;
         if (!reader.Read(&loopMode, sizeof(loopMode))) return nullptr;
         clip->loopMode = static_cast<LoopMode>(loopMode);
+
+        if (header.version >= 2)
+        {
+            if (!reader.ReadKeyframes(clip->positionTrack.keyframes)) return nullptr;
+            if (!reader.ReadKeyframes(clip->rotationTrack.keyframes)) return nullptr;
+            if (!reader.ReadKeyframes(clip->scaleTrack.keyframes)) return nullptr;
+        }
 
         // Events
         uint32_t eventCount = 0;

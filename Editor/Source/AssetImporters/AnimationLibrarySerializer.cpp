@@ -18,6 +18,15 @@ static void WriteStringBinary(std::ofstream& file, const std::string& str)
         file.write(str.data(), len);
 }
 
+template<typename T>
+static void WriteKeyframesBinary(std::ofstream& file, const std::vector<Keyframe<T>>& keyframes)
+{
+    uint32_t kfCount = static_cast<uint32_t>(keyframes.size());
+    file.write(reinterpret_cast<const char*>(&kfCount), sizeof(kfCount));
+    if (kfCount > 0)
+        file.write(reinterpret_cast<const char*>(keyframes.data()), kfCount * sizeof(Keyframe<T>));
+}
+
 Ref<AnimationLibraryAsset> AnimationLibrarySerializer::CreateNew(const std::filesystem::path& path, AssetRegistry& registry)
 {
     AssetMeta meta = registry.GetOrCreateMeta(path);
@@ -55,6 +64,11 @@ bool AnimationLibrarySerializer::Save(const Ref<AnimationLibraryAsset>& asset, c
 
         int32_t loopMode = static_cast<int32_t>(clip->loopMode);
         file.write(reinterpret_cast<const char*>(&loopMode), sizeof(loopMode));
+
+        // Transform Tracks
+        WriteKeyframesBinary(file, clip->positionTrack.keyframes);
+        WriteKeyframesBinary(file, clip->rotationTrack.keyframes);
+        WriteKeyframesBinary(file, clip->scaleTrack.keyframes);
 
         // Events
         uint32_t eventCount = static_cast<uint32_t>(clip->eventTrack.size());
