@@ -174,7 +174,9 @@ int main(int argc, char** argv)
 		return -1;
 	}
 
-	rv::Engine engine;
+	rv::WindowData windowData;
+	windowData.startVisible = false;
+	rv::Engine engine(windowData);
 
 	LOG_INFO("Runtime: Launching project: {}", projectPath.string());
 	if (!engine.OpenProject(projectPath.string()))
@@ -237,6 +239,8 @@ int main(int argc, char** argv)
 	engine.GetActiveScene().SetState(rv::SceneState::PLAY);
 
 	engine.PushLayer(new rv::RuntimeBlitLayer(&engine));
+
+	engine.GetWindow().Show();
 
 	try
 	{

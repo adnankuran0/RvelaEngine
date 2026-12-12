@@ -146,9 +146,16 @@ void Window::Init()
 
     glfwSwapInterval(m_VSync ? 1 : 0);
 
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glfwSwapBuffers(m_Window);
+
     SetCallbacks();
 
-    glfwShowWindow(m_Window);
+    if (m_WindowData.startVisible)
+    {
+        glfwShowWindow(m_Window);
+    }
 }
 
 Window Window::Create()
@@ -311,6 +318,17 @@ void Window::Maximize()
 void Window::Restore()
 {
     if (m_Window) glfwRestoreWindow(m_Window);
+}
+
+void Window::Show()
+{
+    if (m_Window)
+    {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glfwSwapBuffers(m_Window);
+        glfwShowWindow(m_Window);
+    }
 }
 
 void Window::Close()

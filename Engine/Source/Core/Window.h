@@ -35,10 +35,11 @@ struct WindowData
 	std::string title;
 	WindowSize size;
 	bool maximized = true;
+	bool startVisible = true;
 
-	WindowData() noexcept : title("Rvela Engine"), size(1920, 1080), maximized(true) {}
-	WindowData(const std::string& title, int width, int height, bool maximized = true) noexcept
-		: title(title), size(width, height), maximized(maximized) {}
+	WindowData() noexcept : title("Rvela Engine"), size(1920, 1080), maximized(true), startVisible(true) {}
+	WindowData(const std::string& title, int width, int height, bool maximized = true, bool startVisible = true) noexcept
+		: title(title), size(width, height), maximized(maximized), startVisible(startVisible) {}
 };
 
 class Window
@@ -77,6 +78,7 @@ public:
 	bool IsMaximized() const;
 	void Maximize();
 	void Restore();
+	void Show();
 	void Close();
 	void Shutdown();
 
