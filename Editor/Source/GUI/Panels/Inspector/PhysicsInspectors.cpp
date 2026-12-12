@@ -20,52 +20,57 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 	UI::DrawComponent<RigidbodyComponent>("Rigidbody", registry, selectedEntity, [](RigidbodyComponent& rb)
 	{
+		bool changed = false;
+
 		if (UI::BeginPropertyTable("RigidbodyTable"))
 		{
 			UI::PropertyLabel("Body Type");
 			const char* bodyTypes[] = { "Static", "Kinematic", "Dynamic" };
 			int currentType = static_cast<int>(rb.bodyType);
 			if (ImGui::Combo("##BodyType", &currentType, bodyTypes, 3))
+			{
 				rb.bodyType = static_cast<Physics::MotionType>(currentType);
+				changed = true;
+			}
 
 			UI::PropertyLabel("Auto Mass");
-			ImGui::Checkbox("##AutoMass", &rb.autoCalculateMass);
+			changed |= ImGui::Checkbox("##AutoMass", &rb.autoCalculateMass);
 
 			if (!rb.autoCalculateMass)
 			{
 				UI::PropertyLabel("Mass");
-				ImGui::SliderFloat("##Mass", &rb.mass, 0.001f, 1000.0f, "%.3f kg");
+				changed |= ImGui::SliderFloat("##Mass", &rb.mass, 0.001f, 1000.0f, "%.3f kg");
 			}
 
 			UI::PropertyLabel("Friction");
-			ImGui::SliderFloat("##Friction", &rb.friction, 0.0f, 1.0f, "%.2f");
+			changed |= ImGui::SliderFloat("##Friction", &rb.friction, 0.0f, 1.0f, "%.2f");
 
 			UI::PropertyLabel("Restitution");
-			ImGui::SliderFloat("##Restitution", &rb.restitution, 0.0f, 1.0f, "%.2f");
+			changed |= ImGui::SliderFloat("##Restitution", &rb.restitution, 0.0f, 1.0f, "%.2f");
 
 			UI::PropertyLabel("Linear Damping");
-			ImGui::SliderFloat("##LinearDamping", &rb.linearDamping, 0.0f, 1.0f, "%.2f");
+			changed |= ImGui::SliderFloat("##LinearDamping", &rb.linearDamping, 0.0f, 1.0f, "%.2f");
 
 			UI::PropertyLabel("Angular Damping");
-			ImGui::SliderFloat("##AngularDamping", &rb.angularDamping, 0.0f, 1.0f, "%.2f");
+			changed |= ImGui::SliderFloat("##AngularDamping", &rb.angularDamping, 0.0f, 1.0f, "%.2f");
 
 			UI::PropertyLabel("Max Linear Vel");
-			ImGui::SliderFloat("##MaxLinearVel", &rb.maxLinearVelocity, 0.0f, 1000.0f, "%.1f");
+			changed |= ImGui::SliderFloat("##MaxLinearVel", &rb.maxLinearVelocity, 0.0f, 1000.0f, "%.1f");
 
 			UI::PropertyLabel("Max Angular Vel");
-			ImGui::SliderFloat("##MaxAngularVel", &rb.maxAngularVelocity, 0.0f, 100.0f, "%.1f");
+			changed |= ImGui::SliderFloat("##MaxAngularVel", &rb.maxAngularVelocity, 0.0f, 100.0f, "%.1f");
 
 			UI::PropertyLabel("Gravity Factor");
-			ImGui::SliderFloat("##GravityFactor", &rb.gravityFactor, 0.0f, 10.0f, "%.2f");
+			changed |= ImGui::SliderFloat("##GravityFactor", &rb.gravityFactor, 0.0f, 10.0f, "%.2f");
 
 			UI::PropertyLabel("Is Sensor");
-			ImGui::Checkbox("##IsSensor", &rb.isSensor);
+			changed |= ImGui::Checkbox("##IsSensor", &rb.isSensor);
 
 			UI::PropertyLabel("Use CCD");
-			ImGui::Checkbox("##UseCCD", &rb.useCCD);
+			changed |= ImGui::Checkbox("##UseCCD", &rb.useCCD);
 
 			UI::PropertyLabel("Allow Sleeping");
-			ImGui::Checkbox("##AllowSleep", &rb.allowSleep);
+			changed |= ImGui::Checkbox("##AllowSleep", &rb.allowSleep);
 
 			UI::EndPropertyTable();
 		}
@@ -76,14 +81,14 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			if (UI::BeginPropertyTable("ConstraintsTable"))
 			{
 				UI::PropertyLabel("Freeze Position");
-				ImGui::Checkbox("X##FrzPosX", &rb.lockTranslationX); ImGui::SameLine();
-				ImGui::Checkbox("Y##FrzPosY", &rb.lockTranslationY); ImGui::SameLine();
-				ImGui::Checkbox("Z##FrzPosZ", &rb.lockTranslationZ);
+				changed |= ImGui::Checkbox("X##FrzPosX", &rb.lockTranslationX); ImGui::SameLine();
+				changed |= ImGui::Checkbox("Y##FrzPosY", &rb.lockTranslationY); ImGui::SameLine();
+				changed |= ImGui::Checkbox("Z##FrzPosZ", &rb.lockTranslationZ);
 
 				UI::PropertyLabel("Freeze Rotation");
-				ImGui::Checkbox("X##FrzRotX", &rb.lockRotationX); ImGui::SameLine();
-				ImGui::Checkbox("Y##FrzRotY", &rb.lockRotationY); ImGui::SameLine();
-				ImGui::Checkbox("Z##FrzRotZ", &rb.lockRotationZ);
+				changed |= ImGui::Checkbox("X##FrzRotX", &rb.lockRotationX); ImGui::SameLine();
+				changed |= ImGui::Checkbox("Y##FrzRotY", &rb.lockRotationY); ImGui::SameLine();
+				changed |= ImGui::Checkbox("Z##FrzRotZ", &rb.lockRotationZ);
 
 				UI::EndPropertyTable();
 			}
@@ -91,7 +96,7 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 		if (ImGui::CollapsingHeader("Collision Filter"))
 		{
-			auto DrawBitGrid = [](const char* headerTitle, uint32_t& bitField)
+			auto DrawBitGrid = [&changed](const char* headerTitle, uint32_t& bitField)
 			{
 				ImGui::PushID(headerTitle);
 				ImGui::TextDisabled("%s", headerTitle);
@@ -113,6 +118,7 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					{
 						if (active) bitField &= ~(1u << i);
 						else bitField |= (1u << i);
+						changed = true;
 					}
 
 					if (ImGui::IsItemHovered())
@@ -150,6 +156,7 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 								{
 									if (active) bitField |= (1u << i);
 									else bitField &= ~(1u << i);
+									changed = true;
 								}
 							}
 						}
@@ -162,6 +169,11 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			DrawBitGrid("Layer Mask", rb.collisionFilter.layer);
 			ImGui::Spacing();
 			DrawBitGrid("Collision Mask", rb.collisionFilter.mask);
+		}
+
+		if (changed)
+		{
+			rb.SetBodyDirty();
 		}
 	});
 

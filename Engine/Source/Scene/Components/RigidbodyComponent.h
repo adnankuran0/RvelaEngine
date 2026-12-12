@@ -52,7 +52,11 @@ struct RigidbodyComponent
 
     void SetShapeDirty() { shapeDirty = true; }
     void ClearShapeDirty() { shapeDirty = false; }
-    bool IsShapeDirty() { return shapeDirty; }
+    bool IsShapeDirty() const { return shapeDirty; }
+
+    void SetBodyDirty() { bodyDirty = true; }
+    void ClearBodyDirty() { bodyDirty = false; }
+    bool IsBodyDirty() const { return bodyDirty; }
 
     json Serialize() const;
     void Deserialize(const json& j);
@@ -60,6 +64,7 @@ struct RigidbodyComponent
 
 private:
     bool shapeDirty = false;
+    bool bodyDirty = false;
 };
 
 }

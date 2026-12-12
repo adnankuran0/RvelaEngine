@@ -61,6 +61,7 @@ private:
 
 	void BuildBodies();
 	void RebuildDirtyShapes();
+	void SyncDirtyRigidbodies();
 	void BuildRigidbodies();
 	void BuildCharacterBodies();
 	void BuildTerrainBodies();

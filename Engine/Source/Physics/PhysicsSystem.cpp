@@ -284,6 +284,7 @@ void PhysicsSystem::BindCallbacks()
 void PhysicsSystem::BuildBodies()
 {
 	RebuildDirtyShapes();
+	SyncDirtyRigidbodies();
 	BuildRigidbodies();
 	BuildCharacterBodies();
 	BuildTerrainBodies();
@@ -354,6 +355,117 @@ void PhysicsSystem::RebuildDirtyShapes()
 		ClearColliderDirtyFlagsInHierarchy(e);
 
 		cb.ClearShapeDirty();
+	}
+}
+
+void PhysicsSystem::SyncDirtyRigidbodies()
+{
+	auto& reg = m_Scene.GetRegistry();
+	auto rbView = reg.view<RigidbodyComponent>();
+	for (auto e : rbView)
+	{
+		if (!m_Scene.IsEntityActive(e)) continue;
+
+		auto& rb = rbView.get<RigidbodyComponent>(e);
+		if (!rb.IsBodyDirty()) continue;
+
+		if (rb.RuntimeBodyID.IsInvalid())
+		{
+			rb.ClearBodyDirty();
+			continue;
+		}
+
+		JPH::EMotionType targetMotionType = JPH::EMotionType::Static;
+		if (rb.bodyType == Physics::MotionType::DYNAMIC)
+			targetMotionType = JPH::EMotionType::Dynamic;
+		else if (rb.bodyType == Physics::MotionType::KINEMATIC)
+			targetMotionType = JPH::EMotionType::Kinematic;
+
+		bool needsRecreate = false;
+		bool motionTypeChanged = false;
+		{
+			JPH::BodyLockWrite lock(m_PhysicsSystem.GetBodyLockInterface(), rb.RuntimeBodyID);
+			if (!lock.Succeeded())
+			{
+				rb.ClearBodyDirty();
+				continue;
+			}
+
+			JPH::Body& body = lock.GetBody();
+			JPH::EMotionType currentMotionType = body.GetMotionType();
+			if (currentMotionType != targetMotionType)
+			{
+				if (currentMotionType == JPH::EMotionType::Static || targetMotionType == JPH::EMotionType::Static)
+				{
+					needsRecreate = true;
+				}
+				else
+				{
+					motionTypeChanged = true;
+				}
+			}
+
+			if (!needsRecreate)
+			{
+				body.SetFriction(rb.friction);
+				body.SetRestitution(rb.restitution);
+				body.SetIsSensor(rb.isSensor);
+				body.SetAllowSleeping(rb.allowSleep);
+
+				if (auto* userData = reinterpret_cast<Physics::UserData*>(body.GetUserData()))
+				{
+					userData->filter = rb.collisionFilter;
+				}
+
+				if (JPH::MotionProperties* mp = body.GetMotionPropertiesUnchecked())
+				{
+					mp->SetLinearDamping(rb.linearDamping);
+					mp->SetAngularDamping(rb.angularDamping);
+					mp->SetMaxLinearVelocity(rb.maxLinearVelocity);
+					mp->SetMaxAngularVelocity(rb.maxAngularVelocity);
+					mp->SetGravityFactor(rb.gravityFactor);
+
+					JPH::EAllowedDOFs dofs = JPH::EAllowedDOFs::None;
+					if (!rb.lockRotationX) dofs = dofs | JPH::EAllowedDOFs::RotationX;
+					if (!rb.lockRotationY) dofs = dofs | JPH::EAllowedDOFs::RotationY;
+					if (!rb.lockRotationZ) dofs = dofs | JPH::EAllowedDOFs::RotationZ;
+					if (!rb.lockTranslationX) dofs = dofs | JPH::EAllowedDOFs::TranslationX;
+					if (!rb.lockTranslationY) dofs = dofs | JPH::EAllowedDOFs::TranslationY;
+					if (!rb.lockTranslationZ) dofs = dofs | JPH::EAllowedDOFs::TranslationZ;
+
+					JPH::MassProperties massProps = body.GetShape()->GetMassProperties();
+					if (!rb.autoCalculateMass)
+					{
+						massProps.ScaleToMass(std::max(rb.mass, 0.001f));
+					}
+					mp->SetMassProperties(dofs, massProps);
+				}
+			}
+		}
+
+		if (needsRecreate)
+		{
+			InvalidateEntityConstraints(reg, e);
+			Physics::UserData* data = reinterpret_cast<Physics::UserData*>(BodyInterface().GetUserData(rb.RuntimeBodyID));
+			m_UserDataPool.Free(data);
+			BodyInterface().RemoveBody(rb.RuntimeBodyID);
+			BodyInterface().DestroyBody(rb.RuntimeBodyID);
+			rb.RuntimeBodyID = JPH::BodyID();
+		}
+		else
+		{
+			if (motionTypeChanged)
+			{
+				BodyInterface().SetMotionType(rb.RuntimeBodyID, targetMotionType, JPH::EActivation::Activate);
+			}
+			BodyInterface().SetMotionQuality(rb.RuntimeBodyID, rb.useCCD ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete);
+			if (targetMotionType != JPH::EMotionType::Static)
+			{
+				BodyInterface().ActivateBody(rb.RuntimeBodyID);
+			}
+		}
+
+		rb.ClearBodyDirty();
 	}
 }
 
