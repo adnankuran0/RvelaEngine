@@ -11,13 +11,22 @@ void DebugRenderer::Init()
 	m_LineVBO.Init();
 	m_LineVBO.Bind();
 
-	BufferLayout layout;
-	layout.BindVertexBuffer(m_LineVBO.getID());
-	layout.Push<float>(3);
-	layout.Push<float>(4);
-	
-	m_LineVAO.SetBufferLayout(layout);
+	BufferLayout lineLayout;
+	lineLayout.BindVertexBuffer(m_LineVBO.getID());
+	lineLayout.Push<float>(3);
+	lineLayout.Push<float>(4);
+	m_LineVAO.SetBufferLayout(lineLayout);
 
+	m_TriangleVAO.Init();
+	m_TriangleVAO.Bind();
+	m_TriangleVBO.Init();
+	m_TriangleVBO.Bind();
+
+	BufferLayout triLayout;
+	triLayout.BindVertexBuffer(m_TriangleVBO.getID());
+	triLayout.Push<float>(3);
+	triLayout.Push<float>(4);
+	m_TriangleVAO.SetBufferLayout(triLayout);
 }
 
 void DebugRenderer::DrawLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color)
@@ -37,6 +46,23 @@ void DebugRenderer::DrawTriangle(const glm::vec3& v1, const glm::vec3& v2, const
 	DrawLine(v1, v2, color);
 	DrawLine(v2, v3, color);
 	DrawLine(v1, v3, color);
+}
+
+void DebugRenderer::DrawSolidTriangle(const glm::vec3& v1, const glm::vec3& v2, const glm::vec3& v3, const glm::vec4& color)
+{
+	m_TriangleVertices.emplace_back(v1, color);
+	m_TriangleVertices.emplace_back(v2, color);
+	m_TriangleVertices.emplace_back(v3, color);
+}
+
+void DebugRenderer::DrawSolidQuad(const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2, const glm::vec3& v3, const glm::vec4& color)
+{
+	m_TriangleVertices.emplace_back(v0, color);
+	m_TriangleVertices.emplace_back(v1, color);
+	m_TriangleVertices.emplace_back(v2, color);
+	m_TriangleVertices.emplace_back(v0, color);
+	m_TriangleVertices.emplace_back(v2, color);
+	m_TriangleVertices.emplace_back(v3, color);
 }
 
 void DebugRenderer::DrawBox(const glm::vec3& min, const glm::vec3& max, const glm::vec4& color)
@@ -107,21 +133,38 @@ void DebugRenderer::BeginFrame()
 
 void DebugRenderer::EndFrame(const glm::mat4& mvp)
 {
-	if (m_LineVertices.empty())
+	if (m_TriangleVertices.empty() && m_LineVertices.empty())
 		return;
-
-	glLineWidth(2.0f);
-
-	m_LineVAO.Bind();
-	m_LineVBO.Bind();
-	m_LineVBO.Data(m_LineVertices.data(), m_LineVertices.size() * sizeof(DebugVertex), true);
 
 	Shader& shader = ShaderManager::Get("Line");
 	shader.use();
 	shader.setMat4("u_ViewProjection", mvp);
 
-	glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(m_LineVertices.size()));
+	if (!m_TriangleVertices.empty())
+	{
+		const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
+		glDisable(GL_CULL_FACE);
 
-	m_LineVAO.Unbind();
-	m_LineVBO.Unbind();
+		m_TriangleVAO.Bind();
+		m_TriangleVBO.Bind();
+		m_TriangleVBO.Data(m_TriangleVertices.data(), static_cast<unsigned int>(m_TriangleVertices.size() * sizeof(DebugVertex)), true);
+		glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_TriangleVertices.size()));
+		m_TriangleVAO.Unbind();
+		m_TriangleVBO.Unbind();
+
+		if (cullWasEnabled)
+			glEnable(GL_CULL_FACE);
+	}
+
+	if (!m_LineVertices.empty())
+	{
+		glLineWidth(1.5f);
+
+		m_LineVAO.Bind();
+		m_LineVBO.Bind();
+		m_LineVBO.Data(m_LineVertices.data(), static_cast<unsigned int>(m_LineVertices.size() * sizeof(DebugVertex)), true);
+		glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(m_LineVertices.size()));
+		m_LineVAO.Unbind();
+		m_LineVBO.Unbind();
+	}
 }

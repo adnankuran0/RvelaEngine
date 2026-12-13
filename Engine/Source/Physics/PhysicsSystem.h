@@ -16,11 +16,12 @@
 #include "ShapeBuilder.h"
 #include "PhysicsWorld.h"
 #include "UserData.h"
-#include "Renderer/JoltDebugRenderer.h"
+#include "PhysicsDebugDrawer.h"
 
 namespace rv {
 
 class Scene;
+class Camera;
 struct RigidbodyComponent;
 struct CharacterBodyComponent;
 struct PhysicsConstraintComponent;
@@ -46,6 +47,7 @@ public:
 	void OnStop();
 	void Step(float dt);
 	void Update();
+	void DebugDraw(Camera& camera);
 	void BuildBodiesForHierarchy(entt::entity root);
 	PhysicsStats GetStats();
 	inline Physics::PhysicsWorld& GetPhysicsWorld() { return m_PhysicsWorld; }
@@ -112,8 +114,6 @@ private:
 	void OnTerrainColliderDestroyed(entt::registry& reg, entt::entity e);
 	void OnTerrainComponentDestroyed(entt::registry& reg, entt::entity e);
 	void OnShapeChanged(entt::registry& reg, entt::entity e);
-
-	void DebugDraw();
 private:
 	unsigned int m_MaxBodies = 1024;
 	unsigned int m_NumBodyMutexes = 0;
@@ -146,7 +146,7 @@ private:
 	std::mutex m_CollisionEventMutex;
 	std::vector<Physics::CollisionEvent> m_CollisionEventQueue;
 
-	JoltDebugRenderer m_DebugRenderer;
+	Physics::PhysicsDebugDrawer m_DebugDrawer;
 
 	std::unordered_map<entt::entity, std::vector<ColliderTransformSnapshot>> m_ColliderHierarchyCache;
 	std::vector<ColliderTransformSnapshot> m_ScratchSnapshots;

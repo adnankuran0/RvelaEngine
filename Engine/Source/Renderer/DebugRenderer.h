@@ -28,6 +28,8 @@ public:
     void DrawLine(const glm::vec3& from, const glm::vec3& to, const glm::vec4& color);
     void DrawLine(const glm::vec3& from, const glm::vec4& fromColor, const glm::vec3& to, const glm::vec4& toColor);
     void DrawTriangle(const glm::vec3& v1,const glm::vec3& v2, const glm::vec3& v3, const glm::vec4& color);
+    void DrawSolidTriangle(const glm::vec3& v1, const glm::vec3& v2, const glm::vec3& v3, const glm::vec4& color);
+    void DrawSolidQuad(const glm::vec3& v0, const glm::vec3& v1, const glm::vec3& v2, const glm::vec3& v3, const glm::vec4& color);
     void DrawBox(const glm::vec3& min, const glm::vec3& max, const glm::vec4& color);
     void DrawFrustum(const glm::mat4& invViewProj, const glm::vec4& color);
 
@@ -47,6 +49,8 @@ private:
 
     VertexArray m_LineVAO;
     VertexBuffer m_LineVBO;
+    VertexArray m_TriangleVAO;
+    VertexBuffer m_TriangleVBO;
     DebugRenderer() = default;
 };
 

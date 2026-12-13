@@ -30,8 +30,6 @@
 #include "UserData.h"
 #include "Core/ProjectManager.h"
 
-#include "Renderer/DebugRenderer.h"
-
 JPH_SUPPRESS_WARNINGS
 
 using namespace rv;
@@ -153,43 +151,15 @@ PhysicsStats PhysicsSystem::GetStats()
 	return stats;
 }
 
-void PhysicsSystem::DebugDraw()
+void PhysicsSystem::DebugDraw(Camera& camera)
 {
-	JPH::BodyManager::DrawSettings settings;
-	settings.mDrawShapeWireframe = true;
-
-	// draw rigidbodies
-	m_PhysicsSystem.DrawBodies(settings, &m_DebugRenderer);
-	m_PhysicsSystem.DrawConstraints(&m_DebugRenderer);
-
-	// draw character bodies
-	auto view = m_Scene.GetRegistry().view<CharacterBodyComponent>();
-	for (auto e : view)
-	{
-		if (!m_Scene.IsEntityActive(e)) continue;
-
-		auto& cb = view.get<CharacterBodyComponent>(e);
-		if (!cb.character) continue;
-
-		JPH::ShapeRefC shape = cb.character->GetShape();
-
-		shape->Draw(
-			&m_DebugRenderer,
-			cb.character->GetCenterOfMassTransform(),
-			JPH::Vec3::sReplicate(1.0f),
-			JPH::Color::sGreen,
-			false,
-			false
-		);
-	}
+	m_DebugDrawer.Draw(m_Scene, m_PhysicsSystem, camera);
 }
 
 
 void PhysicsSystem::Update()
 {
 	BuildBodies();
-	if (DebugRenderer::Get().GetSettings().drawColliders)
-		DebugDraw();
 
 	if (m_Scene.GetState() == SceneState::EDIT)
 		SyncBodiesFromTransforms();

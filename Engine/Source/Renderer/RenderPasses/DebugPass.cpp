@@ -5,6 +5,7 @@
 #include "Renderer/RenderContext.h"
 #include "Renderer/Camera.h"
 #include "Scene/Scene.h"
+#include "Physics/PhysicsSystem.h"
 #include <algorithm>
 #include <cmath>
 
@@ -108,6 +109,9 @@ void DebugPass::Init(const RenderContext& ctx, RenderFrame& frame)
 
 void DebugPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 {
+    if (DebugRenderer::Get().GetSettings().drawColliders && ctx.scene && ctx.camera)
+        ctx.scene->GetPhysicsSystem().DebugDraw(*ctx.camera);
+
     if (DebugRenderer::Get().GetSettings().drawBoundingBoxes)
         DrawAABBs(ctx);
 
