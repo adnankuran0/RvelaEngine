@@ -14,6 +14,7 @@ public:
     void SetParent(entt::entity child, entt::entity parent);
     void SetParentKeepLocal(entt::entity child, entt::entity parent);
     void RemoveParent(entt::entity child);
+    glm::mat4 ComputeWorldMatrix(entt::entity e) const;
 private:
     void InterpolatePhysicsBodies();
     void InterpolateRigidbodies(float alpha);

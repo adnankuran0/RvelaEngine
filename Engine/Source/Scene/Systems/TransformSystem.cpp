@@ -147,6 +147,24 @@ entt::entity TransformSystem::FindSkeletonEntity(entt::entity e)
     return entt::null;
 }
 
+glm::mat4 TransformSystem::ComputeWorldMatrix(entt::entity e) const
+{
+    auto& reg = m_Scene.GetRegistry();
+    if (e == entt::null || !reg.valid(e) || !m_Scene.HasComponent<TransformComponent>(e))
+        return glm::mat4(1.0f);
+
+    const auto& transform = m_Scene.GetComponent<TransformComponent>(e);
+    glm::mat4 parentWorld(1.0f);
+    if (m_Scene.HasComponent<SceneTreeComponent>(e))
+    {
+        entt::entity parent = m_Scene.GetComponent<SceneTreeComponent>(e).parent;
+        if (parent != entt::null && reg.valid(parent))
+            parentWorld = ComputeWorldMatrix(parent);
+    }
+
+    return parentWorld * transform.GetLocalMatrix();
+}
+
 void TransformSystem::SetParent(entt::entity child, entt::entity parent)
 {
     auto& reg = m_Scene.GetRegistry();
@@ -177,7 +195,7 @@ void TransformSystem::SetParent(entt::entity child, entt::entity parent)
     if (parent != entt::null && !m_Scene.HasComponent<SceneTreeComponent>(parent))
         m_Scene.AddComponent<SceneTreeComponent>(parent);
 
-    glm::mat4 childWorldMatrix = m_Scene.GetComponent<TransformComponent>(child).GetWorldMatrix();
+    glm::mat4 childWorldMatrix = ComputeWorldMatrix(child);
 
     if (childNode.parent != entt::null && reg.valid(childNode.parent))
     {
@@ -195,7 +213,7 @@ void TransformSystem::SetParent(entt::entity child, entt::entity parent)
         if (std::find(parentNode.children.begin(), parentNode.children.end(), child) == parentNode.children.end())
             parentNode.children.push_back(child);
 
-        glm::mat4 parentWorldMatrix = m_Scene.GetComponent<TransformComponent>(parent).GetWorldMatrix();
+        glm::mat4 parentWorldMatrix = ComputeWorldMatrix(parent);
         glm::mat4 parentInverse = glm::inverse(parentWorldMatrix);
 
         glm::mat4 localMatrix = parentInverse * childWorldMatrix;
@@ -211,7 +229,7 @@ void TransformSystem::SetParent(entt::entity child, entt::entity parent)
         childTransform.SetScale(scale);
         childTransform.SetDirty();
 
-        m_Scene.GetComponent<TransformComponent>(parent).SetDirty();
+        UpdateNodeRecursive(child, parentWorldMatrix, true);
     }
     else
     {
@@ -223,6 +241,8 @@ void TransformSystem::SetParent(entt::entity child, entt::entity parent)
         childTransform.SetRotation(glm::quat(glm::radians(euler)));
         childTransform.SetScale(scale);
         childTransform.SetDirty();
+
+        UpdateNodeRecursive(child, glm::mat4(1.0f), true);
     }
 }
 

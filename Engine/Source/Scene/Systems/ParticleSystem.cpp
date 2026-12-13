@@ -175,7 +175,7 @@ glm::vec3 ParticleSystem::CalculateSpawnPosition(const ParticleEmitterComponent&
 	}
 
 	if (!emitter.localCoords)
-		spawnPos += transform.GetPosition();
+		spawnPos = glm::vec3(transform.GetWorldMatrix() * glm::vec4(spawnPos, 1.0f));
 
 	return spawnPos;
 }
@@ -188,8 +188,7 @@ glm::vec3 ParticleSystem::CalculateInitialVelocity(const ParticleEmitterComponen
 
 	if (!emitter.localCoords)
 	{
-		glm::quat rot = glm::quat(glm::radians(transform.GetEulerRotation()));
-		baseDir = rot * baseDir;
+		baseDir = transform.GetWorldRotation() * baseDir;
 	}
 
 	float spreadRad = glm::radians(emitter.spread * 0.5f);
@@ -208,7 +207,7 @@ void ParticleSystem::BuildParticleBatch(entt::entity entity, ParticleEmitterComp
 		batch.entity = entity;
 		batch.instanceOffset = static_cast<uint32_t>(m_PackedInstanceData.size());
 		batch.instanceCount = pool.activeCount;
-		batch.worldPosition = transform.GetPosition();
+		batch.worldPosition = transform.GetWorldPosition();
 		batch.localCoords = emitter.localCoords;
 		m_Batches.push_back(batch);
 

@@ -1,8 +1,10 @@
 #include "rvelapch.h"
 #include "sol/sol.hpp"
 #include "Scene/Components.h"
+#include "Scene/Components/DecalComponent.h"
 #include "ComponentBindings.h"
 #include "Scene/Entity.h"
+#include "Scene/Systems/TransformSystem.h"
 #include "Script/ComponentHandle.h" 
 
 using namespace rv;
@@ -15,6 +17,7 @@ using SpotLightHandle = ComponentHandle<SpotLightComponent>;
 using MeshRendererHandle = ComponentHandle<MeshRendererComponent>;
 using SkeletalMeshRendererHandle = ComponentHandle<SkeletalMeshRendererComponent>;
 using MaterialHandle = ComponentHandle<MaterialComponent>;
+using DecalHandle = ComponentHandle<DecalComponent>;
 using ParticleEmitterHandle = ComponentHandle<ParticleEmitterComponent>;
 using TerrainHandle = ComponentHandle<TerrainComponent>;
 
@@ -47,7 +50,14 @@ void LuaBindings::RegisterComponents(sol::state& lua)
 
         "Rotate", [](TransformHandle& h, float angleDeg, const glm::vec3& axis) { if (auto* c = h.Get()) c->Rotate(angleDeg, axis); },
         "Translate", [](TransformHandle& h, const glm::vec3& v) { if (auto* c = h.Get()) c->Translate(v); },
-        "LookAt", [](TransformHandle& h, const glm::vec3& p, const glm::vec3& up) { if (auto* c = h.Get()) c->LookAt(p, up); }
+        "LookAt", [](TransformHandle& h, const glm::vec3& p, const glm::vec3& up) {
+            if (auto* c = h.Get()) {
+                if (auto* scene = h.entity.GetScene()) {
+                    c->SetWorldMatrix(scene->GetTransformSystem().ComputeWorldMatrix(h.entity.GetHandle()));
+                }
+                c->LookAt(p, up);
+            }
+        }
     );
 
     lua.new_usertype<CameraHandle>("CameraComponent",
@@ -555,5 +565,41 @@ void LuaBindings::RegisterComponents(sol::state& lua)
                 return "";
             return asset->GetLayer(static_cast<size_t>(layerIndex)).name;
         }
+    );
+
+    lua.new_usertype<DecalHandle>("DecalComponent",
+        "IsValid", &DecalHandle::IsValid,
+        "opacity", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->opacity : 1.0f; },
+            [](DecalHandle& h, float v) { if (auto* c = h.Get()) c->opacity = v; }
+        ),
+        "color", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->color : glm::vec4(1.0f); },
+            [](DecalHandle& h, const glm::vec4& v) { if (auto* c = h.Get()) c->color = v; }
+        ),
+        "angleCutoff", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->angleCutoff : 60.0f; },
+            [](DecalHandle& h, float v) { if (auto* c = h.Get()) c->angleCutoff = v; }
+        ),
+        "renderOrder", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->renderOrder : 0; },
+            [](DecalHandle& h, int v) { if (auto* c = h.Get()) c->renderOrder = v; }
+        ),
+        "lit", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->lit : true; },
+            [](DecalHandle& h, bool v) { if (auto* c = h.Get()) c->lit = v; }
+        ),
+        "receiveShadows", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->receiveShadows : true; },
+            [](DecalHandle& h, bool v) { if (auto* c = h.Get()) c->receiveShadows = v; }
+        ),
+        "upperFade", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->upperFade : 0.0f; },
+            [](DecalHandle& h, float v) { if (auto* c = h.Get()) c->upperFade = v; }
+        ),
+        "lowerFade", sol::property(
+            [](DecalHandle& h) { return h.Get() ? h.Get()->lowerFade : 0.0f; },
+            [](DecalHandle& h, float v) { if (auto* c = h.Get()) c->lowerFade = v; }
+        )
     );
 }

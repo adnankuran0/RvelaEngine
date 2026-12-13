@@ -162,6 +162,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             else if (type == "MeshRenderer") return e.HasComponent<MeshRendererComponent>();
             else if (type == "SkeletalMeshRenderer") return e.HasComponent<SkeletalMeshRendererComponent>();
             else if (type == "Material") return e.HasComponent<MaterialComponent>();
+            else if (type == "Decal") return e.HasComponent<DecalComponent>();
             else if (type == "Rigidbody") return e.HasComponent<RigidbodyComponent>();
             else if (type == "PhysicsConstraint") return e.HasComponent<PhysicsConstraintComponent>();
             else if (type == "NavMeshSurface") return e.HasComponent<NavMeshSurfaceComponent>();
@@ -215,6 +216,9 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             }
             else if (type == "Material") {
                 return sol::make_object(lua, ComponentHandle<MaterialComponent>{ e });
+            }
+            else if (type == "Decal") {
+                return sol::make_object(lua, ComponentHandle<DecalComponent>{ e });
             }
             else if (type == "Rigidbody") {
                 return sol::make_object(lua, ComponentHandle<RigidbodyComponent>{ e });
@@ -396,6 +400,10 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             else if (typeName == "Terrain") {
                 if (!e.HasComponent<TerrainComponent>()) e.AddComponent<TerrainComponent>();
                 return sol::make_object(lua, ComponentHandle<TerrainComponent>{ e });
+            }
+            else if (typeName == "Decal") {
+                if (!e.HasComponent<DecalComponent>()) e.AddComponent<DecalComponent>();
+                return sol::make_object(lua, ComponentHandle<DecalComponent>{ e });
             }
             return sol::nil;
         }

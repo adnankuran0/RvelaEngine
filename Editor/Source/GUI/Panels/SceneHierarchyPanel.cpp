@@ -1,6 +1,8 @@
 #include "editorpch.h"
 #include "SceneHierarchyPanel.h"
 #include "EditorActions.h"
+#include "GUI/EditorFileDialog.h"
+#include "GUI/EditorToast.h"
 #include "GUI/EditorUI.h"
 #include "GUI/Style.h"
 #include "ImGui/imgui.h"
@@ -632,33 +634,49 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                     std::filesystem::path prefabsFolder = ProjectManager::GetAssetDirectory() / "Prefabs";
                     std::error_code ec;
                     if (!std::filesystem::exists(prefabsFolder, ec))
-                        std::filesystem::create_directories(prefabsFolder, ec);
+                        prefabsFolder = ProjectManager::GetAssetDirectory();
 
-                    std::filesystem::path prefabPath = prefabsFolder / (entityName + ".rprefab");
-                    for (int i = 1; std::filesystem::exists(prefabPath); ++i)
-                        prefabPath = prefabsFolder / (entityName + std::to_string(i) + ".rprefab");
+                    EditorFileDialog::Open(
+                        "Save as Prefab",
+                        FileDialogMode::SaveFile,
+                        { ".rprefab" },
+                        prefabsFolder,
+                        [engine, entity](const std::filesystem::path& chosen) {
+                            if (!engine)
+                                return;
+                            Scene& activeScene = engine->GetActiveScene();
+                            if (!activeScene.GetRegistry().valid(entity))
+                                return;
 
-                    AssetRegistry& reg = AssetManager::Get().GetRegistry();
-                    AssetMeta meta = reg.GetOrCreateMeta(prefabPath);
+                            std::filesystem::path prefabPath = chosen;
+                            if (prefabPath.extension() != ".rprefab")
+                                prefabPath.replace_extension(".rprefab");
 
-                    Ref<PrefabAsset> prefab = PrefabImporter::CreatePrefabAsset(prefabPath, meta.uuid, scene, entity);
-                    if (prefab)
-                    {
-                        meta.importerID = "PrefabImporter";
-                        reg.SaveMeta(prefabPath, meta);
+                            AssetRegistry& reg = AssetManager::Get().GetRegistry();
+                            AssetMeta meta = reg.GetOrCreateMeta(prefabPath);
 
-                        auto assetDir = reg.GetAssetDir();
-                        if (!assetDir.empty() && std::filesystem::exists(assetDir))
-                            reg.Scan(assetDir);
+                            Ref<PrefabAsset> prefab = PrefabImporter::CreatePrefabAsset(prefabPath, meta.uuid, activeScene, entity);
+                            if (prefab)
+                            {
+                                meta.importerID = "PrefabImporter";
+                                reg.SaveMeta(prefabPath, meta);
 
-                        if (!scene.HasComponent<PrefabComponent>(entity))
-                            scene.AddComponent<PrefabComponent>(entity, meta.uuid);
-                        else
-                            scene.GetComponent<PrefabComponent>(entity).SetPrefabID(meta.uuid);
+                                auto assetDir = reg.GetAssetDir();
+                                if (!assetDir.empty() && std::filesystem::exists(assetDir))
+                                    reg.Scan(assetDir);
 
-                        //LOG_INFO("Prefab saved: {}", prefabPath.string());
-                        AssetBrowserPanel::RequestRename(prefabPath);
-                    }
+                                if (!activeScene.HasComponent<PrefabComponent>(entity))
+                                    activeScene.AddComponent<PrefabComponent>(entity, meta.uuid);
+                                else
+                                    activeScene.GetComponent<PrefabComponent>(entity).SetPrefabID(meta.uuid);
+
+                                activeScene.SetDirty(true);
+                                AssetBrowserPanel::RequestRefresh();
+                                EditorToast::Success("Prefab saved: " + prefabPath.filename().string());
+                            }
+                        },
+                        entityName + ".rprefab"
+                    );
                 }
 
                 if (prefabRoot != entt::null && !PrefabEditManager::Get().IsInPrefabMode())
