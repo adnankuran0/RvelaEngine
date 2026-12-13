@@ -63,6 +63,14 @@ Ref<TextureAsset> MaterialAsset::GetARMTexture() const
     return m_ResolvedARMTex;
 }
 
+Ref<TextureAsset> MaterialAsset::GetEmissiveTexture() const
+{
+    if (!useEmissiveMap || !emissiveTextureUUID.IsValid()) return nullptr;
+    if (!m_ResolvedEmissiveTex || m_ResolvedEmissiveTex->GetUUID() != emissiveTextureUUID)
+        m_ResolvedEmissiveTex = AssetManager::Get().GetAsset<TextureAsset>(emissiveTextureUUID);
+    return m_ResolvedEmissiveTex;
+}
+
 Ref<ShaderAsset> MaterialAsset::GetCustomShaderAsset() const
 {
     if (!customShaderUUID.IsValid()) return nullptr;
@@ -125,6 +133,7 @@ MaterialData MaterialInstance::ResolveMaterialData() const
     if (IsOverridden(MatField::HeightTex)) { out.heightTextureUUID = o.heightTextureUUID; out.useHeightMap = o.useHeightMap; }
     if (IsOverridden(MatField::ARMTex)) { out.armTextureUUID = o.armTextureUUID; out.useARMMap = o.useARMMap; }
     if (IsOverridden(MatField::UseARMMap)) { out.useARMMap = o.useARMMap; }
+    if (IsOverridden(MatField::EmissiveTex)) { out.emissiveTextureUUID = o.emissiveTextureUUID; out.useEmissiveMap = o.useEmissiveMap; }
 
     if (IsOverridden(MatField::TransparencyMode)) out.transparencyMode = o.transparencyMode;
     if (IsOverridden(MatField::BlendMode)) out.blendMode = o.blendMode;
@@ -249,6 +258,8 @@ json MaterialInstance::SerializeOverrides() const
         j["armTex"] = o.armTex ? o.armTex->GetUUID().ToString() : "";
     if (IsOverridden(MatField::UseARMMap))
         j["useARMMap"] = o.useARMMap;
+    if (IsOverridden(MatField::EmissiveTex))
+        j["emissiveTex"] = o.emissiveTex ? o.emissiveTex->GetUUID().ToString() : "";
 
     if (IsOverridden(MatField::CustomShader))
         j["customShader"] = o.customShaderUUID.ToString();
@@ -433,6 +444,7 @@ void MaterialInstance::DeserializeOverrides(const json& j)
     {
         SetUseARMMap(j["useARMMap"].get<bool>());
     }
+    loadTex("emissiveTex", [&](Ref<TextureAsset> tex) { SetEmissiveTexture(tex); });
 
     if (j.contains("customShader"))
     {

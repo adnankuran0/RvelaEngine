@@ -415,6 +415,7 @@ std::shared_ptr<GPUMaterial> GPUResourceManager::GetOrCompileMaterial(const Mate
     mat->aoTexID = resolveTex(instance.GetAOTexture(), instance.UsesAOMap(), mat->usesAOMap);
     mat->heightTexID = resolveTex(instance.GetHeightTexture(), instance.UsesHeightMap(), mat->usesHeightMap);
     mat->armTexID = resolveTex(instance.GetARMTexture(), instance.UsesARMMap(), mat->usesARMMap);
+    mat->emissiveTexID = resolveTex(instance.GetEmissiveTexture(), instance.UsesEmissiveMap(), mat->usesEmissiveMap);
 
     mat->samplerID = instance.GetSampler().GetID();
     mat->samplerSettingsHash = samplerHash;

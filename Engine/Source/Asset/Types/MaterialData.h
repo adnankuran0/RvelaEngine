@@ -29,6 +29,7 @@ enum class MatField : uint8_t
     HeightTex,
     ARMTex,
     UseARMMap,
+    EmissiveTex,
     TransparencyMode,
     BlendMode,
     CullMode,
@@ -63,6 +64,7 @@ struct MaterialData
     AssetUUID aoTextureUUID = AssetUUID::Invalid();
     AssetUUID heightTextureUUID = AssetUUID::Invalid();
     AssetUUID armTextureUUID = AssetUUID::Invalid();
+    AssetUUID emissiveTextureUUID = AssetUUID::Invalid();
 
     ShadingMode shadingMode = ShadingMode::Lit;
     bool receiveShadows = true;
@@ -97,6 +99,7 @@ struct MaterialData
     bool useAOMap = false;
     bool useHeightMap = false;
     bool useARMMap = false;
+    bool useEmissiveMap = false;
 
     SamplerDesc samplerDesc;
 

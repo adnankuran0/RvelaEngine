@@ -99,6 +99,7 @@ layout(binding = 2) uniform sampler2D metallicMap;
 layout(binding = 3) uniform sampler2D roughnessMap;
 layout(binding = 4) uniform sampler2D aoMap;
 layout(binding = 12) uniform sampler2D armMap;
+layout(binding = 18) uniform sampler2D emissiveMap;
 
 uniform mat3 normalMatrix;
 
@@ -137,6 +138,7 @@ void main()
     }
 
     vec4 albedoTex;
+    vec3 emissiveTex = vec3(1.0);
     vec3 Nmap;
     float metallic;
     float roughnessMapValue;
@@ -157,6 +159,7 @@ void main()
         vec3 triWeights = GetTriplanarWeights(triGeomNormal, triplanarSharpness);
 
         albedoTex = useAlbedoMap ? SampleTriplanar(albedoMap, triP, triWeights, dPdx, dPdy) : vec4(1.0);
+        emissiveTex = useEmissiveMap ? SampleTriplanar(emissiveMap, triP, triWeights, dPdx, dPdy).rgb : vec3(1.0);
         if (useARMMap)
         {
             vec3 arm = SampleTriplanar(armMap, triP, triWeights, dPdx, dPdy).rgb;
@@ -204,6 +207,10 @@ void main()
         {
             albedoTex = vec4(1.0);
         }
+
+        emissiveTex = useEmissiveMap
+            ? (useHeightMap ? textureGrad(emissiveMap, mappedTexCoords, ddx, ddy).rgb : texture(emissiveMap, mappedTexCoords).rgb)
+            : vec3(1.0);
 
         if (useARMMap)
         {
@@ -256,9 +263,11 @@ void main()
         alpha = 1.0;
     }
 
+    vec3 emissive = emmisiveColor * emissiveTex * emmisiveIntensity;
+
     if (shadingMode == 1)
     {
-        FragColor = vec4(albedo + (emmisiveColor * emmisiveIntensity), alpha);
+        FragColor = vec4(albedo + emissive, alpha);
         return;
     }
 
@@ -300,5 +309,5 @@ void main()
         irradianceMap, prefilterMap, brdfLUT
     );
 
-    FragColor = vec4(ambient + Lo + emmisiveColor * emmisiveIntensity, alpha);
+    FragColor = vec4(ambient + Lo + emissive, alpha);
 }

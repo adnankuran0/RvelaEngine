@@ -35,6 +35,7 @@ struct GPUMaterial
     GLuint aoTexID = 0;
     GLuint heightTexID = 0;
     GLuint armTexID = 0;
+    GLuint emissiveTexID = 0;
     unsigned int samplerID = 0;
     uint64_t samplerSettingsHash = 0;
 
@@ -49,6 +50,7 @@ struct GPUMaterial
     bool usesAOMap = false;
     bool usesHeightMap = false;
     bool usesARMMap = false;
+    bool usesEmissiveMap = false;
 
     void PackUBOData()
     {
@@ -67,6 +69,7 @@ struct GPUMaterial
         if (usesHeightMap) texFlags |= (1u << 5);
         if (usesARMMap) texFlags |= (1u << 6);
         if (data.invertHeight) texFlags |= (1u << 7);
+        if (usesEmissiveMap) texFlags |= (1u << 8);
 
         uint32_t rFlags = 0;
         if (data.shadingMode == ShadingMode::Unshaded) rFlags |= (1u << 0);

@@ -986,6 +986,13 @@ void ModelImporter::ExtractMaterials(
             asset->roughness = static_cast<float>(value);
 
         // Emissive
+        auto [emissivePath, emissiveUUID] = GetTextureInfo(aiMat, aiTextureType_EMISSIVE);
+        if (emissiveUUID.IsValid())
+        {
+            asset->emissiveTextureUUID = emissiveUUID;
+            asset->useEmissiveMap = true;
+        }
+
         aiColor4D emissiveColor(0.0f, 0.0f, 0.0f, 1.0f);
         if (aiGetMaterialColor(aiMat, AI_MATKEY_COLOR_EMISSIVE, &emissiveColor) == AI_SUCCESS)
         {
@@ -995,6 +1002,13 @@ void ModelImporter::ExtractMaterials(
         }
         if (aiGetMaterialFloat(aiMat, AI_MATKEY_EMISSIVE_INTENSITY, &value) == AI_SUCCESS)
             asset->emissiveIntensity = static_cast<float>(value);
+        if (asset->useEmissiveMap)
+        {
+            if (asset->emissiveColor == glm::vec3(0.0f))
+                asset->emissiveColor = glm::vec3(1.0f);
+            if (asset->emissiveIntensity <= 0.0f)
+                asset->emissiveIntensity = 1.0f;
+        }
 
         // UV Transform
         aiUVTransform uvTransform;

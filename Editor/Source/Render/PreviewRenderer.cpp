@@ -57,6 +57,7 @@ constexpr int kPrefilterSlot = 9;
 constexpr int kBrdfLutSlot = 10;
 constexpr int kSsaoSlot = 11;
 constexpr int kArmSlot = 12;
+constexpr int kEmissiveSlot = 18;
 constexpr int kSpotShadowSlot = 13;
 constexpr int kContactShadowSlot = 17;
 constexpr int kReflectionProbeSlot = 28;
@@ -692,6 +693,7 @@ struct PreviewRenderer::Impl
         mat->aoTexID = resolveTex(instance.GetAOTexture(), instance.UsesAOMap(), mat->usesAOMap);
         mat->heightTexID = resolveTex(instance.GetHeightTexture(), instance.UsesHeightMap(), mat->usesHeightMap);
         mat->armTexID = resolveTex(instance.GetARMTexture(), instance.UsesARMMap(), mat->usesARMMap);
+        mat->emissiveTexID = resolveTex(instance.GetEmissiveTexture(), instance.UsesEmissiveMap(), mat->usesEmissiveMap);
         mat->samplerID = instance.GetSampler().GetID();
 
         if (auto shaderAsset = instance.GetCustomShaderAsset())
@@ -807,6 +809,7 @@ struct PreviewRenderer::Impl
             shader.setInt("aoMap", 4);
             shader.setInt("heightMap", 5);
             shader.setInt("armMap", kArmSlot);
+            shader.setInt("emissiveMap", kEmissiveSlot);
         }
 
         glBindTextureUnit(kDirShadowSlot, dummyShadowArray);
@@ -874,6 +877,7 @@ struct PreviewRenderer::Impl
             bindSlot(4, mat.usesAOMap, mat.aoTexID);
             bindSlot(5, mat.usesHeightMap, mat.heightTexID);
             bindSlot(kArmSlot, mat.usesARMMap, mat.armTexID);
+            bindSlot(kEmissiveSlot, mat.usesEmissiveMap, mat.emissiveTexID);
         }
 
         targetShader->setVec2("UVScale", mat.data.UVScale);
@@ -1045,6 +1049,7 @@ struct PreviewRenderer::Impl
         for (uint32_t s = 0; s < 6; ++s)
             state.BindSampler(s, 0);
         state.BindSampler(kArmSlot, 0);
+        state.BindSampler(kEmissiveSlot, 0);
 
         return ResolveAndTonemap();
     }
@@ -1216,6 +1221,7 @@ struct PreviewRenderer::Impl
         for (uint32_t s = 0; s < 6; ++s)
             state.BindSampler(s, 0);
         state.BindSampler(kArmSlot, 0);
+        state.BindSampler(kEmissiveSlot, 0);
 
         return ResolveAndTonemap();
     }

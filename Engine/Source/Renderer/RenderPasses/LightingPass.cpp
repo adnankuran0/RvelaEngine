@@ -123,6 +123,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     constexpr int POINT_SHADOW_MAP_SLOT = 7;
     constexpr int SSAO_SLOT = 11;
     constexpr int ARM_MAP_SLOT = 12;
+    constexpr int EMISSIVE_MAP_SLOT = 18;
     constexpr int SPOT_SHADOW_MAP_SLOT = 13;
     constexpr int CONTACT_SHADOW_SLOT = 17;
     constexpr int REFLECTION_PROBE_SLOT = 28;
@@ -193,6 +194,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         shader.setInt("aoMap", 4);
         shader.setInt("heightMap", 5);
         shader.setInt("armMap", ARM_MAP_SLOT);
+        shader.setInt("emissiveMap", EMISSIVE_MAP_SLOT);
     };
 
     auto ApplyGlobalUniformsOnce = [&](Shader& shader, bool isDefaultShader) {
@@ -234,6 +236,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         BindMap(4, mat.usesAOMap, mat.aoTexID, mat.samplerID);
         BindMap(5, mat.usesHeightMap, mat.heightTexID, mat.samplerID);
         BindMap(ARM_MAP_SLOT, mat.usesARMMap, mat.armTexID, mat.samplerID);
+        BindMap(EMISSIVE_MAP_SLOT, mat.usesEmissiveMap, mat.emissiveTexID, mat.samplerID);
     };
 
     auto CleanupMaterialSamplers = [&]() {

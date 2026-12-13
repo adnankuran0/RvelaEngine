@@ -54,6 +54,9 @@ bool MaterialSerializer::Save(const Ref<MaterialAsset>& asset, const std::filesy
     j["useARMMap"] = asset->useARMMap;
     if (asset->useARMMap) j["armTexture"] = asset->armTextureUUID.ToString();
 
+    j["useEmissiveMap"] = asset->useEmissiveMap;
+    if (asset->useEmissiveMap) j["emissiveTexture"] = asset->emissiveTextureUUID.ToString();
+
     j["emissiveColor"] = { asset->emissiveColor.r, asset->emissiveColor.g, asset->emissiveColor.b };
     j["emissiveIntensity"] = asset->emissiveIntensity;
     j["specular"] = asset->specular;
@@ -178,6 +181,10 @@ bool MaterialSerializer::Load(const Ref<MaterialAsset>& asset, const std::filesy
     asset->useARMMap = j.value("useARMMap", false);
     if (j.contains("armTexture"))
         asset->armTextureUUID = AssetUUID::FromString(j["armTexture"].get<std::string>());
+
+    asset->useEmissiveMap = j.value("useEmissiveMap", false);
+    if (j.contains("emissiveTexture"))
+        asset->emissiveTextureUUID = AssetUUID::FromString(j["emissiveTexture"].get<std::string>());
 
     if (j.contains("emissiveColor"))
     {

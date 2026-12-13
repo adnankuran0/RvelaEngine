@@ -25,6 +25,7 @@ struct MaterialOverrideData : public MaterialData
     Ref<TextureAsset> aoTex;
     Ref<TextureAsset> heightTex;
     Ref<TextureAsset> armTex;
+    Ref<TextureAsset> emissiveTex;
     Ref<ShaderAsset> customShader;
 
     std::unique_ptr<std::unordered_map<std::string, CustomUniformValue>> customUniformOverrides;
@@ -47,6 +48,7 @@ struct MaterialOverrideData : public MaterialData
         aoTex = other.aoTex;
         heightTex = other.heightTex;
         armTex = other.armTex;
+        emissiveTex = other.emissiveTex;
         customShader = other.customShader;
         textureFilter = other.textureFilter;
         textureWrap = other.textureWrap;
@@ -101,6 +103,7 @@ public:
     Ref<TextureAsset> GetAOTexture() const { return IsOverridden(MatField::AOTex) ? m_Overrides->aoTex : (m_SourceAsset ? m_SourceAsset->GetAOTexture() : nullptr); }
     Ref<TextureAsset> GetHeightTexture() const { return IsOverridden(MatField::HeightTex) ? m_Overrides->heightTex : (m_SourceAsset ? m_SourceAsset->GetHeightTexture() : nullptr); }
     Ref<TextureAsset> GetARMTexture() const { return IsOverridden(MatField::ARMTex) ? m_Overrides->armTex : (m_SourceAsset ? m_SourceAsset->GetARMTexture() : nullptr); }
+    Ref<TextureAsset> GetEmissiveTexture() const { return IsOverridden(MatField::EmissiveTex) ? m_Overrides->emissiveTex : (m_SourceAsset ? m_SourceAsset->GetEmissiveTexture() : nullptr); }
 
     void SetAlbedoTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.albedoTex = tex; o.albedoTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useAlbedoMap = static_cast<bool>(tex); SetOverride(MatField::AlbedoTex); }
     void SetNormalTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.normalTex = tex; o.normalTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useNormalMap = static_cast<bool>(tex); SetOverride(MatField::NormalTex); }
@@ -109,6 +112,7 @@ public:
     void SetAOTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.aoTex = tex; o.aoTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useAOMap = static_cast<bool>(tex); SetOverride(MatField::AOTex); }
     void SetHeightTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.heightTex = tex; o.heightTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useHeightMap = static_cast<bool>(tex); SetOverride(MatField::HeightTex); }
     void SetARMTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.armTex = tex; o.armTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useARMMap = static_cast<bool>(tex); SetOverride(MatField::ARMTex); }
+    void SetEmissiveTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.emissiveTex = tex; o.emissiveTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useEmissiveMap = static_cast<bool>(tex); SetOverride(MatField::EmissiveTex); }
 
     void ClearAlbedoTexture() { if (m_Overrides) { m_Overrides->albedoTex = nullptr; m_Overrides->albedoTextureUUID = AssetUUID::Invalid(); m_Overrides->useAlbedoMap = false; } ClearOverride(MatField::AlbedoTex); }
     void ClearNormalTexture() { if (m_Overrides) { m_Overrides->normalTex = nullptr; m_Overrides->normalTextureUUID = AssetUUID::Invalid(); m_Overrides->useNormalMap = false; } ClearOverride(MatField::NormalTex); }
@@ -117,6 +121,7 @@ public:
     void ClearAOTexture() { if (m_Overrides) { m_Overrides->aoTex = nullptr; m_Overrides->aoTextureUUID = AssetUUID::Invalid(); m_Overrides->useAOMap = false; } ClearOverride(MatField::AOTex); }
     void ClearHeightTexture() { if (m_Overrides) { m_Overrides->heightTex = nullptr; m_Overrides->heightTextureUUID = AssetUUID::Invalid(); m_Overrides->useHeightMap = false; } ClearOverride(MatField::HeightTex); }
     void ClearARMTexture() { if (m_Overrides) { m_Overrides->armTex = nullptr; m_Overrides->armTextureUUID = AssetUUID::Invalid(); m_Overrides->useARMMap = false; } ClearOverride(MatField::ARMTex); }
+    void ClearEmissiveTexture() { if (m_Overrides) { m_Overrides->emissiveTex = nullptr; m_Overrides->emissiveTextureUUID = AssetUUID::Invalid(); m_Overrides->useEmissiveMap = false; } ClearOverride(MatField::EmissiveTex); }
 
     void SetAlbedoColor(const glm::vec4& v) { EnsureOverrides().albedoColor = v; SetOverride(MatField::AlbedoColor); }
     void SetEmissiveColor(const glm::vec3& v) { EnsureOverrides().emissiveColor = v; SetOverride(MatField::EmissiveColor); }
@@ -188,6 +193,7 @@ public:
     bool UsesRoughnessMap() const { return IsOverridden(MatField::RoughnessTex) ? m_Overrides->useRoughnessMap : (m_SourceAsset ? m_SourceAsset->useRoughnessMap : false); }
     bool UsesAOMap() const { return IsOverridden(MatField::AOTex) ? m_Overrides->useAOMap : (m_SourceAsset ? m_SourceAsset->useAOMap : false); }
     bool UsesHeightMap() const { return IsOverridden(MatField::HeightTex) ? m_Overrides->useHeightMap : (m_SourceAsset ? m_SourceAsset->useHeightMap : false); }
+    bool UsesEmissiveMap() const { return IsOverridden(MatField::EmissiveTex) ? m_Overrides->useEmissiveMap : (m_SourceAsset ? m_SourceAsset->useEmissiveMap : false); }
 
     void ClearAlbedoColor() { ClearOverride(MatField::AlbedoColor); }
     void ClearEmissiveColor() { ClearOverride(MatField::EmissiveColor); }

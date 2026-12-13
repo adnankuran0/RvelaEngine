@@ -54,6 +54,7 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         constexpr int DIR_SHADOW_MAP_SLOT = 6;
         constexpr int POINT_SHADOW_MAP_SLOT = 7;
         constexpr int ARM_MAP_SLOT = 12;
+        constexpr int EMISSIVE_MAP_SLOT = 18;
 
         auto& env = *ctx.environment;
         auto& skybox = env.GetSkybox();
@@ -119,6 +120,7 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             bindMap("aoMap", 4, mat.usesAOMap, mat.aoTexID);
             bindMap("heightMap", 5, mat.usesHeightMap, mat.heightTexID);
             bindMap("armMap", ARM_MAP_SLOT, mat.usesARMMap, mat.armTexID);
+            bindMap("emissiveMap", EMISSIVE_MAP_SLOT, mat.usesEmissiveMap, mat.emissiveTexID);
         };
 
         auto CleanupMaterialSamplers = [&]() {

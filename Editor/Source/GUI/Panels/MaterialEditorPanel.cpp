@@ -755,6 +755,8 @@ void MaterialEditorPanel::Draw(Engine* engine)
     {
         if (UI::BeginPropertyTable("EmissiveTable"))
         {
+            DrawTextureSlot("Emissive Map", "emissive", asset->emissiveTextureUUID, asset->useEmissiveMap);
+
             UI::PropertyLabel("Color");
             float col[3] = { asset->emissiveColor.r, asset->emissiveColor.g, asset->emissiveColor.b };
             if (ImGui::ColorEdit3("##emcol", col))

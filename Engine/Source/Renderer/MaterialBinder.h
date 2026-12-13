@@ -138,6 +138,7 @@ struct MaterialBinder
         shader.setBool("useAOMap", mat.usesAOMap);
         shader.setBool("useHeightMap", mat.usesHeightMap);
         shader.setBool("useARMMap", mat.usesARMMap);
+        shader.setBool("useEmissiveMap", mat.usesEmissiveMap);
 
         auto bindSlot = [&](uint32_t unit, bool used, GLuint texID) {
             if (used)
@@ -159,6 +160,7 @@ struct MaterialBinder
         bindSlot(4, mat.usesAOMap, mat.aoTexID);
         bindSlot(5, mat.usesHeightMap, mat.heightTexID);
         bindSlot(13, mat.usesARMMap, mat.armTexID);
+        bindSlot(18, mat.usesEmissiveMap, mat.emissiveTexID);
     }
 };
 

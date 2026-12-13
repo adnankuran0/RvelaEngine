@@ -138,6 +138,7 @@ public:
     bool IsUsingAOMap() const { return m_Instance.UsesAOMap(); }
     bool IsUsingHeightMap() const { return m_Instance.UsesHeightMap(); }
     bool IsUsingARMMap() const { return m_Instance.UsesARMMap(); }
+    bool IsUsingEmissiveMap() const { return m_Instance.UsesEmissiveMap(); }
 
     Ref<TextureAsset> GetAlbedoTexture() const { return m_Instance.GetAlbedoTexture(); }
     Ref<TextureAsset> GetNormalTexture() const { return m_Instance.GetNormalTexture(); }
@@ -146,6 +147,7 @@ public:
     Ref<TextureAsset> GetAOTexture() const { return m_Instance.GetAOTexture(); }
     Ref<TextureAsset> GetHeightTexture() const { return m_Instance.GetHeightTexture(); }
     Ref<TextureAsset> GetARMTexture() const { return m_Instance.GetARMTexture(); }
+    Ref<TextureAsset> GetEmissiveTexture() const { return m_Instance.GetEmissiveTexture(); }
 
     void SetAlbedoTexture(const AssetUUID& uuid) { m_Instance.SetAlbedoTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
     void SetNormalTexture(const AssetUUID& uuid) { m_Instance.SetNormalTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
@@ -154,6 +156,7 @@ public:
     void SetAOTexture(const AssetUUID& uuid) { m_Instance.SetAOTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
     void SetHeightTexture(const AssetUUID& uuid) { m_Instance.SetHeightTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
     void SetARMTexture(const AssetUUID& uuid) { m_Instance.SetARMTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
+    void SetEmissiveTexture(const AssetUUID& uuid) { m_Instance.SetEmissiveTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
 
     void ClearAlbedoTexture() { m_Instance.ClearAlbedoTexture(); }
     void ClearNormalTexture() { m_Instance.ClearNormalTexture(); }
@@ -162,6 +165,7 @@ public:
     void ClearAOTexture() { m_Instance.ClearAOTexture(); }
     void ClearHeightTexture() { m_Instance.ClearHeightTexture(); }
     void ClearARMTexture() { m_Instance.ClearARMTexture(); }
+    void ClearEmissiveTexture() { m_Instance.ClearEmissiveTexture(); }
 
     bool GetUseARMMap() const { return m_Instance.GetUseARMMap(); }
     void SetUseARMMap(bool v) { m_Instance.SetUseARMMap(v); }

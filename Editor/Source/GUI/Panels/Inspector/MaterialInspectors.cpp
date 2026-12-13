@@ -145,6 +145,7 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				if (inst.IsOverridden(MatField::HeightTex)) { asset->heightTextureUUID = material.GetHeightTexture() ? material.GetHeightTexture()->GetUUID() : AssetUUID::Invalid(); asset->useHeightMap = material.IsUsingHeightMap(); }
 				if (inst.IsOverridden(MatField::ARMTex)) { asset->armTextureUUID = material.GetARMTexture() ? material.GetARMTexture()->GetUUID() : AssetUUID::Invalid(); asset->useARMMap = material.IsUsingARMMap(); }
 				if (inst.IsOverridden(MatField::UseARMMap)) { asset->useARMMap = material.GetUseARMMap(); }
+				if (inst.IsOverridden(MatField::EmissiveTex)) { asset->emissiveTextureUUID = material.GetEmissiveTexture() ? material.GetEmissiveTexture()->GetUUID() : AssetUUID::Invalid(); asset->useEmissiveMap = material.IsUsingEmissiveMap(); }
 
 				if (inst.IsOverridden(MatField::CustomShader)) asset->customShaderUUID = material.GetCustomShaderUUID();
 				if (inst.IsOverridden(MatField::TextureFilterMode)) asset->samplerDesc.filter = material.GetTextureFilter();
@@ -637,6 +638,8 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		{
 			if (UI::BeginPropertyTable("EmissiveTable"))
 			{
+				TextureSlot("Emissive Map", "emissive", inst.IsOverridden(MatField::EmissiveTex), material.GetEmissiveTexture(), [&](AssetUUID u) { material.SetEmissiveTexture(u); }, [&]() { material.ClearEmissiveTexture(); });
+
 				UI::PropertyLabel("Color");
 				glm::vec3 ec = material.GetEmissiveColor();
 				float col[3] = { ec.r, ec.g, ec.b };
