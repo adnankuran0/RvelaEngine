@@ -3,6 +3,7 @@
 #include "Scene.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/TransformComponent.h"
+#include <algorithm>
 
 using namespace rv;
 using json = nlohmann::json;
@@ -76,6 +77,10 @@ json Environment::Serialize()
     j["MotionBlur_Samples"] = MotionBlur_Samples;
     j["MotionBlur_MaxVelocity"] = MotionBlur_MaxVelocity;
 
+    j["PostProcess_TonemapMode"] = static_cast<int>(PostProcess_TonemapMode);
+    j["PostProcess_Gamma"] = PostProcess_Gamma;
+    j["PostProcess_Dithering"] = PostProcess_Dithering;
+
     j["PostProcess_Exposure"] = PostProcess_Exposure;
     j["PostProcess_AutoExposure"] = PostProcess_AutoExposure;
     j["PostProcess_AutoExposureMin"] = PostProcess_AutoExposureMin;
@@ -83,12 +88,37 @@ json Environment::Serialize()
     j["PostProcess_AutoExposureSpeedUp"] = PostProcess_AutoExposureSpeedUp;
     j["PostProcess_AutoExposureSpeedDown"] = PostProcess_AutoExposureSpeedDown;
     j["PostProcess_AutoExposureTarget"] = PostProcess_AutoExposureTarget;
+
+    j["PostProcess_Temperature"] = PostProcess_Temperature;
+    j["PostProcess_Tint"] = PostProcess_Tint;
+    j["PostProcess_ColorFilter"] = { PostProcess_ColorFilter.r, PostProcess_ColorFilter.g, PostProcess_ColorFilter.b };
+    j["PostProcess_HueShift"] = PostProcess_HueShift;
     j["PostProcess_Brightness"] = PostProcess_Brightness;
     j["PostProcess_Contrast"] = PostProcess_Contrast;
     j["PostProcess_Saturation"] = PostProcess_Saturation;
+
+    j["PostProcess_VignetteEnabled"] = PostProcess_VignetteEnabled;
+    j["PostProcess_VignetteColor"] = { PostProcess_VignetteColor.r, PostProcess_VignetteColor.g, PostProcess_VignetteColor.b };
     j["PostProcess_VignetteIntensity"] = PostProcess_VignetteIntensity;
     j["PostProcess_VignetteSmoothness"] = PostProcess_VignetteSmoothness;
+    j["PostProcess_VignetteRoundness"] = PostProcess_VignetteRoundness;
+
+    j["PostProcess_ChromaticAberrationEnabled"] = PostProcess_ChromaticAberrationEnabled;
     j["PostProcess_ChromaticStrength"] = PostProcess_ChromaticStrength;
+
+    j["PostProcess_FilmGrainEnabled"] = PostProcess_FilmGrainEnabled;
+    j["PostProcess_FilmGrainIntensity"] = PostProcess_FilmGrainIntensity;
+    j["PostProcess_FilmGrainResponse"] = PostProcess_FilmGrainResponse;
+
+    j["PostProcess_SharpenEnabled"] = PostProcess_SharpenEnabled;
+    j["PostProcess_SharpenIntensity"] = PostProcess_SharpenIntensity;
+
+    j["PostProcess_PixelizeEnabled"] = PostProcess_PixelizeEnabled;
+    j["PostProcess_PixelizeScale"] = PostProcess_PixelizeScale;
+    j["PostProcess_PosterizeEnabled"] = PostProcess_PosterizeEnabled;
+    j["PostProcess_PosterizeLevels"] = PostProcess_PosterizeLevels;
+    j["PostProcess_OrderedDithering"] = PostProcess_OrderedDithering;
+
     j["PostProcess_LUTEnabled"] = PostProcess_LUTEnabled;
     j["PostProcess_LUTIntensity"] = PostProcess_LUTIntensity;
     j["PostProcess_LUTUUID"] = PostProcess_LUTUUID.IsValid() ? PostProcess_LUTUUID.ToString() : "";
@@ -216,7 +246,9 @@ void Environment::Deserialize(const json& j)
     if (j.contains("Bloom"))
         Bloom = j["Bloom"];
 
-    if (j.contains("Bloom_Intensity "))
+    if (j.contains("Bloom_Intensity"))
+        Bloom_Intensity = j["Bloom_Intensity"];
+    else if (j.contains("Bloom_Intensity "))
         Bloom_Intensity = j["Bloom_Intensity "];
 
     if (j.contains("Bloom_Treshold"))
@@ -266,6 +298,18 @@ void Environment::Deserialize(const json& j)
     if (j.contains("MotionBlur_MaxVelocity"))
         MotionBlur_MaxVelocity = j["MotionBlur_MaxVelocity"];
 
+    if (j.contains("PostProcess_TonemapMode"))
+    {
+        int mode = std::clamp(j["PostProcess_TonemapMode"].get<int>(), 0, static_cast<int>(TonemapMode::Reinhard));
+        PostProcess_TonemapMode = static_cast<TonemapMode>(mode);
+    }
+
+    if (j.contains("PostProcess_Gamma"))
+        PostProcess_Gamma = j["PostProcess_Gamma"];
+
+    if (j.contains("PostProcess_Dithering"))
+        PostProcess_Dithering = j["PostProcess_Dithering"];
+
     if (j.contains("PostProcess_Exposure"))
         PostProcess_Exposure = j["PostProcess_Exposure"];
 
@@ -287,6 +331,21 @@ void Environment::Deserialize(const json& j)
     if (j.contains("PostProcess_AutoExposureTarget"))
         PostProcess_AutoExposureTarget = j["PostProcess_AutoExposureTarget"];
 
+    if (j.contains("PostProcess_Temperature"))
+        PostProcess_Temperature = j["PostProcess_Temperature"];
+
+    if (j.contains("PostProcess_Tint"))
+        PostProcess_Tint = j["PostProcess_Tint"];
+
+    if (j.contains("PostProcess_ColorFilter") && j["PostProcess_ColorFilter"].is_array() && j["PostProcess_ColorFilter"].size() >= 3)
+    {
+        auto& cf = j["PostProcess_ColorFilter"];
+        PostProcess_ColorFilter = glm::vec3(cf[0], cf[1], cf[2]);
+    }
+
+    if (j.contains("PostProcess_HueShift"))
+        PostProcess_HueShift = j["PostProcess_HueShift"];
+
     if (j.contains("PostProcess_Brightness"))
         PostProcess_Brightness = j["PostProcess_Brightness"];
 
@@ -296,14 +355,59 @@ void Environment::Deserialize(const json& j)
     if (j.contains("PostProcess_Saturation"))
         PostProcess_Saturation = j["PostProcess_Saturation"];
 
+    if (j.contains("PostProcess_VignetteEnabled"))
+        PostProcess_VignetteEnabled = j["PostProcess_VignetteEnabled"];
+
+    if (j.contains("PostProcess_VignetteColor") && j["PostProcess_VignetteColor"].is_array() && j["PostProcess_VignetteColor"].size() >= 3)
+    {
+        auto& vc = j["PostProcess_VignetteColor"];
+        PostProcess_VignetteColor = glm::vec3(vc[0], vc[1], vc[2]);
+    }
+
     if (j.contains("PostProcess_VignetteIntensity"))
         PostProcess_VignetteIntensity = j["PostProcess_VignetteIntensity"];
 
     if (j.contains("PostProcess_VignetteSmoothness"))
         PostProcess_VignetteSmoothness = j["PostProcess_VignetteSmoothness"];
 
+    if (j.contains("PostProcess_VignetteRoundness"))
+        PostProcess_VignetteRoundness = j["PostProcess_VignetteRoundness"];
+
+    if (j.contains("PostProcess_ChromaticAberrationEnabled"))
+        PostProcess_ChromaticAberrationEnabled = j["PostProcess_ChromaticAberrationEnabled"];
+
     if (j.contains("PostProcess_ChromaticStrength"))
         PostProcess_ChromaticStrength = j["PostProcess_ChromaticStrength"];
+
+    if (j.contains("PostProcess_FilmGrainEnabled"))
+        PostProcess_FilmGrainEnabled = j["PostProcess_FilmGrainEnabled"];
+
+    if (j.contains("PostProcess_FilmGrainIntensity"))
+        PostProcess_FilmGrainIntensity = j["PostProcess_FilmGrainIntensity"];
+
+    if (j.contains("PostProcess_FilmGrainResponse"))
+        PostProcess_FilmGrainResponse = j["PostProcess_FilmGrainResponse"];
+
+    if (j.contains("PostProcess_SharpenEnabled"))
+        PostProcess_SharpenEnabled = j["PostProcess_SharpenEnabled"];
+
+    if (j.contains("PostProcess_SharpenIntensity"))
+        PostProcess_SharpenIntensity = j["PostProcess_SharpenIntensity"];
+
+    if (j.contains("PostProcess_PixelizeEnabled"))
+        PostProcess_PixelizeEnabled = j["PostProcess_PixelizeEnabled"];
+
+    if (j.contains("PostProcess_PixelizeScale"))
+        PostProcess_PixelizeScale = std::clamp(j["PostProcess_PixelizeScale"].get<int>(), 1, 32);
+
+    if (j.contains("PostProcess_PosterizeEnabled"))
+        PostProcess_PosterizeEnabled = j["PostProcess_PosterizeEnabled"];
+
+    if (j.contains("PostProcess_PosterizeLevels"))
+        PostProcess_PosterizeLevels = std::clamp(j["PostProcess_PosterizeLevels"].get<int>(), 2, 256);
+
+    if (j.contains("PostProcess_OrderedDithering"))
+        PostProcess_OrderedDithering = j["PostProcess_OrderedDithering"];
 
     if (j.contains("PostProcess_LUTEnabled"))
         PostProcess_LUTEnabled = j["PostProcess_LUTEnabled"];

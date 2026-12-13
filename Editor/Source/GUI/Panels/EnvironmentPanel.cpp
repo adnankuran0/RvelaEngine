@@ -350,56 +350,6 @@ void EnvironmentPanel::Draw(Engine* engine)
         }
     }
 
-    if (ImGui::CollapsingHeader("Bloom"))
-    {
-        ImGui::Checkbox("Use Bloom", &env.Bloom);
-        ImGui::SliderFloat("Intensity##Bloom", &env.Bloom_Intensity, 0.0f, 1.0f);
-        ImGui::SliderFloat("Treshold##Bloom", &env.Bloom_Treshold, 0.0f, 1.0f);
-        ImGui::SliderFloat("Knee##Bloom", &env.Bloom_Knee, 0.0f, 1.0f);
-    }
-
-    if (ImGui::CollapsingHeader("Lens Flare"))
-    {
-        ImGui::Checkbox("Enable Lens Flare", &env.LensFlare);
-        if (env.LensFlare)
-        {
-            ImGui::SliderFloat("Intensity##LensFlare", &env.LensFlare_Intensity, 0.0f, 5.0f, "%.2f");
-            ImGui::SliderFloat("Starburst Intensity##LensFlare", &env.LensFlare_StarburstIntensity, 0.0f, 3.0f, "%.2f");
-            ImGui::SliderFloat("Anamorphic Intensity##LensFlare", &env.LensFlare_AnamorphicIntensity, 0.0f, 3.0f, "%.2f");
-            ImGui::SliderFloat("Ghost Intensity##LensFlare", &env.LensFlare_GhostIntensity, 0.0f, 3.0f, "%.2f");
-            ImGui::SliderInt("Ghost Count##LensFlare", &env.LensFlare_GhostCount, 0, 10);
-            ImGui::SliderFloat("Ghost Spacing##LensFlare", &env.LensFlare_GhostSpacing, 0.1f, 1.0f, "%.2f");
-            ImGui::SliderFloat("Halo Intensity##LensFlare", &env.LensFlare_HaloIntensity, 0.0f, 3.0f, "%.2f");
-            ImGui::SliderFloat("Halo Radius##LensFlare", &env.LensFlare_HaloRadius, 0.1f, 1.0f, "%.2f");
-            ImGui::SliderFloat("Chromatic Dispersion##LensFlare", &env.LensFlare_ChromaticDispersion, 0.0f, 0.05f, "%.4f");
-            ImGui::SliderFloat("Fade Speed##LensFlare", &env.LensFlare_FadeSpeed, 1.0f, 30.0f, "%.1f");
-
-            ImGui::Separator();
-            ImGui::Checkbox("Enable Lens Dirt", &env.LensFlare_DirtEnabled);
-            if (env.LensFlare_DirtEnabled)
-            {
-                ImGui::SliderFloat("Dirt Intensity##LensFlare", &env.LensFlare_DirtIntensity, 0.0f, 5.0f, "%.2f");
-
-                if (UI::DrawTextureSlot("##LensFlareDirt", "Dirt Texture", env.LensFlare_DirtUUID))
-                {
-                    if (!env.LensFlare_DirtUUID.IsValid())
-                        env.ClearLensFlareDirt();
-                    engine->GetActiveScene().SetDirty(true);
-                }
-            }
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Motion Blur"))
-    {
-        ImGui::Checkbox("Use Motion Blur", &env.MotionBlur);
-        if (env.MotionBlur)
-        {
-            ImGui::SliderFloat("Intensity##MotionBlur", &env.MotionBlur_Intensity, 0.0f, 2.0f, "%.2f");
-            ImGui::SliderFloat("Max Velocity##MotionBlur", &env.MotionBlur_MaxVelocity, 0.005f, 0.15f, "%.3f");
-        }
-    }
-
     if (ImGui::CollapsingHeader("Fog"))
     {
         ImGui::Checkbox("Enable Fog", &env.Fog_Enabled);
@@ -442,43 +392,199 @@ void EnvironmentPanel::Draw(Engine* engine)
 
     if (ImGui::CollapsingHeader("Post Process"))
     {
-        ImGui::Checkbox("Auto Exposure", &env.PostProcess_AutoExposure);
-        if (env.PostProcess_AutoExposure)
+        if (ImGui::TreeNodeEx("Tone Mapping", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            ImGui::SliderFloat("Exposure Compensation", &env.PostProcess_Exposure, 0.0f, 10.0f);
-            ImGui::SliderFloat("Min Exposure", &env.PostProcess_AutoExposureMin, 0.01f, 5.0f);
-            ImGui::SliderFloat("Max Exposure", &env.PostProcess_AutoExposureMax, 0.5f, 20.0f);
-            ImGui::SliderFloat("Speed Up", &env.PostProcess_AutoExposureSpeedUp, 0.1f, 10.0f);
-            ImGui::SliderFloat("Speed Down", &env.PostProcess_AutoExposureSpeedDown, 0.1f, 10.0f);
-            ImGui::SliderFloat("Target Luminance", &env.PostProcess_AutoExposureTarget, 0.01f, 1.0f);
-
-            if (env.PostProcess_AutoExposureMin > env.PostProcess_AutoExposureMax)
-                env.PostProcess_AutoExposureMax = env.PostProcess_AutoExposureMin;
-        }
-        else
-        {
-            ImGui::SliderFloat("Exposure", &env.PostProcess_Exposure, 0.0f, 10.0f);
-        }
-        ImGui::SliderFloat("Brightness", &env.PostProcess_Brightness, -1.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("Contrast", &env.PostProcess_Contrast, 0.0f, 3.0f, "%.2f");
-        ImGui::SliderFloat("Saturation", &env.PostProcess_Saturation, 0.0f, 3.0f, "%.2f");
-        ImGui::SliderFloat("Chromatic Aberration", &env.PostProcess_ChromaticStrength, 0.001f, 0.1f);
-        ImGui::SliderFloat("Vignette Intensity", &env.PostProcess_VignetteIntensity, 0.0f, 1.0f);
-        ImGui::SliderFloat("Vignette Smoothness", &env.PostProcess_VignetteSmoothness, 0.1f, 1.0f);
-
-        ImGui::Separator();
-        ImGui::TextUnformatted("Color Grading");
-        ImGui::Checkbox("Enable LUT", &env.PostProcess_LUTEnabled);
-        if (env.PostProcess_LUTEnabled)
-        {
-            ImGui::SliderFloat("LUT Contribution", &env.PostProcess_LUTIntensity, 0.0f, 1.0f, "%.2f");
-
-            if (UI::DrawTextureSlot("##PostProcessLUT", "LUT Texture", env.PostProcess_LUTUUID))
+            const char* tonemapModes[] = {
+                "None",
+                "ACES Filmic",
+                "AgX",
+                "PBR Neutral",
+                "Filmic",
+                "Reinhard"
+            };
+            int currentTonemap = static_cast<int>(env.PostProcess_TonemapMode);
+            if (ImGui::Combo("Tonemapper##PostProcess", &currentTonemap, tonemapModes, IM_ARRAYSIZE(tonemapModes)))
             {
-                if (!env.PostProcess_LUTUUID.IsValid())
-                    env.ClearLUT();
+                env.PostProcess_TonemapMode = static_cast<TonemapMode>(currentTonemap);
                 engine->GetActiveScene().SetDirty(true);
             }
+            ImGui::SliderFloat("Gamma##PostProcess", &env.PostProcess_Gamma, 1.0f, 3.0f, "%.2f");
+            ImGui::Checkbox("Dithering##PostProcess", &env.PostProcess_Dithering);
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNodeEx("Exposure", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::Checkbox("Auto Exposure##PostProcess", &env.PostProcess_AutoExposure);
+            if (env.PostProcess_AutoExposure)
+            {
+                ImGui::SliderFloat("Exposure Compensation##PostProcess", &env.PostProcess_Exposure, 0.0f, 10.0f);
+                ImGui::SliderFloat("Min Exposure##PostProcess", &env.PostProcess_AutoExposureMin, 0.01f, 5.0f);
+                ImGui::SliderFloat("Max Exposure##PostProcess", &env.PostProcess_AutoExposureMax, 0.5f, 20.0f);
+                ImGui::SliderFloat("Speed Up##PostProcess", &env.PostProcess_AutoExposureSpeedUp, 0.1f, 10.0f);
+                ImGui::SliderFloat("Speed Down##PostProcess", &env.PostProcess_AutoExposureSpeedDown, 0.1f, 10.0f);
+                ImGui::SliderFloat("Target Luminance##PostProcess", &env.PostProcess_AutoExposureTarget, 0.01f, 1.0f);
+
+                if (env.PostProcess_AutoExposureMin > env.PostProcess_AutoExposureMax)
+                    env.PostProcess_AutoExposureMax = env.PostProcess_AutoExposureMin;
+            }
+            else
+            {
+                ImGui::SliderFloat("Exposure##PostProcess", &env.PostProcess_Exposure, 0.0f, 10.0f);
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Color Grading"))
+        {
+            ImGui::TextDisabled("White Balance");
+            ImGui::Separator();
+            ImGui::SliderFloat("Temperature##PostProcess", &env.PostProcess_Temperature, -1.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Tint##PostProcess", &env.PostProcess_Tint, -1.0f, 1.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::TextDisabled("Color Adjustments");
+            ImGui::Separator();
+            ImGui::ColorEdit3("Color Filter##PostProcess", glm::value_ptr(env.PostProcess_ColorFilter));
+            ImGui::SliderFloat("Hue Shift##PostProcess", &env.PostProcess_HueShift, -180.0f, 180.0f, "%.1f deg");
+            ImGui::SliderFloat("Brightness##PostProcess", &env.PostProcess_Brightness, -1.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Contrast##PostProcess", &env.PostProcess_Contrast, 0.0f, 3.0f, "%.2f");
+            ImGui::SliderFloat("Saturation##PostProcess", &env.PostProcess_Saturation, 0.0f, 3.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::TextDisabled("Color LUT");
+            ImGui::Separator();
+            ImGui::Checkbox("Enable LUT##PostProcess", &env.PostProcess_LUTEnabled);
+            if (env.PostProcess_LUTEnabled)
+            {
+                ImGui::SliderFloat("LUT Contribution##PostProcess", &env.PostProcess_LUTIntensity, 0.0f, 1.0f, "%.2f");
+
+                if (UI::DrawTextureSlot("##PostProcessLUT", "LUT Texture", env.PostProcess_LUTUUID))
+                {
+                    if (!env.PostProcess_LUTUUID.IsValid())
+                        env.ClearLUT();
+                    engine->GetActiveScene().SetDirty(true);
+                }
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Bloom"))
+        {
+            ImGui::Checkbox("Enable Bloom##PostProcess", &env.Bloom);
+            if (env.Bloom)
+            {
+                ImGui::SliderFloat("Intensity##Bloom", &env.Bloom_Intensity, 0.0f, 3.0f, "%.2f");
+                ImGui::SliderFloat("Threshold##Bloom", &env.Bloom_Treshold, 0.0f, 5.0f, "%.2f");
+                ImGui::SliderFloat("Knee##Bloom", &env.Bloom_Knee, 0.0f, 1.0f, "%.2f");
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Lens Flare"))
+        {
+            ImGui::Checkbox("Enable Lens Flare##PostProcess", &env.LensFlare);
+            if (env.LensFlare)
+            {
+                ImGui::SliderFloat("Intensity##LensFlare", &env.LensFlare_Intensity, 0.0f, 5.0f, "%.2f");
+                ImGui::SliderFloat("Starburst Intensity##LensFlare", &env.LensFlare_StarburstIntensity, 0.0f, 3.0f, "%.2f");
+                ImGui::SliderFloat("Anamorphic Intensity##LensFlare", &env.LensFlare_AnamorphicIntensity, 0.0f, 3.0f, "%.2f");
+                ImGui::SliderFloat("Ghost Intensity##LensFlare", &env.LensFlare_GhostIntensity, 0.0f, 3.0f, "%.2f");
+                ImGui::SliderInt("Ghost Count##LensFlare", &env.LensFlare_GhostCount, 0, 10);
+                ImGui::SliderFloat("Ghost Spacing##LensFlare", &env.LensFlare_GhostSpacing, 0.1f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Halo Intensity##LensFlare", &env.LensFlare_HaloIntensity, 0.0f, 3.0f, "%.2f");
+                ImGui::SliderFloat("Halo Radius##LensFlare", &env.LensFlare_HaloRadius, 0.1f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Chromatic Dispersion##LensFlare", &env.LensFlare_ChromaticDispersion, 0.0f, 0.05f, "%.4f");
+                ImGui::SliderFloat("Fade Speed##LensFlare", &env.LensFlare_FadeSpeed, 1.0f, 30.0f, "%.1f");
+
+                ImGui::Separator();
+                ImGui::Checkbox("Enable Lens Dirt##LensFlare", &env.LensFlare_DirtEnabled);
+                if (env.LensFlare_DirtEnabled)
+                {
+                    ImGui::SliderFloat("Dirt Intensity##LensFlare", &env.LensFlare_DirtIntensity, 0.0f, 5.0f, "%.2f");
+
+                    if (UI::DrawTextureSlot("##LensFlareDirt", "Dirt Texture", env.LensFlare_DirtUUID))
+                    {
+                        if (!env.LensFlare_DirtUUID.IsValid())
+                            env.ClearLensFlareDirt();
+                        engine->GetActiveScene().SetDirty(true);
+                    }
+                }
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Motion Blur"))
+        {
+            ImGui::Checkbox("Enable Motion Blur##PostProcess", &env.MotionBlur);
+            if (env.MotionBlur)
+            {
+                ImGui::SliderFloat("Intensity##MotionBlur", &env.MotionBlur_Intensity, 0.0f, 2.0f, "%.2f");
+                ImGui::SliderFloat("Max Velocity##MotionBlur", &env.MotionBlur_MaxVelocity, 0.005f, 0.15f, "%.3f");
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Vignette"))
+        {
+            ImGui::Checkbox("Enable Vignette##PostProcess", &env.PostProcess_VignetteEnabled);
+            if (env.PostProcess_VignetteEnabled)
+            {
+                ImGui::ColorEdit3("Color##Vignette", glm::value_ptr(env.PostProcess_VignetteColor));
+                ImGui::SliderFloat("Intensity##Vignette", &env.PostProcess_VignetteIntensity, 0.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Smoothness##Vignette", &env.PostProcess_VignetteSmoothness, 0.05f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Roundness##Vignette", &env.PostProcess_VignetteRoundness, 0.0f, 1.0f, "%.2f");
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Chromatic Aberration"))
+        {
+            ImGui::Checkbox("Enable Chromatic Aberration##PostProcess", &env.PostProcess_ChromaticAberrationEnabled);
+            if (env.PostProcess_ChromaticAberrationEnabled)
+            {
+                ImGui::SliderFloat("Strength##ChromaticAberration", &env.PostProcess_ChromaticStrength, 0.0f, 0.1f, "%.4f");
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Film Grain"))
+        {
+            ImGui::Checkbox("Enable Film Grain##PostProcess", &env.PostProcess_FilmGrainEnabled);
+            if (env.PostProcess_FilmGrainEnabled)
+            {
+                ImGui::SliderFloat("Intensity##FilmGrain", &env.PostProcess_FilmGrainIntensity, 0.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("Response##FilmGrain", &env.PostProcess_FilmGrainResponse, 0.0f, 1.0f, "%.2f");
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Sharpen"))
+        {
+            ImGui::Checkbox("Enable Sharpen##PostProcess", &env.PostProcess_SharpenEnabled);
+            if (env.PostProcess_SharpenEnabled)
+            {
+                ImGui::SliderFloat("Intensity##Sharpen", &env.PostProcess_SharpenIntensity, 0.0f, 1.0f, "%.2f");
+            }
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Stylize"))
+        {
+            ImGui::Checkbox("Enable Pixelize##Stylize", &env.PostProcess_PixelizeEnabled);
+            if (env.PostProcess_PixelizeEnabled)
+            {
+                ImGui::SliderInt("Pixel Size##Stylize", &env.PostProcess_PixelizeScale, 2, 16);
+            }
+
+            ImGui::Separator();
+            ImGui::Checkbox("Enable Posterize##Stylize", &env.PostProcess_PosterizeEnabled);
+            if (env.PostProcess_PosterizeEnabled)
+            {
+                ImGui::SliderInt("Color Levels##Stylize", &env.PostProcess_PosterizeLevels, 2, 64);
+                ImGui::Checkbox("Ordered Dithering##Stylize", &env.PostProcess_OrderedDithering);
+            }
+            ImGui::TreePop();
         }
     }
 

@@ -13,6 +13,7 @@
 #include "smaa/AreaTex.h"
 #include "smaa/SearchTex.h"
 #include <algorithm>
+#include <cmath>
 
 using namespace rv;
 
@@ -64,15 +65,37 @@ void CompositePass::RefreshCompositeUniforms()
         return;
 
     m_CompositeUniforms.programID = s.ID;
+    m_CompositeUniforms.tonemapMode = s.GetUniformLocation("u_TonemapMode");
+    m_CompositeUniforms.gamma = s.GetUniformLocation("u_Gamma");
+    m_CompositeUniforms.dithering = s.GetUniformLocation("u_Dithering");
     m_CompositeUniforms.autoExposure = s.GetUniformLocation("u_AutoExposure");
     m_CompositeUniforms.exposure = s.GetUniformLocation("exposure");
+    m_CompositeUniforms.temperature = s.GetUniformLocation("u_Temperature");
+    m_CompositeUniforms.tint = s.GetUniformLocation("u_Tint");
+    m_CompositeUniforms.colorFilter = s.GetUniformLocation("u_ColorFilter");
+    m_CompositeUniforms.hueShift = s.GetUniformLocation("u_HueShift");
     m_CompositeUniforms.brightness = s.GetUniformLocation("brightness");
     m_CompositeUniforms.contrast = s.GetUniformLocation("contrast");
     m_CompositeUniforms.saturation = s.GetUniformLocation("saturation");
     m_CompositeUniforms.bloomIntensity = s.GetUniformLocation("bloomIntensity");
+    m_CompositeUniforms.chromaticAberrationEnabled = s.GetUniformLocation("u_ChromaticAberrationEnabled");
+    m_CompositeUniforms.chromaticStrength = s.GetUniformLocation("chromaticStrength");
+    m_CompositeUniforms.vignetteEnabled = s.GetUniformLocation("u_VignetteEnabled");
+    m_CompositeUniforms.vignetteColor = s.GetUniformLocation("u_VignetteColor");
     m_CompositeUniforms.vignetteIntensity = s.GetUniformLocation("vignetteIntensity");
     m_CompositeUniforms.vignetteSmoothness = s.GetUniformLocation("vignetteSmoothness");
-    m_CompositeUniforms.chromaticStrength = s.GetUniformLocation("chromaticStrength");
+    m_CompositeUniforms.vignetteRoundness = s.GetUniformLocation("u_VignetteRoundness");
+    m_CompositeUniforms.filmGrainEnabled = s.GetUniformLocation("u_FilmGrainEnabled");
+    m_CompositeUniforms.filmGrainIntensity = s.GetUniformLocation("u_FilmGrainIntensity");
+    m_CompositeUniforms.filmGrainResponse = s.GetUniformLocation("u_FilmGrainResponse");
+    m_CompositeUniforms.time = s.GetUniformLocation("u_Time");
+    m_CompositeUniforms.sharpenEnabled = s.GetUniformLocation("u_SharpenEnabled");
+    m_CompositeUniforms.sharpenIntensity = s.GetUniformLocation("u_SharpenIntensity");
+    m_CompositeUniforms.pixelizeEnabled = s.GetUniformLocation("u_PixelizeEnabled");
+    m_CompositeUniforms.pixelizeScale = s.GetUniformLocation("u_PixelizeScale");
+    m_CompositeUniforms.posterizeEnabled = s.GetUniformLocation("u_PosterizeEnabled");
+    m_CompositeUniforms.posterizeLevels = s.GetUniformLocation("u_PosterizeLevels");
+    m_CompositeUniforms.orderedDithering = s.GetUniformLocation("u_OrderedDithering");
     m_CompositeUniforms.fogEnabled = s.GetUniformLocation("u_FogEnabled");
     m_CompositeUniforms.fogColor = s.GetUniformLocation("u_FogColor");
     m_CompositeUniforms.fogDensity = s.GetUniformLocation("u_FogDensity");
@@ -324,10 +347,24 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
     Shader& compositeShader = *m_CompositeUniforms.shader;
     compositeShader.use();
 
+    if (m_CompositeUniforms.tonemapMode != -1)
+        glUniform1i(m_CompositeUniforms.tonemapMode, static_cast<int>(env.PostProcess_TonemapMode));
+    if (m_CompositeUniforms.gamma != -1)
+        glUniform1f(m_CompositeUniforms.gamma, env.PostProcess_Gamma);
+    if (m_CompositeUniforms.dithering != -1)
+        glUniform1i(m_CompositeUniforms.dithering, env.PostProcess_Dithering ? 1 : 0);
     if (m_CompositeUniforms.autoExposure != -1)
         glUniform1i(m_CompositeUniforms.autoExposure, env.PostProcess_AutoExposure ? 1 : 0);
     if (m_CompositeUniforms.exposure != -1)
         glUniform1f(m_CompositeUniforms.exposure, env.PostProcess_Exposure);
+    if (m_CompositeUniforms.temperature != -1)
+        glUniform1f(m_CompositeUniforms.temperature, env.PostProcess_Temperature);
+    if (m_CompositeUniforms.tint != -1)
+        glUniform1f(m_CompositeUniforms.tint, env.PostProcess_Tint);
+    if (m_CompositeUniforms.colorFilter != -1)
+        glUniform3f(m_CompositeUniforms.colorFilter, env.PostProcess_ColorFilter.r, env.PostProcess_ColorFilter.g, env.PostProcess_ColorFilter.b);
+    if (m_CompositeUniforms.hueShift != -1)
+        glUniform1f(m_CompositeUniforms.hueShift, env.PostProcess_HueShift);
     if (m_CompositeUniforms.brightness != -1)
         glUniform1f(m_CompositeUniforms.brightness, env.PostProcess_Brightness);
     if (m_CompositeUniforms.contrast != -1)
@@ -336,12 +373,42 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glUniform1f(m_CompositeUniforms.saturation, env.PostProcess_Saturation);
     if (m_CompositeUniforms.bloomIntensity != -1)
         glUniform1f(m_CompositeUniforms.bloomIntensity, env.Bloom ? env.Bloom_Intensity : 0.0f);
+    if (m_CompositeUniforms.chromaticAberrationEnabled != -1)
+        glUniform1i(m_CompositeUniforms.chromaticAberrationEnabled, env.PostProcess_ChromaticAberrationEnabled ? 1 : 0);
+    if (m_CompositeUniforms.chromaticStrength != -1)
+        glUniform1f(m_CompositeUniforms.chromaticStrength, env.PostProcess_ChromaticStrength);
+    if (m_CompositeUniforms.vignetteEnabled != -1)
+        glUniform1i(m_CompositeUniforms.vignetteEnabled, env.PostProcess_VignetteEnabled ? 1 : 0);
+    if (m_CompositeUniforms.vignetteColor != -1)
+        glUniform3f(m_CompositeUniforms.vignetteColor, env.PostProcess_VignetteColor.r, env.PostProcess_VignetteColor.g, env.PostProcess_VignetteColor.b);
     if (m_CompositeUniforms.vignetteIntensity != -1)
         glUniform1f(m_CompositeUniforms.vignetteIntensity, env.PostProcess_VignetteIntensity);
     if (m_CompositeUniforms.vignetteSmoothness != -1)
         glUniform1f(m_CompositeUniforms.vignetteSmoothness, env.PostProcess_VignetteSmoothness);
-    if (m_CompositeUniforms.chromaticStrength != -1)
-        glUniform1f(m_CompositeUniforms.chromaticStrength, env.PostProcess_ChromaticStrength);
+    if (m_CompositeUniforms.vignetteRoundness != -1)
+        glUniform1f(m_CompositeUniforms.vignetteRoundness, env.PostProcess_VignetteRoundness);
+    if (m_CompositeUniforms.filmGrainEnabled != -1)
+        glUniform1i(m_CompositeUniforms.filmGrainEnabled, env.PostProcess_FilmGrainEnabled ? 1 : 0);
+    if (m_CompositeUniforms.filmGrainIntensity != -1)
+        glUniform1f(m_CompositeUniforms.filmGrainIntensity, env.PostProcess_FilmGrainIntensity);
+    if (m_CompositeUniforms.filmGrainResponse != -1)
+        glUniform1f(m_CompositeUniforms.filmGrainResponse, env.PostProcess_FilmGrainResponse);
+    if (m_CompositeUniforms.time != -1)
+        glUniform1f(m_CompositeUniforms.time, static_cast<float>(std::fmod(Time::GetCurrentTime(), 1000.0)));
+    if (m_CompositeUniforms.sharpenEnabled != -1)
+        glUniform1i(m_CompositeUniforms.sharpenEnabled, env.PostProcess_SharpenEnabled ? 1 : 0);
+    if (m_CompositeUniforms.sharpenIntensity != -1)
+        glUniform1f(m_CompositeUniforms.sharpenIntensity, env.PostProcess_SharpenIntensity);
+    if (m_CompositeUniforms.pixelizeEnabled != -1)
+        glUniform1i(m_CompositeUniforms.pixelizeEnabled, env.PostProcess_PixelizeEnabled ? 1 : 0);
+    if (m_CompositeUniforms.pixelizeScale != -1)
+        glUniform1i(m_CompositeUniforms.pixelizeScale, env.PostProcess_PixelizeScale);
+    if (m_CompositeUniforms.posterizeEnabled != -1)
+        glUniform1i(m_CompositeUniforms.posterizeEnabled, env.PostProcess_PosterizeEnabled ? 1 : 0);
+    if (m_CompositeUniforms.posterizeLevels != -1)
+        glUniform1i(m_CompositeUniforms.posterizeLevels, env.PostProcess_PosterizeLevels);
+    if (m_CompositeUniforms.orderedDithering != -1)
+        glUniform1i(m_CompositeUniforms.orderedDithering, env.PostProcess_OrderedDithering ? 1 : 0);
 
     bool taaAppliedFog = false;
     if (ProjectManager::IsProjectLoaded())

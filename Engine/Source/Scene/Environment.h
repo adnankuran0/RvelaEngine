@@ -6,6 +6,16 @@
 
 namespace rv {
 
+enum class TonemapMode : int
+{
+	None = 0,
+	ACES = 1,
+	AgX = 2,
+	PBRNeutral = 3,
+	Filmic = 4,
+	Reinhard = 5
+};
+
 class Environment
 {
 public:
@@ -81,6 +91,10 @@ public:
 	int MotionBlur_Samples = 16;
 	float MotionBlur_MaxVelocity = 0.08f;
 
+	TonemapMode PostProcess_TonemapMode = TonemapMode::ACES;
+	float PostProcess_Gamma = 2.2f;
+	bool PostProcess_Dithering = true;
+
 	float PostProcess_Exposure = 1.0f;
 	bool PostProcess_AutoExposure = false;
 	float PostProcess_AutoExposureMin = 0.2f;
@@ -88,12 +102,36 @@ public:
 	float PostProcess_AutoExposureSpeedUp = 3.0f;
 	float PostProcess_AutoExposureSpeedDown = 1.0f;
 	float PostProcess_AutoExposureTarget = 0.18f;
+
+	float PostProcess_Temperature = 0.0f;
+	float PostProcess_Tint = 0.0f;
+	glm::vec3 PostProcess_ColorFilter = glm::vec3(1.0f, 1.0f, 1.0f);
+	float PostProcess_HueShift = 0.0f;
 	float PostProcess_Brightness = 0.0f;
 	float PostProcess_Contrast = 1.0f;
 	float PostProcess_Saturation = 1.0f;
+
+	bool PostProcess_VignetteEnabled = true;
+	glm::vec3 PostProcess_VignetteColor = glm::vec3(0.0f, 0.0f, 0.0f);
 	float PostProcess_VignetteIntensity = 0.25f;
 	float PostProcess_VignetteSmoothness = 0.5f;
+	float PostProcess_VignetteRoundness = 1.0f;
+
+	bool PostProcess_ChromaticAberrationEnabled = true;
 	float PostProcess_ChromaticStrength = 0.01f;
+
+	bool PostProcess_FilmGrainEnabled = false;
+	float PostProcess_FilmGrainIntensity = 0.15f;
+	float PostProcess_FilmGrainResponse = 0.8f;
+
+	bool PostProcess_SharpenEnabled = false;
+	float PostProcess_SharpenIntensity = 0.35f;
+
+	bool PostProcess_PixelizeEnabled = false;
+	int PostProcess_PixelizeScale = 4;
+	bool PostProcess_PosterizeEnabled = false;
+	int PostProcess_PosterizeLevels = 16;
+	bool PostProcess_OrderedDithering = false;
 
 	bool PostProcess_LUTEnabled = false;
 	float PostProcess_LUTIntensity = 1.0f;
@@ -188,6 +226,10 @@ public:
 		MotionBlur_Samples = other.MotionBlur_Samples;
 		MotionBlur_MaxVelocity = other.MotionBlur_MaxVelocity;
 
+		PostProcess_TonemapMode = other.PostProcess_TonemapMode;
+		PostProcess_Gamma = other.PostProcess_Gamma;
+		PostProcess_Dithering = other.PostProcess_Dithering;
+
 		PostProcess_Exposure = other.PostProcess_Exposure;
 		PostProcess_AutoExposure = other.PostProcess_AutoExposure;
 		PostProcess_AutoExposureMin = other.PostProcess_AutoExposureMin;
@@ -195,12 +237,36 @@ public:
 		PostProcess_AutoExposureSpeedUp = other.PostProcess_AutoExposureSpeedUp;
 		PostProcess_AutoExposureSpeedDown = other.PostProcess_AutoExposureSpeedDown;
 		PostProcess_AutoExposureTarget = other.PostProcess_AutoExposureTarget;
+
+		PostProcess_Temperature = other.PostProcess_Temperature;
+		PostProcess_Tint = other.PostProcess_Tint;
+		PostProcess_ColorFilter = other.PostProcess_ColorFilter;
+		PostProcess_HueShift = other.PostProcess_HueShift;
 		PostProcess_Brightness = other.PostProcess_Brightness;
 		PostProcess_Contrast = other.PostProcess_Contrast;
 		PostProcess_Saturation = other.PostProcess_Saturation;
+
+		PostProcess_VignetteEnabled = other.PostProcess_VignetteEnabled;
+		PostProcess_VignetteColor = other.PostProcess_VignetteColor;
 		PostProcess_VignetteIntensity = other.PostProcess_VignetteIntensity;
 		PostProcess_VignetteSmoothness = other.PostProcess_VignetteSmoothness;
+		PostProcess_VignetteRoundness = other.PostProcess_VignetteRoundness;
+
+		PostProcess_ChromaticAberrationEnabled = other.PostProcess_ChromaticAberrationEnabled;
 		PostProcess_ChromaticStrength = other.PostProcess_ChromaticStrength;
+
+		PostProcess_FilmGrainEnabled = other.PostProcess_FilmGrainEnabled;
+		PostProcess_FilmGrainIntensity = other.PostProcess_FilmGrainIntensity;
+		PostProcess_FilmGrainResponse = other.PostProcess_FilmGrainResponse;
+
+		PostProcess_SharpenEnabled = other.PostProcess_SharpenEnabled;
+		PostProcess_SharpenIntensity = other.PostProcess_SharpenIntensity;
+
+		PostProcess_PixelizeEnabled = other.PostProcess_PixelizeEnabled;
+		PostProcess_PixelizeScale = other.PostProcess_PixelizeScale;
+		PostProcess_PosterizeEnabled = other.PostProcess_PosterizeEnabled;
+		PostProcess_PosterizeLevels = other.PostProcess_PosterizeLevels;
+		PostProcess_OrderedDithering = other.PostProcess_OrderedDithering;
 
 		PostProcess_LUTEnabled = other.PostProcess_LUTEnabled;
 		PostProcess_LUTIntensity = other.PostProcess_LUTIntensity;
