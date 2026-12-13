@@ -17,6 +17,7 @@ public:
     ImTextureID GetThumbnail(const std::filesystem::path& path);
     void EndFrame();
 
+    void Invalidate(const std::filesystem::path& path);
     void OnDirectoryChanged();
     void Reset();
     void Shutdown();

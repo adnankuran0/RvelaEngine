@@ -13,6 +13,7 @@
 #include "Scene/Components/SceneTreeComponent.h"
 #include "Core/Log.h"
 #include "Asset/AssetManager.h"
+#include "GUI/Panels/ThumbnailCache.h"
 #include "EditorSelection.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -65,6 +66,7 @@ Ref<PrefabAsset> PrefabImporter::CreatePrefabAsset(
     auto asset = CreateRef<PrefabAsset>(uuid);
     asset->m_JSON = std::move(jsonStr);
 
+    ThumbnailCache::Get().Invalidate(path);
     return asset;
 }
 

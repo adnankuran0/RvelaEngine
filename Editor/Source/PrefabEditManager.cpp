@@ -16,6 +16,7 @@
 #include "Commands/CommandHistory.h"
 #include "Core/Log.h"
 #include "Renderer/EditorCamera.h"
+#include "GUI/Panels/ThumbnailCache.h"
 #include "Core/Path.h"
 
 namespace rv {
@@ -214,6 +215,7 @@ bool PrefabEditManager::SaveCurrentPrefab(Engine& engine)
 
     activeScene.SetDirty(false);
     AssetManager::Get().Unload(m_CurrentPrefabUUID);
+    ThumbnailCache::Get().Invalidate(m_PrefabPath);
 
     if (m_SavedMainScene)
     {

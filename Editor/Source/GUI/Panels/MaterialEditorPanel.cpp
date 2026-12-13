@@ -101,6 +101,7 @@ bool MaterialEditorPanel::SaveCurrentMaterial()
     if (success)
     {
         m_IsDirty = false;
+        ThumbnailCache::Get().Invalidate(m_CurrentMaterialPath);
     }
     return success;
 }

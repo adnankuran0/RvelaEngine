@@ -31,6 +31,7 @@
 #include "Event/MouseEvents.h"
 #include <Event/WindowEvents.h>
 #include <Render/IconLibrary.h>
+#include "GUI/Panels/ThumbnailCache.h"
 #include "EditorSettings.h"
 #include "EditorSelection.h"
 #include "Commands/CommandHistory.h"
@@ -156,6 +157,7 @@ void EditorLayer::OnDetach()
     s_CloseHookEngine = nullptr;
     AssetImportModal::Shutdown();
     StandaloneExporter::Shutdown();
+    ThumbnailCache::Get().Shutdown();
     if (!m_CurrentScenePath.empty())
     {
         EditorSettings::Get().SaveCameraForScene(m_CurrentScenePath, m_EditorCamera);
