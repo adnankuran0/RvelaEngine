@@ -50,6 +50,8 @@ public:
     EditorCamera& GetEditorCamera() { return m_EditorCamera; }
     SelectionManager& GetSelectionManager() noexcept { return m_SelectionManager; }
     void ResetLayout();
+    void ToggleMaximizeViewport();
+    bool IsViewportMaximized() const { return m_ViewportMaximized; }
 
     bool OpenProject(const std::string& projectFilePath);
 
@@ -76,6 +78,8 @@ private:
     ProfilerPanel m_ProfilerPanel;
     Viewport m_Viewport;
     std::vector<EditorPanel*> m_DockPanels;
+    bool m_ViewportMaximized = false;
+    std::unordered_map<EditorPanel*, bool> m_SavedPanelOpenStates;
 
     RenderPassHandle m_GizmoPass;
     RenderPassHandle m_SelectedEntityMaskPass;

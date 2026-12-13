@@ -1,5 +1,7 @@
 #include "editorpch.h"
 #include "InspectorUIUtils.h"
+#include "GUI/EditorUI.h"
+#include "GUI/Style.h"
 
 namespace rv::UI {
 
@@ -31,16 +33,16 @@ void PropertyLabel(const char* label)
 
 bool DrawTransformRow(const char* label, glm::vec3& values, float resetValue, float speed, float min, float max, bool isScale, bool* lockRatio)
 {
+	const ThemeTokens& tokens = GetThemeTokens();
 	ImGui::TableNextRow(ImGuiTableRowFlags_None, 26.0f);
 	ImGui::TableSetColumnIndex(0);
 	ImGui::AlignTextToFramePadding();
 
 	ImGui::PushID(label);
 
-	// Reset button
 	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.50f, 0.72f, 0.35f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.62f, 0.88f, 0.50f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tokens.AccentSubtle);
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens.AccentActive);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 	float btnH = ImGui::GetFrameHeight();
 	bool changed = false;
@@ -65,7 +67,6 @@ bool DrawTransformRow(const char* label, glm::vec3& values, float resetValue, fl
 		ImGui::OpenPopup("RowContextMenu");
 	}
 
-	// Lock
 	if (isScale && lockRatio)
 	{
 		float availCol0 = ImGui::GetContentRegionAvail().x;
@@ -78,16 +79,16 @@ bool DrawTransformRow(const char* label, glm::vec3& values, float resetValue, fl
 		bool locked = *lockRatio;
 		ImTextureID lockTex = (ImTextureID)(intptr_t)IconLibrary::Get().GetIcon(locked ? EditorIcon::LockClosed : EditorIcon::LockOpen).GetID();
 
-		ImVec4 lockBtnCol = locked ? ImVec4(0.24f, 0.45f, 0.78f, 0.65f) : ImVec4(0, 0, 0, 0);
-		ImVec4 lockBtnHov = locked ? ImVec4(0.32f, 0.55f, 0.88f, 0.85f) : ImVec4(0.55f, 0.50f, 0.72f, 0.30f);
+		ImVec4 lockBtnCol = locked ? tokens.AccentSubtle : ImVec4(0, 0, 0, 0);
+		ImVec4 lockBtnHov = locked ? tokens.Accent : tokens.Surface1;
 		ImGui::PushStyleColor(ImGuiCol_Button, lockBtnCol);
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lockBtnHov);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.40f, 0.62f, 0.95f, 0.95f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens.AccentActive);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 3.0f));
 
 		const ImVec2 iconSize(lockSize - 6.0f, lockSize - 6.0f);
-		const ImVec4 tintCol = locked ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.70f, 0.70f, 0.75f, 0.85f);
+		const ImVec4 tintCol = locked ? tokens.Text : tokens.TextMuted;
 
 		if (ImGui::ImageButton("##lockRatioBtn", lockTex, iconSize, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tintCol))
 		{
@@ -126,14 +127,11 @@ bool DrawTransformRow(const char* label, glm::vec3& values, float resetValue, fl
 		if (isScale && lockRatio)
 		{
 			ImGui::Separator();
-			if (ImGui::MenuItem("Lock Scale Proportions", nullptr, lockRatio))
-			{
-			}
+			ImGui::MenuItem("Lock Scale Proportions", nullptr, lockRatio);
 		}
 		ImGui::EndPopup();
 	}
 
-	// Values
 	ImGui::TableSetColumnIndex(1);
 
 	ImGuiStyle& style = ImGui::GetStyle();
@@ -143,40 +141,19 @@ bool DrawTransformRow(const char* label, glm::vec3& values, float resetValue, fl
 	float inputWidth = std::max((totalWidth - (buttonWidth * 3.0f) - (itemSpacing * 5.0f)) / 3.0f, 1.0f);
 
 	glm::vec3 oldVals = values;
-	bool chX = false, chY = false, chZ = false;
+	bool chX = DrawAxisControl("X", values.x, resetValue, speed, min, max, buttonWidth, inputWidth, tokens.AxisX, tokens.AxisXHover, tokens.AxisXActive);
+	if (chX && isScale && lockRatio && *lockRatio && values.x == resetValue && oldVals.x != resetValue)
+		values = glm::vec3(resetValue);
 
-	auto DrawAxis = [&](const char* axisLabel, float& val, bool& axisChanged,
-		const ImVec4& colNormal, const ImVec4& colHover, const ImVec4& colActive)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, colNormal);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colHover);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, colActive);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-		if (ImGui::Button(axisLabel, ImVec2(buttonWidth, buttonWidth)))
-		{
-			if (isScale && lockRatio && *lockRatio)
-				values = glm::vec3(resetValue);
-			else
-				val = resetValue;
-			axisChanged = true;
-		}
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(3);
-
-		ImGui::SameLine(0, 2.0f);
-		ImGui::SetNextItemWidth(inputWidth);
-		std::string dragLabel = std::string("##") + axisLabel;
-		if (ImGui::DragFloat(dragLabel.c_str(), &val, speed, min, max, "%.2f"))
-		{
-			axisChanged = true;
-		}
-	};
-
-	DrawAxis("X", values.x, chX, ImVec4(0.78f, 0.22f, 0.22f, 1.0f), ImVec4(0.90f, 0.32f, 0.32f, 1.0f), ImVec4(0.68f, 0.16f, 0.16f, 1.0f));
 	ImGui::SameLine(0, itemSpacing);
-	DrawAxis("Y", values.y, chY, ImVec4(0.22f, 0.70f, 0.22f, 1.0f), ImVec4(0.32f, 0.82f, 0.32f, 1.0f), ImVec4(0.16f, 0.60f, 0.16f, 1.0f));
+	bool chY = DrawAxisControl("Y", values.y, resetValue, speed, min, max, buttonWidth, inputWidth, tokens.AxisY, tokens.AxisYHover, tokens.AxisYActive);
+	if (chY && isScale && lockRatio && *lockRatio && values.y == resetValue && oldVals.y != resetValue)
+		values = glm::vec3(resetValue);
+
 	ImGui::SameLine(0, itemSpacing);
-	DrawAxis("Z", values.z, chZ, ImVec4(0.22f, 0.45f, 0.88f, 1.0f), ImVec4(0.32f, 0.58f, 0.98f, 1.0f), ImVec4(0.16f, 0.36f, 0.78f, 1.0f));
+	bool chZ = DrawAxisControl("Z", values.z, resetValue, speed, min, max, buttonWidth, inputWidth, tokens.AxisZ, tokens.AxisZHover, tokens.AxisZActive);
+	if (chZ && isScale && lockRatio && *lockRatio && values.z == resetValue && oldVals.z != resetValue)
+		values = glm::vec3(resetValue);
 
 	if (isScale && lockRatio && *lockRatio)
 	{
@@ -230,110 +207,12 @@ bool DrawTransformRow(const char* label, glm::vec3& values, float resetValue, fl
 
 void DrawVec3Control(const char* label, glm::vec3& values, float resetValue, float speed, float min, float max)
 {
-	ImGui::TableNextRow(ImGuiTableRowFlags_None, 24.0f);
-	ImGui::TableSetColumnIndex(0);
-	ImGui::AlignTextToFramePadding();
-
-	ImGui::PushID(label);
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.50f, 0.72f, 0.35f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.62f, 0.88f, 0.50f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-	if (ImGui::Button("R", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
-	{
-		values = glm::vec3(resetValue);
-	}
-	ImGui::PopStyleVar();
-	ImGui::PopStyleColor(3);
-
-	ImGui::SameLine(0, 4.0f);
-	ImGui::TextUnformatted(label);
-
-	ImGui::TableSetColumnIndex(1);
-
-	ImGuiStyle& style = ImGui::GetStyle();
-	float buttonWidth = ImGui::GetFrameHeight();
-	float totalWidth = ImGui::GetContentRegionAvail().x;
-	float itemSpacing = style.ItemSpacing.x;
-	float inputWidth = std::max((totalWidth - (buttonWidth * 3.0f) - (itemSpacing * 5.0f)) / 3.0f, 1.0f);
-
-	auto DrawAxis = [&](const char* axisLabel, float& val, const ImVec4& colNormal, const ImVec4& colHover, const ImVec4& colActive)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, colNormal);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colHover);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, colActive);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-		if (ImGui::Button(axisLabel, ImVec2(buttonWidth, buttonWidth)))
-			val = resetValue;
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(3);
-
-		ImGui::SameLine(0, 2.0f);
-		ImGui::SetNextItemWidth(inputWidth);
-		std::string dragLabel = std::string("##") + axisLabel;
-		ImGui::DragFloat(dragLabel.c_str(), &val, speed, min, max, "%.2f");
-	};
-
-	DrawAxis("X", values.x, ImVec4(0.75f, 0.20f, 0.20f, 1.0f), ImVec4(0.85f, 0.30f, 0.30f, 1.0f), ImVec4(0.65f, 0.15f, 0.15f, 1.0f));
-	ImGui::SameLine(0, itemSpacing);
-	DrawAxis("Y", values.y, ImVec4(0.20f, 0.70f, 0.20f, 1.0f), ImVec4(0.30f, 0.80f, 0.30f, 1.0f), ImVec4(0.15f, 0.60f, 0.15f, 1.0f));
-	ImGui::SameLine(0, itemSpacing);
-	DrawAxis("Z", values.z, ImVec4(0.20f, 0.45f, 0.85f, 1.0f), ImVec4(0.30f, 0.55f, 0.95f, 1.0f), ImVec4(0.15f, 0.35f, 0.75f, 1.0f));
-
-	ImGui::PopID();
+	DrawVec3Row(label, values, resetValue, speed, min, max);
 }
 
 void DrawVec2Control(const char* label, glm::vec2& values, float resetValue, float speed, float min, float max)
 {
-	ImGui::TableNextRow(ImGuiTableRowFlags_None, 24.0f);
-	ImGui::TableSetColumnIndex(0);
-	ImGui::AlignTextToFramePadding();
-
-	ImGui::PushID(label);
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.50f, 0.72f, 0.35f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.62f, 0.88f, 0.50f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-	if (ImGui::Button("R", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
-	{
-		values = glm::vec2(resetValue);
-	}
-	ImGui::PopStyleVar();
-	ImGui::PopStyleColor(3);
-
-	ImGui::SameLine(0, 4.0f);
-	ImGui::TextUnformatted(label);
-
-	ImGui::TableSetColumnIndex(1);
-
-	ImGuiStyle& style = ImGui::GetStyle();
-	float buttonWidth = ImGui::GetFrameHeight();
-	float totalWidth = ImGui::GetContentRegionAvail().x;
-	float itemSpacing = style.ItemSpacing.x;
-	float inputWidth = std::max((totalWidth - (buttonWidth * 2.0f) - (itemSpacing * 3.0f)) / 2.0f, 1.0f);
-
-	auto DrawAxis = [&](const char* axisLabel, float& val, const ImVec4& colNormal, const ImVec4& colHover, const ImVec4& colActive)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, colNormal);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colHover);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, colActive);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-		if (ImGui::Button(axisLabel, ImVec2(buttonWidth, buttonWidth)))
-			val = resetValue;
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(3);
-
-		ImGui::SameLine(0, 2.0f);
-		ImGui::SetNextItemWidth(inputWidth);
-		std::string dragLabel = std::string("##") + axisLabel;
-		ImGui::DragFloat(dragLabel.c_str(), &val, speed, min, max, "%.2f");
-	};
-
-	DrawAxis("X", values.x, ImVec4(0.75f, 0.20f, 0.20f, 1.0f), ImVec4(0.85f, 0.30f, 0.30f, 1.0f), ImVec4(0.65f, 0.15f, 0.15f, 1.0f));
-	ImGui::SameLine(0, itemSpacing);
-	DrawAxis("Y", values.y, ImVec4(0.20f, 0.70f, 0.20f, 1.0f), ImVec4(0.30f, 0.80f, 0.30f, 1.0f), ImVec4(0.15f, 0.60f, 0.15f, 1.0f));
-
-	ImGui::PopID();
+	DrawVec2Row(label, values, resetValue, speed, min, max);
 }
 
 } // namespace rv::UI

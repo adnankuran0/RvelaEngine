@@ -16,6 +16,8 @@ struct EditorPanels
     ProjectSettingsPanel* projectSettings = nullptr;
     ProjectSelectorPanel* projectSelector = nullptr;
     std::function<void()> onResetLayout = nullptr;
+    std::function<void()> onToggleMaximizeViewport = nullptr;
+    bool isViewportMaximized = false;
 };
 
 class MenuBar

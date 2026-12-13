@@ -4,6 +4,8 @@
 #include "AssetImporters/ModelImporter.h"
 #include "Asset/AssetImportPipeline.h"
 #include "ImGui/imgui.h"
+#include "GUI/Style.h"
+#include "GUI/EditorToast.h"
 #include "ImGui/imgui_internal.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
@@ -664,12 +666,12 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
     if (s_SettingsDirty)
     {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.95f, 0.70f, 0.25f, 1.0f), "* Unsaved changes");
+        ImGui::TextColored(GetWarningColor(), "* Unsaved changes");
     }
     else if (!s_StatusMessage.empty())
     {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.50f, 1.0f), "%s", s_StatusMessage.c_str());
+        ImGui::TextColored(GetSuccessColor(), "%s", s_StatusMessage.c_str());
     }
 
     ImGui::PopID();

@@ -2,6 +2,7 @@
 #include "InspectorPanel.h"
 #include "Inspector/InspectorContext.h"
 #include "Inspector/InspectorHeader.h"
+#include "Inspector/InspectorUIUtils.h"
 #include "Inspector/TransformInspectors.h"
 #include "Inspector/MeshInspectors.h"
 #include "Inspector/LightInspectors.h"
@@ -17,22 +18,152 @@
 #include "Core/Engine.h"
 #include "EditorSelection.h"
 #include "Scene/SceneSerializer.h"
+#include "Scene/Components/TransformComponent.h"
 #include "Commands/CommandHistory.h"
+#include "GUI/EditorUI.h"
+#include "GUI/Style.h"
+#include "Render/IconLibrary.h"
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"
+#include <algorithm>
+#include <vector>
 
 namespace rv {
+
+void InspectorPanel::DrawMultiSelection(Scene& scene)
+{
+	entt::registry& registry = scene.GetRegistry();
+	const auto& selected = EditorSelection::Get().GetSelectedEntities();
+	const ThemeTokens& tokens = GetThemeTokens();
+
+	std::vector<entt::entity> validEntities;
+	validEntities.reserve(selected.size());
+	for (auto e : selected)
+	{
+		if (e != entt::null && registry.valid(e))
+			validEntities.push_back(e);
+	}
+
+	if (validEntities.empty())
+		return;
+
+	bool allActive = true;
+	for (auto e : validEntities)
+	{
+		if (!scene.IsEntitySelfActive(e))
+		{
+			allActive = false;
+			break;
+		}
+	}
+
+	if (ImGui::Checkbox("##MultiEntityActive", &allActive))
+	{
+		for (auto e : validEntities)
+			scene.SetEntityActive(e, allActive);
+		scene.SetDirty(true);
+	}
+	ImGui::SameLine();
+
+	PushFont(EditorFont::Heading);
+	ImGui::Text("%zu Entities Selected", validEntities.size());
+	PopFont();
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	std::vector<entt::entity> transformEntities;
+	for (auto e : validEntities)
+	{
+		if (registry.any_of<TransformComponent>(e))
+			transformEntities.push_back(e);
+	}
+
+	if (!transformEntities.empty())
+	{
+		if (UI::DrawSectionHeader("Transform (Multi-Edit)", true))
+		{
+			auto& firstTc = registry.get<TransformComponent>(transformEntities[0]);
+			glm::vec3 pos = firstTc.GetPosition();
+			glm::vec3 rot = firstTc.GetEulerRotation();
+			glm::vec3 scl = firstTc.GetScale();
+
+			glm::vec3 oldPos = pos;
+			glm::vec3 oldRot = rot;
+			glm::vec3 oldScl = scl;
+
+			if (UI::BeginPropertyTable("MultiTransformTable", 0.35f))
+			{
+				bool chPos = UI::DrawTransformRow("Position", pos, 0.0f, 0.1f, -FLT_MAX, FLT_MAX);
+				bool chRot = UI::DrawTransformRow("Rotation", rot, 0.0f, 0.5f, -FLT_MAX, FLT_MAX);
+				bool chScl = UI::DrawTransformRow("Scale", scl, 1.0f, 0.05f, 0.001f, 1000.0f);
+
+				if (chPos)
+				{
+					glm::vec3 delta = pos - oldPos;
+					for (auto e : transformEntities)
+					{
+						auto& tc = registry.get<TransformComponent>(e);
+						tc.SetPosition(tc.GetPosition() + delta);
+						tc.SetDirty();
+					}
+					scene.SetDirty(true);
+				}
+				if (chRot)
+				{
+					glm::vec3 delta = rot - oldRot;
+					for (auto e : transformEntities)
+					{
+						auto& tc = registry.get<TransformComponent>(e);
+						tc.SetEulerRotation(tc.GetEulerRotation() + delta);
+						tc.SetDirty();
+					}
+					scene.SetDirty(true);
+				}
+				if (chScl)
+				{
+					glm::vec3 delta = scl - oldScl;
+					for (auto e : transformEntities)
+					{
+						auto& tc = registry.get<TransformComponent>(e);
+						tc.SetScale(tc.GetScale() + delta);
+						tc.SetDirty();
+					}
+					scene.SetDirty(true);
+				}
+
+				UI::EndPropertyTable();
+			}
+			ImGui::TreePop();
+		}
+	}
+	else
+	{
+		ImGui::TextColored(tokens.TextMuted, "No shared Transform component across selected entities.");
+	}
+}
 
 void InspectorPanel::Draw(Engine* engine)
 {
 	if (!m_IsOpen)
 		return;
-	entt::entity selectedEntity = EditorSelection::Get().GetPrimary();
 
 	Scene& scene = engine->GetActiveScene();
+	entt::registry& registry = scene.GetRegistry();
+	const ThemeTokens& tokens = GetThemeTokens();
+
+	if (m_Locked && (m_LockedEntity == entt::null || !registry.valid(m_LockedEntity)))
+	{
+		m_Locked = false;
+		m_LockedEntity = entt::null;
+	}
+
+	entt::entity selectedEntity = m_Locked ? m_LockedEntity : EditorSelection::Get().GetPrimary();
+	const size_t selectionCount = m_Locked ? 1 : EditorSelection::Get().GetCount();
+
 	InspectorContext::SetScene(&scene);
 	InspectorContext::SetCurrentEntity(selectedEntity);
-	entt::registry& registry = scene.GetRegistry();
 
 	ImGui::Begin("Inspector", nullptr, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoCollapse);
 
@@ -48,8 +179,41 @@ void InspectorPanel::Draw(Engine* engine)
 		return;
 	}
 
+	if (selectionCount > 1)
+	{
+		DrawMultiSelection(scene);
+		ImGui::End();
+		return;
+	}
+
+	// Top utility bar: Component filter + Pin/Lock toggle
+	float btnH = ImGui::GetFrameHeight();
+	float availW = ImGui::GetContentRegionAvail().x;
+	float filterW = std::max(availW - btnH - 6.0f, 60.0f);
+	UI::DrawSearchInput("##InspectorFilter", m_ComponentFilter, sizeof(m_ComponentFilter), "Filter components...", filterW);
+	InspectorContext::SetComponentFilter(m_ComponentFilter);
+
+	ImGui::SameLine(0.0f, 6.0f);
+	ImTextureID lockTex = (ImTextureID)(intptr_t)IconLibrary::Get().GetIcon(m_Locked ? EditorIcon::LockClosed : EditorIcon::LockOpen).GetID();
+	ImGui::PushStyleColor(ImGuiCol_Button, m_Locked ? tokens.AccentSubtle : tokens.Surface0);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, m_Locked ? tokens.Accent : tokens.Surface1);
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens.AccentActive);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 3.0f));
+	if (ImGui::ImageButton("##LockInspector", lockTex, ImVec2(btnH - 6.0f, btnH - 6.0f), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), m_Locked ? tokens.Accent : tokens.TextMuted))
+	{
+		m_Locked = !m_Locked;
+		m_LockedEntity = m_Locked ? selectedEntity : entt::null;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(m_Locked ? "Inspector Locked (click to unlock)" : "Lock Inspector to current entity");
+	ImGui::PopStyleVar();
+	ImGui::PopStyleColor(3);
+
+	ImGui::Spacing();
+
 	if (!InspectorHeader::Draw(scene, selectedEntity))
 	{
+		InspectorContext::SetComponentFilter("");
 		ImGui::End();
 		return;
 	}
@@ -65,6 +229,8 @@ void InspectorPanel::Draw(Engine* engine)
 	NavigationInspectors::Draw(scene, selectedEntity);
 	TerrainInspectors::Draw(scene, selectedEntity);
 	ScriptInspectors::Draw(scene, selectedEntity);
+
+	InspectorContext::SetComponentFilter("");
 
 	ImGui::Spacing();
 	ImGui::Separator();

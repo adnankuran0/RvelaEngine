@@ -1,10 +1,9 @@
 #pragma once
 #include <unordered_map>
 #include <string>
+#include "Renderer/Texture.h"
 
 namespace rv {
-
-class Texture;
 
 enum class EditorIcon
 {

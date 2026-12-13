@@ -19,6 +19,14 @@ struct TransformClipboardData
 	bool hasVec3 = false;
 };
 
+struct ComponentClipboardData
+{
+	size_t typeHash = 0;
+	std::string typeName;
+	json data;
+	bool hasData = false;
+};
+
 class InspectorContext
 {
 public:
@@ -29,6 +37,11 @@ public:
 	static entt::entity GetCurrentEntity();
 
 	static TransformClipboardData& GetTransformClipboard();
+	static ComponentClipboardData& GetComponentClipboard();
+
+	static void SetComponentFilter(const std::string& filter);
+	static const std::string& GetComponentFilter();
+	static bool MatchesComponentFilter(const std::string& componentName);
 
 	template<typename Func>
 	static void ApplyEntityChange(entt::entity entity, const std::string& actionName, Func&& func)

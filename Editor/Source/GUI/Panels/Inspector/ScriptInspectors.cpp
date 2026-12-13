@@ -241,43 +241,16 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 						val = AssetUUID::FromString(scriptComp.propertyValues[prop.name].get<std::string>());
 					}
 
-					std::string assetName = val.IsValid() ? EditorUtils::GetAssetFileName(val) : "<Empty>";
-					std::string btnId = assetName + "##" + prop.name;
-					float totalAvail = ImGui::GetContentRegionAvail().x;
-					float clearBtnW = 22.0f;
-					float slotW = std::max(totalAvail - clearBtnW - 4.0f, 20.0f);
-
-					ImGui::Button(btnId.c_str(), ImVec2(slotW, 22.0f));
-					if (ImGui::BeginDragDropTarget())
+					AssetUUID newVal = val;
+					if (UI::DrawAssetSlot(prop.name.c_str(), "<Empty>", newVal, {}))
 					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-						{
-							std::string pathStr((const char*)payload->Data);
-							AssetUUID droppedUUID = EditorUtils::ReadUUIDFromMeta(pathStr);
-							if (!droppedUUID.IsValid())
-								droppedUUID = AssetManager::Get().GetRegistry().GetUUID(pathStr);
-
-							if (droppedUUID.IsValid())
-							{
-								InspectorContext::ApplyEntityChange(selectedEntity, "Set Script Property: " + prop.name, [&]() {
-									scriptComp.propertyValues[prop.name] = droppedUUID.ToString();
-									if (luaInstance.valid())
-										luaInstance[prop.name] = droppedUUID;
-								});
-							}
-						}
-						ImGui::EndDragDropTarget();
-					}
-
-					ImGui::SameLine(0, 4.0f);
-					std::string clearId = "X##" + prop.name;
-					if (ImGui::Button(clearId.c_str(), ImVec2(clearBtnW, 22.0f)))
-					{
-						InspectorContext::ApplyEntityChange(selectedEntity, "Clear Script Property: " + prop.name, [&]() {
-							scriptComp.propertyValues[prop.name] = AssetUUID{}.ToString();
-							if (luaInstance.valid())
-								luaInstance[prop.name] = AssetUUID{};
-						});
+						InspectorContext::ApplyEntityChange(selectedEntity,
+							newVal.IsValid() ? ("Set Script Property: " + prop.name) : ("Clear Script Property: " + prop.name),
+							[&]() {
+								scriptComp.propertyValues[prop.name] = newVal.ToString();
+								if (luaInstance.valid())
+									luaInstance[prop.name] = newVal;
+							});
 					}
 					break;
 				}
@@ -312,39 +285,11 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					}
 					const EntityUUID originalUUID = value.uuid;
 
-					std::string entityName = "<None>";
-					if (value.IsValid())
+					EntityUUID newEntityUUID = value.uuid;
+					if (UI::DrawEntityUUIDSlot(("EntityProp_" + prop.name).c_str(), "<None>", &scene, newEntityUUID))
 					{
-						const auto uuidIt = scene.GetUUIDEntityMap().find(value.uuid);
-						if (uuidIt != scene.GetUUIDEntityMap().end() && registry.valid(uuidIt->second) && registry.any_of<TagComponent>(uuidIt->second))
-							entityName = registry.get<TagComponent>(uuidIt->second).tag;
-						else
-							entityName = "<Missing Entity>";
+						value.uuid = newEntityUUID;
 					}
-
-					const float totalAvail = ImGui::GetContentRegionAvail().x;
-					constexpr float clearButtonWidth = 22.0f;
-					const float slotWidth = std::max(totalAvail - clearButtonWidth - 4.0f, 20.0f);
-					const std::string slotId = entityName + "##EntityProperty_" + prop.name;
-					ImGui::Button(slotId.c_str(), ImVec2(slotWidth, 22.0f));
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_DRAG"))
-						{
-							if (payload->DataSize == sizeof(entt::entity))
-							{
-								const entt::entity draggedEntity = *static_cast<const entt::entity*>(payload->Data);
-								if (registry.valid(draggedEntity) && registry.any_of<UUIDComponent>(draggedEntity))
-									value.uuid = registry.get<UUIDComponent>(draggedEntity).uuid;
-							}
-						}
-						ImGui::EndDragDropTarget();
-					}
-
-					ImGui::SameLine(0, 4.0f);
-					const std::string clearId = "X##EntityProperty_" + prop.name;
-					if (ImGui::Button(clearId.c_str(), ImVec2(clearButtonWidth, 22.0f)))
-						value = {};
 
 					if (value.uuid != originalUUID)
 					{

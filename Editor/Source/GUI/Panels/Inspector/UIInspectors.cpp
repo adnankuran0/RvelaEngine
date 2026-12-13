@@ -15,44 +15,12 @@ namespace rv {
 static void DrawTextureSlot(const char* label, const char* id, AssetUUID& textureUUID, entt::entity selectedEntity)
 {
 	UI::PropertyLabel(label);
-	std::string texName = "None (Texture)";
-	if (textureUUID.IsValid())
+	AssetUUID newUUID = textureUUID;
+	if (UI::DrawTextureSlot(id, "None (Texture)", newUUID))
 	{
-		std::string fn = EditorUtils::GetAssetFileName(textureUUID);
-		texName = fn.empty() ? "Texture Asset" : fn;
-	}
-
-	float clearBtnWidth = textureUUID.IsValid() ? 24.0f : 0.0f;
-	float slotWidth = textureUUID.IsValid() ? (ImGui::GetContentRegionAvail().x - clearBtnWidth - 4.0f) : -FLT_MIN;
-
-	std::string btnLabel = texName + "##" + id;
-	ImGui::Button(btnLabel.c_str(), ImVec2(slotWidth, 22.0f));
-	if (ImGui::BeginDragDropTarget())
-	{
-		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-		{
-			std::string pathStr((const char*)payload->Data);
-			AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-			if (uuid.IsValid())
-			{
-				InspectorContext::ApplyEntityChange(selectedEntity, "Assign UI Texture", [&]() {
-					textureUUID = uuid;
-				});
-			}
-		}
-		ImGui::EndDragDropTarget();
-	}
-
-	if (textureUUID.IsValid())
-	{
-		ImGui::SameLine();
-		std::string clearBtnId = "X##Clear" + std::string(id);
-		if (ImGui::Button(clearBtnId.c_str(), ImVec2(clearBtnWidth, 22.0f)))
-		{
-			InspectorContext::ApplyEntityChange(selectedEntity, "Clear UI Texture", [&]() {
-				textureUUID = AssetUUID::Invalid();
-			});
-		}
+		InspectorContext::ApplyEntityChange(selectedEntity, newUUID.IsValid() ? "Assign UI Texture" : "Clear UI Texture", [&]() {
+			textureUUID = newUUID;
+		});
 	}
 }
 

@@ -16,6 +16,8 @@
 #include <cmath>
 #include <map>
 #include "Render/IconLibrary.h"
+#include "GUI/Style.h"
+#include "GUI/EditorToast.h"
 
 namespace rv {
 
@@ -50,13 +52,43 @@ static std::vector<std::shared_ptr<Animation::IPropertyTrack>> GetVisiblePropert
     return visible;
 }
 
+bool AnimatorPanel::TrySaveActiveLibrary(Engine* engine)
+{
+    if (!engine)
+        return false;
+
+    entt::entity selectedEntity = EditorSelection::Get().GetPrimary();
+    auto& registry = engine->GetActiveScene().GetRegistry();
+    if (selectedEntity == entt::null || !registry.valid(selectedEntity) || !registry.any_of<AnimatorComponent>(selectedEntity))
+        return false;
+
+    auto& animator = registry.get<AnimatorComponent>(selectedEntity);
+    if (!animator.library || !animator.libraryUUID.IsValid())
+        return false;
+
+    auto path = AssetManager::Get().GetRegistry().GetPath(animator.libraryUUID);
+    if (path.empty())
+    {
+        LOG_WARN("Could not save Animation Library: path is empty.");
+        return false;
+    }
+
+    AnimationLibrarySerializer::Save(animator.library, path);
+    EditorToast::Success("Animation library saved");
+    return true;
+}
+
 void AnimatorPanel::Draw(Engine* engine)
 {
     if (!m_IsOpen)
+    {
+        m_IsFocused = false;
         return;
+    }
     entt::entity selectedEntity = EditorSelection::Get().GetPrimary();
 
     ImGui::Begin("Animator", nullptr);
+    m_IsFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     if (m_SeqContext.lastSelectedEntity != selectedEntity) {
         m_SeqContext.ResetSelectionState();
@@ -201,21 +233,8 @@ void AnimatorPanel::Draw(Engine* engine)
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
 
-    static float s_SaveFeedbackTimer = 0.0f;
     if (ImGui::Button("Save Lib")) {
-        auto path = AssetManager::Get().GetRegistry().GetPath(animator.libraryUUID);
-        if (!path.empty()) {
-            AnimationLibrarySerializer::Save(animator.library, path);
-            s_SaveFeedbackTimer = 2.0f;
-        }
-        else {
-            LOG_WARN("Could not save Animation Library: path is empty.");
-        }
-    }
-    if (s_SaveFeedbackTimer > 0.0f) {
-        s_SaveFeedbackTimer -= ImGui::GetIO().DeltaTime;
-        ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "Saved!");
+        TrySaveActiveLibrary(engine);
     }
     ImGui::SameLine();
 

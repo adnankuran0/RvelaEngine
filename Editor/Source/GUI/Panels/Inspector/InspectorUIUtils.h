@@ -1,5 +1,7 @@
 #pragma once
 #include "InspectorContext.h"
+#include "GUI/EditorUI.h"
+#include "GUI/Style.h"
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"
 #include "Render/IconLibrary.h"
@@ -45,19 +47,31 @@ void DrawComponent(const std::string& name, entt::registry& registry, entt::enti
 	if (!registry.any_of<T>(entity))
 		return;
 
+	if (!InspectorContext::MatchesComponentFilter(name))
+		return;
+
 	auto& component = registry.get<T>(entity);
 	bool isRemoved = false;
+	const ThemeTokens& tokens = GetThemeTokens();
+	const size_t typeHash = typeid(T).hash_code();
 
-	ImGui::PushID((void*)typeid(T).hash_code());
+	ImGui::PushID((void*)typeHash);
 
 	ImVec2 contentRegion = ImGui::GetContentRegionAvail();
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 6.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
+	ImGui::PushStyleColor(ImGuiCol_Header, tokens.Surface0);
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, tokens.Surface1);
+	ImGui::PushStyleColor(ImGuiCol_HeaderActive, tokens.Surface2);
 
 	ImGuiTreeNodeFlags treeNodeFlags = ImGuiTreeNodeFlags_Framed |
 		ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowItemOverlap |
 		ImGuiTreeNodeFlags_FramePadding;
 
-	bool open = ImGui::TreeNodeEx((void*)typeid(T).hash_code(), treeNodeFlags, "%s", name.c_str());
+	bool open = ImGui::TreeNodeEx((void*)typeHash, treeNodeFlags, "%s", name.c_str());
+
+	ImGui::PopStyleColor(3);
+	ImGui::PopStyleVar(2);
 
 	if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 		ImGui::OpenPopup("ComponentSettings");
@@ -65,15 +79,22 @@ void DrawComponent(const std::string& name, entt::registry& registry, entt::enti
 	float lineHeight = ImGui::GetFrameHeight();
 	float buttonSize = lineHeight - 4.0f;
 
+	constexpr bool hasJsonCodec = requires(const T& c, T& m, const json& j) {
+		{ c.Serialize() } -> std::convertible_to<json>;
+		m.Deserialize(j);
+	};
+
 	if constexpr (std::is_same_v<T, TransformComponent>)
 	{
 		ImGui::SameLine(contentRegion.x - buttonSize * 2.0f - 4.0f);
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.50f, 0.72f, 0.40f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.62f, 0.88f, 0.60f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tokens.AccentSubtle);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens.AccentActive);
 		if (ImGui::Button("R##resetAllTransform", ImVec2(buttonSize, buttonSize)))
 		{
-			component.Reset();
+			InspectorContext::ApplyEntityChange(entity, "Reset Transform", [&]() {
+				component.Reset();
+			});
 		}
 		if (ImGui::IsItemHovered())
 		{
@@ -83,8 +104,8 @@ void DrawComponent(const std::string& name, entt::registry& registry, entt::enti
 
 		ImGui::SameLine(contentRegion.x - buttonSize);
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.50f, 0.72f, 0.40f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.62f, 0.88f, 0.60f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tokens.AccentSubtle);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens.AccentActive);
 		if (ImGui::Button("...", ImVec2(buttonSize, buttonSize)))
 			ImGui::OpenPopup("ComponentSettings");
 		ImGui::PopStyleColor(3);
@@ -93,20 +114,28 @@ void DrawComponent(const std::string& name, entt::registry& registry, entt::enti
 		{
 			if (ImGui::MenuItem("Reset Transform"))
 			{
-				component.Reset();
+				InspectorContext::ApplyEntityChange(entity, "Reset Transform", [&]() {
+					component.Reset();
+				});
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem("Reset Position"))
 			{
-				component.ResetPosition();
+				InspectorContext::ApplyEntityChange(entity, "Reset Position", [&]() {
+					component.ResetPosition();
+				});
 			}
 			if (ImGui::MenuItem("Reset Rotation"))
 			{
-				component.ResetRotation();
+				InspectorContext::ApplyEntityChange(entity, "Reset Rotation", [&]() {
+					component.ResetRotation();
+				});
 			}
 			if (ImGui::MenuItem("Reset Scale"))
 			{
-				component.ResetScale();
+				InspectorContext::ApplyEntityChange(entity, "Reset Scale", [&]() {
+					component.ResetScale();
+				});
 			}
 			ImGui::Separator();
 			auto& clipboard = InspectorContext::GetTransformClipboard();
@@ -119,33 +148,69 @@ void DrawComponent(const std::string& name, entt::registry& registry, entt::enti
 			}
 			if (ImGui::MenuItem("Paste Transform", nullptr, false, clipboard.hasTransform))
 			{
-				component.SetPosition(clipboard.position);
-				component.SetEulerRotation(clipboard.rotation);
-				component.SetScale(clipboard.scale);
-				component.SetDirty();
+				InspectorContext::ApplyEntityChange(entity, "Paste Transform", [&]() {
+					component.SetPosition(clipboard.position);
+					component.SetEulerRotation(clipboard.rotation);
+					component.SetScale(clipboard.scale);
+					component.SetDirty();
+				});
 			}
 			ImGui::EndPopup();
 		}
 	}
-	else if (removable)
+	else
 	{
 		ImGui::SameLine(contentRegion.x - buttonSize);
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.50f, 0.72f, 0.40f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.62f, 0.88f, 0.60f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tokens.AccentSubtle);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens.AccentActive);
 		if (ImGui::Button("...", ImVec2(buttonSize, buttonSize)))
 			ImGui::OpenPopup("ComponentSettings");
 		ImGui::PopStyleColor(3);
 
 		if (ImGui::BeginPopup("ComponentSettings"))
 		{
-			if (ImGui::MenuItem("Remove Component"))
-				isRemoved = true;
+			auto& compClip = InspectorContext::GetComponentClipboard();
+
+			if constexpr (hasJsonCodec)
+			{
+				if (ImGui::MenuItem("Copy Component"))
+				{
+					compClip.typeHash = typeHash;
+					compClip.typeName = name;
+					compClip.data = component.Serialize();
+					compClip.hasData = true;
+				}
+				const bool canPaste = compClip.hasData && compClip.typeHash == typeHash;
+				if (ImGui::MenuItem("Paste Component Values", nullptr, false, canPaste))
+				{
+					InspectorContext::ApplyEntityChange(entity, "Paste " + name, [&]() {
+						component.Deserialize(compClip.data);
+					});
+				}
+				ImGui::Separator();
+			}
+
+			if constexpr (std::is_default_constructible_v<T> && std::is_move_assignable_v<T>)
+			{
+				if (ImGui::MenuItem("Reset Component"))
+				{
+					InspectorContext::ApplyEntityChange(entity, "Reset " + name, [&]() {
+						component = T{};
+					});
+				}
+			}
+
+			if (removable)
+			{
+				if constexpr (hasJsonCodec || (std::is_default_constructible_v<T> && std::is_move_assignable_v<T>))
+					ImGui::Separator();
+				if (ImGui::MenuItem("Remove Component"))
+					isRemoved = true;
+			}
 			ImGui::EndPopup();
 		}
 	}
-
-	ImGui::PopStyleVar();
 
 	if (open)
 	{

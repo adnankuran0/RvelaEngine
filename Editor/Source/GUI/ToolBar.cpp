@@ -1,9 +1,9 @@
 #include "editorpch.h"
 #include "ToolBar.h"
+#include "EditorActions.h"
+#include "Style.h"
 #include "ImGui/imgui.h"
 #include "Core/Engine.h"
-#include "EditorSelection.h"
-#include "Commands/CommandHistory.h"
 #include "PrefabEditManager.h"
 #include "Render/IconLibrary.h"
 #include <cmath>
@@ -100,7 +100,7 @@ void ToolBar::Draw(Engine& engine)
         }
         if (ImGui::ImageButton("##PlayBtn", playIcon, icon_size, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tintWhite))
         {
-            engine.GetSceneManager().PlayScene();
+            EditorActions::PlayScene(engine);
         }
         if (inPrefabMode)
         {
@@ -127,7 +127,7 @@ void ToolBar::Draw(Engine& engine)
 
         if (ImGui::ImageButton("##PauseBtn", pauseIcon, icon_size, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tintWhite))
         {
-            engine.GetSceneManager().PauseScene();
+            EditorActions::PauseScene(engine);
         }
         ImGui::PopStyleColor(3);
         if (ImGui::IsItemHovered())
@@ -144,9 +144,7 @@ void ToolBar::Draw(Engine& engine)
 
         if (ImGui::ImageButton("##StopBtn", stopIcon, icon_size, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tintWhite))
         {
-            engine.GetSceneManager().StopScene();
-            EditorSelection::Get().Clear();
-            CommandHistory::Get().SetCurrentScene(&engine.GetActiveScene());
+            EditorActions::StopScene(engine);
         }
         ImGui::PopStyleColor(3);
         if (ImGui::IsItemHovered())

@@ -366,94 +366,11 @@ void PhysicsInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			}
 
 			UI::PropertyLabel("Connected Entity");
-			std::string connectedName = "World (Static)";
-			if (pc.connectedEntityUUID != 0)
+			EntityUUID connectedUUID = pc.connectedEntityUUID;
+			if (UI::DrawEntityUUIDSlot("##ConnectedEntitySlot", "World (Static)", &scene, connectedUUID, selectedEntity))
 			{
-				connectedName = "UUID: " + std::to_string(pc.connectedEntityUUID).substr(0, 8) + "...";
-				auto uuidView = registry.view<UUIDComponent>();
-				for (auto e : uuidView)
-				{
-					if (uuidView.get<UUIDComponent>(e).uuid == pc.connectedEntityUUID)
-					{
-						if (auto* tag = registry.try_get<TagComponent>(e))
-							connectedName = tag->tag;
-						break;
-					}
-				}
-			}
-
-			const float totalAvail = ImGui::GetContentRegionAvail().x;
-			constexpr float clearButtonWidth = 22.0f;
-			const float slotWidth = std::max(totalAvail - clearButtonWidth - 4.0f, 40.0f);
-			const std::string slotId = connectedName + "##ConnectedEntitySlot";
-
-			bool openPopup = false;
-			if (ImGui::Button(slotId.c_str(), ImVec2(slotWidth, 22.0f)))
-			{
-				openPopup = true;
-			}
-
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_DRAG"))
-				{
-					if (payload->DataSize == sizeof(entt::entity))
-					{
-						const entt::entity dragged = *static_cast<const entt::entity*>(payload->Data);
-						if (registry.valid(dragged) && registry.any_of<UUIDComponent>(dragged))
-						{
-							if (dragged != selectedEntity)
-							{
-								pc.connectedEntityUUID = registry.get<UUIDComponent>(dragged).uuid;
-								pc.SetDirty();
-							}
-						}
-					}
-				}
-				ImGui::EndDragDropTarget();
-			}
-
-			ImGui::SameLine(0, 4.0f);
-			if (ImGui::Button("X##ClearConnectedEntity", ImVec2(clearButtonWidth, 22.0f)))
-			{
-				pc.connectedEntityUUID = 0;
+				pc.connectedEntityUUID = connectedUUID;
 				pc.SetDirty();
-			}
-
-			if (openPopup)
-			{
-				ImGui::OpenPopup("SelectConnectedEntityPopup");
-			}
-
-			if (ImGui::BeginPopup("SelectConnectedEntityPopup"))
-			{
-				ImGui::TextDisabled("Select Connected Entity");
-				ImGui::Separator();
-
-				if (ImGui::Selectable("World (Static)", pc.connectedEntityUUID == 0))
-				{
-					pc.connectedEntityUUID = 0;
-					pc.SetDirty();
-				}
-
-				ImGui::Separator();
-				auto bodyView = registry.view<UUIDComponent, TagComponent>();
-				for (auto e : bodyView)
-				{
-					if (e == selectedEntity) continue;
-
-					const auto& uuidComp = bodyView.get<UUIDComponent>(e);
-					const auto& tagComp = bodyView.get<TagComponent>(e);
-
-					bool isSelected = (pc.connectedEntityUUID == uuidComp.uuid);
-					std::string label = tagComp.tag + "##" + std::to_string(uuidComp.uuid);
-					if (ImGui::Selectable(label.c_str(), isSelected))
-					{
-						pc.connectedEntityUUID = uuidComp.uuid;
-						pc.SetDirty();
-					}
-				}
-				ImGui::EndPopup();
 			}
 
 			UI::PropertyLabel("Space");

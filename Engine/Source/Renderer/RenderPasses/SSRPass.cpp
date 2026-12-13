@@ -108,14 +108,26 @@ void SSRPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     auto& env = *ctx.environment;
 
-    auto i_Depth = frame.registry.Get(RenderTargetID::DepthTexture)->id;
-    auto i_Normal = frame.registry.Get(RenderTargetID::NormalTexture)->id;
-    auto i_Roughness = frame.registry.Get(RenderTargetID::RoughnessTexture)->id;
-    auto i_Metallic = frame.registry.Get(RenderTargetID::MetallicTexture)->id;
-    auto i_Screen = frame.registry.Get(RenderTargetID::ScreenTexture)->id;
-    auto i_Skybox = frame.registry.Get(RenderTargetID::SkyboxTexture)->id;
-    auto screenFBO = frame.registry.Get(RenderTargetID::ScreenBuffer)->id;
-    auto intermediateFBO = frame.registry.Get(RenderTargetID::IntermediateBuffer)->id;
+    auto* depthRes = frame.registry.Get(RenderTargetID::DepthTexture);
+    auto* normalRes = frame.registry.Get(RenderTargetID::NormalTexture);
+    auto* roughRes = frame.registry.Get(RenderTargetID::RoughnessTexture);
+    auto* metalRes = frame.registry.Get(RenderTargetID::MetallicTexture);
+    auto* screenRes = frame.registry.Get(RenderTargetID::ScreenTexture);
+    auto* skyboxRes = frame.registry.Get(RenderTargetID::SkyboxTexture);
+    auto* screenFboRes = frame.registry.Get(RenderTargetID::ScreenBuffer);
+    auto* interFboRes = frame.registry.Get(RenderTargetID::IntermediateBuffer);
+
+    if (!depthRes || !normalRes || !roughRes || !metalRes || !screenRes || !screenFboRes || !interFboRes)
+        return;
+
+    auto i_Depth = depthRes->id;
+    auto i_Normal = normalRes->id;
+    auto i_Roughness = roughRes->id;
+    auto i_Metallic = metalRes->id;
+    auto i_Screen = screenRes->id;
+    auto i_Skybox = skyboxRes ? skyboxRes->id : 0;
+    auto screenFBO = screenFboRes->id;
+    auto intermediateFBO = interFboRes->id;
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, screenFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, intermediateFBO);

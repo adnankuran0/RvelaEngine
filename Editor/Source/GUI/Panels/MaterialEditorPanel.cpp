@@ -14,6 +14,9 @@
 #include "GUI/Panels/AssetBrowserPanel.h"
 #include "EditorUtils.h"
 #include "ImGui/imgui.h"
+#include "GUI/Style.h"
+#include "GUI/EditorUI.h"
+#include "GUI/EditorToast.h"
 #include <array>
 #include <algorithm>
 
@@ -235,7 +238,8 @@ void MaterialEditorPanel::Draw(Engine* engine)
         ImGui::BeginDisabled(m_CurrentMaterial == nullptr);
         if (ImGui::Button("Save", ImVec2(saveBtnWidth, 24.0f)))
         {
-            SaveCurrentMaterial();
+            if (SaveCurrentMaterial())
+                EditorToast::Success("Material saved");
         }
         ImGui::EndDisabled();
 
@@ -252,8 +256,7 @@ void MaterialEditorPanel::Draw(Engine* engine)
                 ImGui::SetKeyboardFocusHere();
                 filterBuf[0] = '\0';
             }
-            ImGui::SetNextItemWidth(320.0f);
-            ImGui::InputTextWithHint("##MatEditorSearch", "Search material...", filterBuf, sizeof(filterBuf));
+            UI::DrawSearchInput("##MatEditorSearch", filterBuf, sizeof(filterBuf), "Search material...", 320.0f);
             ImGui::Separator();
 
             auto matList = EditorUtils::GetAvailableMaterialAssets();
@@ -323,66 +326,10 @@ void MaterialEditorPanel::Draw(Engine* engine)
 
     auto DrawTextureSlot = [&](const char* label, const char* idSuffix, AssetUUID& texUUID, bool& useMap) {
         UI::PropertyLabel(label);
-
-        std::string texName = "None (Drop Texture)";
-        if (texUUID.IsValid())
+        if (UI::DrawTextureSlot(idSuffix, "None (Drop Texture)", texUUID))
         {
-            auto p = AssetManager::Get().GetRegistry().GetPath(texUUID);
-            if (!p.empty()) texName = p.filename().string();
-            else texName = "Texture Asset";
-        }
-
-        float clearBtnWidth = texUUID.IsValid() ? 24.0f : 0.0f;
-        float btnWidth = texUUID.IsValid() ? ImGui::GetContentRegionAvail().x - clearBtnWidth - 4.0f : -FLT_MIN;
-
-        ImTextureID thumb = 0;
-        if (texUUID.IsValid())
-        {
-            auto path = AssetManager::Get().GetRegistry().GetPath(texUUID);
-            if (!path.empty())
-                thumb = ThumbnailCache::Get().GetThumbnail(path);
-        }
-
-        if (thumb != 0)
-        {
-            ImGui::Image(thumb, ImVec2(22.0f, 22.0f));
-            ImGui::SameLine();
-        }
-
-        std::string btnId = texName + "##" + idSuffix;
-        ImGui::Button(btnId.c_str(), ImVec2(btnWidth, 22.0f));
-
-        if (ImGui::BeginDragDropTarget())
-        {
-            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-            {
-                std::string pathStr((const char*)payload->Data);
-                static constexpr std::array exts = { ".png", ".jpg", ".jpeg", ".tga", ".hdr", ".rtex" };
-                bool isImage = std::any_of(exts.begin(), exts.end(), [&](const char* e) { return pathStr.ends_with(e); });
-                if (isImage)
-                {
-                    AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-                    if (uuid.IsValid())
-                    {
-                        texUUID = uuid;
-                        useMap = true;
-                        MarkDirty(engine);
-                    }
-                }
-            }
-            ImGui::EndDragDropTarget();
-        }
-
-        if (texUUID.IsValid())
-        {
-            ImGui::SameLine();
-            std::string clearId = "X##" + std::string(idSuffix);
-            if (ImGui::Button(clearId.c_str(), ImVec2(22.0f, 22.0f)))
-            {
-                texUUID = AssetUUID::Invalid();
-                useMap = false;
-                MarkDirty(engine);
-            }
+            useMap = texUUID.IsValid();
+            MarkDirty(engine);
         }
     };
 

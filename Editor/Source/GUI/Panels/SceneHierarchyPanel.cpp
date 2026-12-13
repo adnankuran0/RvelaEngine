@@ -1,5 +1,8 @@
 #include "editorpch.h"
 #include "SceneHierarchyPanel.h"
+#include "EditorActions.h"
+#include "GUI/EditorUI.h"
+#include "GUI/Style.h"
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"
 #include "AssetImporters/PrefabImporter.h"
@@ -189,114 +192,46 @@ void SceneHierarchyPanel::Draw(Engine* engine)
     ImGui::Begin("Scene Hierarchy", nullptr, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoCollapse);
 
     static char searchFilter[128] = "";
+    const ThemeTokens& tokens = GetThemeTokens();
 
+    float btnH = ImGui::GetFrameHeight();
     float quickAddBtnWidth = 26.0f;
-    float searchWidth = ImGui::GetContentRegionAvail().x - quickAddBtnWidth - 6.0f;
+    float expandBtnWidth = 24.0f;
+    float searchWidth = std::max(ImGui::GetContentRegionAvail().x - quickAddBtnWidth - expandBtnWidth * 2.0f - 18.0f, 60.0f);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 4.0f));
+    UI::DrawSearchInput("##HierarchySearch", searchFilter, sizeof(searchFilter), "Search Entities...", searchWidth);
 
-    ImGui::SetNextItemWidth(searchWidth);
-    ImGui::InputTextWithHint("##HierarchySearch", "Search Entities...", searchFilter, sizeof(searchFilter));
+    ImGui::SameLine(0.0f, 4.0f);
+    int expandAction = 0; // 1 = expand all, -1 = collapse all
+    if (ImGui::Button("v##ExpandAll", ImVec2(expandBtnWidth, btnH)))
+        expandAction = 1;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Expand All");
 
-    if (searchFilter[0] != '\0')
-    {
-        ImGui::SameLine(searchWidth - 20.0f);
-        if (ImGui::SmallButton("x##ClearSearch"))
-            searchFilter[0] = '\0';
-    }
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button(">##CollapseAll", ImVec2(expandBtnWidth, btnH)))
+        expandAction = -1;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Collapse All");
 
-    ImGui::SameLine(0, 6.0f);
-    if (ImGui::Button("+##QuickAddEntity", ImVec2(quickAddBtnWidth, 0.0f)))
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button("+##QuickAddEntity", ImVec2(quickAddBtnWidth, btnH)))
     {
         ImGui::OpenPopup("HierarchyQuickAddPopup");
     }
-
-    ImGui::PopStyleVar(2); 
-
-    auto registerCreatedEntity = [&](entt::entity handle) {
-        if (handle != entt::null && registry.valid(handle))
-        {
-            if (PrefabEditManager::Get().IsInPrefabMode())
-            {
-                entt::entity pRoot = PrefabEditManager::Get().GetPrefabRootEntity();
-                if (pRoot != entt::null && registry.valid(pRoot) && handle != pRoot && scene.GetParent(handle) == rootEntity)
-                {
-                    scene.SetParent(handle, pRoot);
-                }
-            }
-            CommandHistory::Get().Execute(std::make_unique<CreateEntityCommand>(&scene, handle));
-            selectSingle(handle);
-        }
-    };
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Create Entity");
 
     if (ImGui::BeginPopup("HierarchyQuickAddPopup"))
     {
-        if (ImGui::MenuItem("Create Empty Entity"))
+        EntityCreationOptions opts;
+        if (PrefabEditManager::Get().IsInPrefabMode())
         {
-            registerCreatedEntity(scene.CreateEntity("New Entity"));
+            entt::entity pRoot = PrefabEditManager::Get().GetPrefabRootEntity();
+            if (pRoot != entt::null && registry.valid(pRoot))
+                opts.parent = pRoot;
         }
-        if (ImGui::MenuItem("Camera"))
-        {
-            entt::entity cam = scene.CreateEntity("Camera");
-            scene.AddComponent<CameraComponent>(cam);
-            registerCreatedEntity(cam);
-        }
-        if (ImGui::BeginMenu("3D Objects"))
-        {
-            if (ImGui::MenuItem("Cube")) registerCreatedEntity(LoadPrimitive(scene, "Cube").GetHandle());
-            if (ImGui::MenuItem("Sphere")) registerCreatedEntity(LoadPrimitive(scene, "Sphere").GetHandle());
-            if (ImGui::MenuItem("Cylinder")) registerCreatedEntity(LoadPrimitive(scene, "Cylinder").GetHandle());
-            if (ImGui::MenuItem("Quad")) registerCreatedEntity(LoadPrimitive(scene, "Quad").GetHandle());
-            if (ImGui::MenuItem("Capsule")) registerCreatedEntity(LoadPrimitive(scene, "Capsule").GetHandle());
-            if (ImGui::MenuItem("Plane")) registerCreatedEntity(LoadPrimitive(scene, "Plane").GetHandle());
-            if (ImGui::MenuItem("Torus")) registerCreatedEntity(LoadPrimitive(scene, "Torus").GetHandle());
-            ImGui::Separator();
-            if (ImGui::MenuItem("Terrain")) registerCreatedEntity(TerrainInspectors::CreateTerrainEntityWithNewAsset(scene).GetHandle());
-            ImGui::EndMenu();
-        }
-        if (ImGui::BeginMenu("Lights"))
-        {
-            if (ImGui::MenuItem("Directional Light"))
-            {
-                entt::entity l = scene.CreateEntity("Directional Light");
-                scene.AddComponent<DirectionalLightComponent>(l);
-                registerCreatedEntity(l);
-            }
-            if (ImGui::MenuItem("Point Light"))
-            {
-                entt::entity l = scene.CreateEntity("Point Light");
-                scene.AddComponent<PointLightComponent>(l);
-                registerCreatedEntity(l);
-            }
-            if (ImGui::MenuItem("Spot Light"))
-            {
-                entt::entity l = scene.CreateEntity("Spot Light");
-                scene.AddComponent<SpotLightComponent>(l);
-                registerCreatedEntity(l);
-            }
-            if (ImGui::MenuItem("Reflection Probe"))
-            {
-                entt::entity l = scene.CreateEntity("Reflection Probe");
-                scene.AddComponent<ReflectionProbeComponent>(l);
-                registerCreatedEntity(l);
-            }
-            ImGui::EndMenu();
-        }
-        if (ImGui::MenuItem("Particle Emitter"))
-        {
-            Entity emitterEntity = LoadPrimitive(scene, "Quad");
-            if (emitterEntity)
-            {
-                if (emitterEntity.HasComponent<RigidbodyComponent>())
-                    emitterEntity.RemoveComponent<RigidbodyComponent>();
-                if (emitterEntity.HasComponent<ConvexHullColliderComponent>())
-                    emitterEntity.RemoveComponent<ConvexHullColliderComponent>();
-                emitterEntity.GetComponent<TagComponent>().tag = "Particle Emitter";
-                emitterEntity.AddComponent<ParticleEmitterComponent>();
-                registerCreatedEntity(emitterEntity.GetHandle());
-            }
-        }
+        EditorActions::DrawCreateEntityMenu(scene, opts);
         ImGui::EndPopup();
     }
 
@@ -355,6 +290,7 @@ void SceneHierarchyPanel::Draw(Engine* engine)
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, unselectedHover);
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(GetAccentColor().x, GetAccentColor().y, GetAccentColor().z, 0.35f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 3.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 3.0f));
 
     if (m_RenamingEntity != entt::null && !registry.valid(m_RenamingEntity))
         m_RenamingEntity = entt::null;
@@ -392,7 +328,7 @@ void SceneHierarchyPanel::Draw(Engine* engine)
             bool isRoot = (entity == rootEntity);
             const auto& children = getChildren(entity);
 
-            ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+            ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding;
 
             if (isRoot)
             {
@@ -404,8 +340,13 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                 flags |= ImGuiTreeNodeFlags_Leaf;
             }
 
-            if (!isRoot && searchFilter[0] != '\0' && !children.empty())
-                ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+            if (!isRoot && !children.empty())
+            {
+                if (expandAction != 0)
+                    ImGui::SetNextItemOpen(expandAction == 1, ImGuiCond_Always);
+                else if (searchFilter[0] != '\0')
+                    ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+            }
 
             if (!isRoot)
                 visibleOrder.push_back(entity);
@@ -572,17 +513,19 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                 }
 
                 ImVec2 dotCenter(toggleX + toggleSize * 0.5f, toggleY + toggleSize * 0.5f);
+                const bool rowHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || toggleHovered;
                 if (isSelfActive && isActiveInHierarchy)
                 {
-                    drawList->AddCircleFilled(dotCenter, 3.5f, IM_COL32(185, 185, 185, 230));
+                    if (rowHovered)
+                        drawList->AddCircleFilled(dotCenter, 3.8f, ImGui::ColorConvertFloat4ToU32(tokens.TextMuted));
                 }
                 else if (isSelfActive && !isActiveInHierarchy)
                 {
-                    drawList->AddCircle(dotCenter, 3.5f, IM_COL32(245, 158, 11, 220), 0, 1.5f);
+                    drawList->AddCircle(dotCenter, 3.8f, ImGui::ColorConvertFloat4ToU32(tokens.Warning), 0, 1.5f);
                 }
                 else
                 {
-                    drawList->AddCircle(dotCenter, 3.5f, IM_COL32(140, 140, 150, 140), 0, 1.2f);
+                    drawList->AddCircle(dotCenter, 3.8f, ImGui::ColorConvertFloat4ToU32(tokens.TextDisabled), 0, 1.4f);
                 }
 
             }
@@ -671,209 +614,9 @@ void SceneHierarchyPanel::Draw(Engine* engine)
 
                 if (ImGui::BeginMenu("Create Child Entity"))
                 {
-                    auto registerChild = [&](entt::entity child) {
-                        if (child != entt::null && registry.valid(child))
-                        {
-                            scene.SetParent(child, entity);
-                            CommandHistory::Get().Execute(std::make_unique<CreateEntityCommand>(&scene, child));
-                            selectSingle(child);
-                        }
-                    };
-
-                    if (ImGui::MenuItem("Empty Entity"))
-                    {
-                        registerChild(scene.CreateEntity("New Entity"));
-                    }
-
-                    if (ImGui::MenuItem("Camera"))
-                    {
-                        entt::entity cam = scene.CreateEntity("Camera");
-                        scene.AddComponent<CameraComponent>(cam);
-                        registerChild(cam);
-                    }
-
-                    if (ImGui::MenuItem("Particle Emitter"))
-                    {
-                        Entity emitterEntity = LoadPrimitive(scene, "Quad");
-                        if (emitterEntity)
-                        {
-                            if (emitterEntity.HasComponent<RigidbodyComponent>())
-                                emitterEntity.RemoveComponent<RigidbodyComponent>();
-                            if (emitterEntity.HasComponent<ConvexHullColliderComponent>())
-                                emitterEntity.RemoveComponent<ConvexHullColliderComponent>();
-
-                            emitterEntity.GetComponent<TagComponent>().tag = "Particle Emitter";
-                            emitterEntity.AddComponent<ParticleEmitterComponent>();
-                            registerChild(emitterEntity.GetHandle());
-                        }
-                    }
-
-                    if (ImGui::MenuItem("Audio Emitter"))
-                    {
-                        entt::entity audio = scene.CreateEntity("AudioEmitter");
-                        scene.AddComponent<AudioEmitterComponent>(audio);
-                        registerChild(audio);
-                    }
-
-                    if (ImGui::MenuItem("Decal"))
-                    {
-                        entt::entity decalEnt = scene.CreateEntity("Decal");
-                        scene.GetComponent<TransformComponent>(decalEnt).SetEulerRotation(glm::vec3(-90.0f, 0.0f, 0.0f));
-                        scene.AddComponent<DecalComponent>(decalEnt);
-                        registerChild(decalEnt);
-                    }
-
-                    if (ImGui::BeginMenu("3D Objects"))
-                    {
-                        if (ImGui::MenuItem("Cube")) registerChild(LoadPrimitive(scene, "Cube").GetHandle());
-                        if (ImGui::MenuItem("Sphere")) registerChild(LoadPrimitive(scene, "Sphere").GetHandle());
-                        if (ImGui::MenuItem("Cylinder")) registerChild(LoadPrimitive(scene, "Cylinder").GetHandle());
-                        if (ImGui::MenuItem("Quad")) registerChild(LoadPrimitive(scene, "Quad").GetHandle());
-                        if (ImGui::MenuItem("Cone")) registerChild(LoadPrimitive(scene, "Cone").GetHandle());
-                        if (ImGui::MenuItem("Capsule")) registerChild(LoadPrimitive(scene, "Capsule").GetHandle());
-                        if (ImGui::MenuItem("Torus")) registerChild(LoadPrimitive(scene, "Torus").GetHandle());
-                        if (ImGui::MenuItem("Plane")) registerChild(LoadPrimitive(scene, "Plane").GetHandle());
-                        if (ImGui::MenuItem("Monkey")) registerChild(LoadPrimitive(scene, "Monkey").GetHandle());
-                        ImGui::Separator();
-                        if (ImGui::MenuItem("Terrain")) registerChild(TerrainInspectors::CreateTerrainEntityWithNewAsset(scene).GetHandle());
-                        ImGui::EndMenu();
-                    }
-
-                    if (ImGui::BeginMenu("Lights"))
-                    {
-                        if (ImGui::MenuItem("Directional Light"))
-                        {
-                            entt::entity light = scene.CreateEntity("DirectionalLight");
-                            scene.GetComponent<TransformComponent>(light).SetEulerRotation(glm::vec3(-60.0f, -90.0f, 0.0f));
-                            scene.AddComponent<DirectionalLightComponent>(light);
-                            registerChild(light);
-                        }
-                        if (ImGui::MenuItem("Point Light"))
-                        {
-                            entt::entity light = scene.CreateEntity("PointLight");
-                            scene.AddComponent<PointLightComponent>(light);
-                            registerChild(light);
-                        }
-                        if (ImGui::MenuItem("Spot Light"))
-                        {
-                            entt::entity light = scene.CreateEntity("SpotLight");
-                            scene.GetComponent<TransformComponent>(light).SetEulerRotation(glm::vec3(-90.0f, 0.0f, 0.0f));
-                            scene.AddComponent<SpotLightComponent>(light);
-                            registerChild(light);
-                        }
-                        if (ImGui::MenuItem("Reflection Probe"))
-                        {
-                            entt::entity light = scene.CreateEntity("Reflection Probe");
-                            scene.AddComponent<ReflectionProbeComponent>(light);
-                            registerChild(light);
-                        }
-                        ImGui::EndMenu();
-                    }
-
-                    if (ImGui::BeginMenu("UI"))
-                    {
-                        if (ImGui::MenuItem("UI Canvas"))
-                        {
-                            entt::entity canvas = scene.CreateEntity("Canvas");
-                            scene.AddComponent<UICanvasComponent>(canvas);
-                            scene.AddComponent<RectTransformComponent>(canvas);
-                            registerChild(canvas);
-                        }
-                        if (ImGui::MenuItem("UI Text"))
-                        {
-                            entt::entity text = scene.CreateEntity("UI Text");
-                            scene.AddComponent<RectTransformComponent>(text);
-                            scene.AddComponent<UITextComponent>(text);
-                            registerChild(text);
-                        }
-                        if (ImGui::MenuItem("UI Button"))
-                        {
-                            entt::entity button = scene.CreateEntity("UI Button");
-                            scene.AddComponent<RectTransformComponent>(button);
-                            scene.AddComponent<UIButtonComponent>(button);
-                            registerChild(button);
-                        }
-                        if (ImGui::MenuItem("UI Image"))
-                        {
-                            entt::entity img = scene.CreateEntity("UI Image");
-                            scene.AddComponent<RectTransformComponent>(img);
-                            scene.AddComponent<UIImageComponent>(img);
-                            registerChild(img);
-                        }
-                        if (ImGui::MenuItem("UI Slider"))
-                        {
-                            entt::entity slider = scene.CreateEntity("UI Slider");
-                            scene.AddComponent<RectTransformComponent>(slider);
-                            scene.AddComponent<UISliderComponent>(slider);
-                            registerChild(slider);
-                        }
-                        if (ImGui::MenuItem("UI Progress Bar"))
-                        {
-                            entt::entity pbar = scene.CreateEntity("UI Progress Bar");
-                            scene.AddComponent<RectTransformComponent>(pbar);
-                            scene.AddComponent<UIProgressBarComponent>(pbar);
-                            registerChild(pbar);
-                        }
-                        if (ImGui::MenuItem("UI Checkbox"))
-                        {
-                            entt::entity cb = scene.CreateEntity("UI Checkbox");
-                            scene.AddComponent<RectTransformComponent>(cb);
-                            scene.AddComponent<UICheckboxComponent>(cb);
-                            registerChild(cb);
-                        }
-                        if (ImGui::MenuItem("UI Panel"))
-                        {
-                            entt::entity panel = scene.CreateEntity("UI Panel");
-                            auto& rect = scene.AddComponent<RectTransformComponent>(panel);
-                            rect.size = { 300.0f, 200.0f };
-                            scene.AddComponent<UIPanelComponent>(panel);
-                            registerChild(panel);
-                        }
-                        if (ImGui::MenuItem("UI Vertical Container"))
-                        {
-                            entt::entity vbox = scene.CreateEntity("UI Vertical Container");
-                            auto& rect = scene.AddComponent<RectTransformComponent>(vbox);
-                            rect.size = { 200.0f, 300.0f };
-                            auto& lg = scene.AddComponent<UILayoutGroupComponent>(vbox);
-                            lg.type = UILayoutType::Vertical;
-                            registerChild(vbox);
-                        }
-                        if (ImGui::MenuItem("UI Horizontal Container"))
-                        {
-                            entt::entity hbox = scene.CreateEntity("UI Horizontal Container");
-                            auto& rect = scene.AddComponent<RectTransformComponent>(hbox);
-                            rect.size = { 400.0f, 60.0f };
-                            auto& lg = scene.AddComponent<UILayoutGroupComponent>(hbox);
-                            lg.type = UILayoutType::Horizontal;
-                            registerChild(hbox);
-                        }
-                        if (ImGui::MenuItem("UI Text Input"))
-                        {
-                            entt::entity input = scene.CreateEntity("UI Text Input");
-                            auto& rect = scene.AddComponent<RectTransformComponent>(input);
-                            rect.size = { 200.0f, 36.0f };
-                            scene.AddComponent<UITextInputComponent>(input);
-                            registerChild(input);
-                        }
-                        if (ImGui::MenuItem("UI Scroll View"))
-                        {
-                            entt::entity sv = scene.CreateEntity("UI Scroll View");
-                            auto& rect = scene.AddComponent<RectTransformComponent>(sv);
-                            rect.size = { 250.0f, 200.0f };
-                            scene.AddComponent<UIScrollRectComponent>(sv);
-                            registerChild(sv);
-                        }
-                        if (ImGui::MenuItem("UI Tab Container"))
-                        {
-                            entt::entity tabs = scene.CreateEntity("UI Tab Container");
-                            auto& rect = scene.AddComponent<RectTransformComponent>(tabs);
-                            rect.size = { 350.0f, 250.0f };
-                            scene.AddComponent<UITabContainerComponent>(tabs);
-                            registerChild(tabs);
-                        }
-                        ImGui::EndMenu();
-                    }
-
+                    EntityCreationOptions opts;
+                    opts.parent = entity;
+                    EditorActions::DrawCreateEntityMenu(scene, opts);
                     ImGui::EndMenu();
                 }
 
@@ -1269,120 +1012,18 @@ void SceneHierarchyPanel::Draw(Engine* engine)
                 if (const ImGuiPayload* assetPayload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
                 {
                     std::string pathStr((const char*)assetPayload->Data);
-
-                    bool isScript = pathStr.ends_with(".lua");
-                    bool isMaterial = pathStr.ends_with(".rmat") || pathStr.ends_with(".Material");
-                    if (!isMaterial && pathStr.find('#') != std::string::npos)
+                    AssetDropKind kind = EditorActions::ClassifyAssetPath(pathStr);
+                    if (kind == AssetDropKind::Material)
                     {
-                        AssetUUID subUUID = EditorUtils::ReadUUIDFromMeta(pathStr);
-                        if (subUUID.IsValid())
-                        {
-                            auto hashPos = pathStr.find('#');
-                            auto basePath = pathStr.substr(0, hashPos);
-                            auto metaPath = AssetMeta::GetMetaPath(basePath);
-                            AssetMeta meta;
-                            if (meta.LoadFromFile(metaPath))
-                            {
-                                for (const auto& sub : meta.subAssets)
-                                {
-                                    if (sub.uuid == subUUID && sub.type == "Material")
-                                    {
-                                        isMaterial = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
+                        EditorActions::AssignMaterialToEntity(scene, entity, pathStr);
                     }
-
-                    if (isMaterial)
+                    else if (kind == AssetDropKind::Script)
                     {
-                        AssetUUID matUUID = EditorUtils::ReadUUIDFromMeta(pathStr);
-                        if (!matUUID.IsValid())
-                            matUUID = AssetManager::Get().GetRegistry().GetUUID(pathStr);
-
-                        if (matUUID.IsValid())
-                        {
-                            json before = SceneSerializer::SerializeEntity(scene, entity, false);
-                            if (scene.HasComponent<MaterialComponent>(entity))
-                            {
-                                scene.GetComponent<MaterialComponent>(entity).SetMaterial(matUUID);
-                            }
-                            else
-                            {
-                                auto& matComp = scene.AddComponent<MaterialComponent>(entity);
-                                matComp.SetMaterial(matUUID);
-                            }
-                            json after = SceneSerializer::SerializeEntity(scene, entity, false);
-
-                            if (before != after)
-                            {
-                                CommandHistory::Get().Execute(std::make_unique<EntitySnapshotCommand>(
-                                    &scene, entity, before, after, "Assign Material"));
-                                scene.SetDirty(true);
-                            }
-                            EditorSelection::Get().Select(entity);
-                        }
+                        EditorActions::AttachScriptToEntity(scene, entity, pathStr);
                     }
-                    else if (isScript)
+                    else if (kind == AssetDropKind::Prefab || kind == AssetDropKind::Terrain)
                     {
-                        auto& assetRegistry = AssetManager::Get().GetRegistry();
-                        AssetMeta scriptMeta = assetRegistry.GetOrCreateMeta(pathStr);
-                        AssetUUID scriptUUID = scriptMeta.uuid;
-                        if (!scriptUUID.IsValid())
-                            scriptUUID = EditorUtils::ReadUUIDFromMeta(pathStr);
-
-                        if (scriptUUID.IsValid())
-                        {
-                            json before = SceneSerializer::SerializeEntity(scene, entity, false);
-                            if (scene.HasComponent<ScriptComponent>(entity))
-                            {
-                                auto& scriptComp = scene.GetComponent<ScriptComponent>(entity);
-                                if (scriptComp.scriptAssetUUID != scriptUUID)
-                                {
-                                    scriptComp.scriptAssetUUID = scriptUUID;
-                                    scriptComp.propertyValues = json::object();
-                                    ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
-                                }
-                            }
-                            else
-                            {
-                                auto& scriptComp = scene.AddComponent<ScriptComponent>(entity);
-                                scriptComp.scriptAssetUUID = scriptUUID;
-                                scriptComp.propertyValues = json::object();
-                                ScriptPropertyRegistry::InvalidateScriptPropertyDefs(scriptUUID);
-                            }
-                            json after = SceneSerializer::SerializeEntity(scene, entity, false);
-
-                            if (before != after)
-                            {
-                                CommandHistory::Get().Execute(std::make_unique<EntitySnapshotCommand>(
-                                    &scene, entity, before, after, "Attach Script"));
-                                scene.SetDirty(true);
-                            }
-                            EditorSelection::Get().Select(entity);
-                        }
-                    }
-                    else
-                    {
-                        if (!pathStr.ends_with(".rprefab"))
-                        {
-                            std::filesystem::path p(pathStr);
-                            auto candidate = p;
-                            candidate.replace_extension(".rprefab");
-                            if (std::filesystem::exists(candidate))
-                                pathStr = candidate.string();
-                        }
-                        if (pathStr.ends_with(".rprefab"))
-                        {
-                            AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-                            if (uuid.IsValid())
-                            {
-                                Entity inst = scene.Instantiate(uuid, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), entity);
-                                if (inst.GetHandle() != entt::null)
-                                    EditorSelection::Get().Select(inst.GetHandle());
-                            }
-                        }
+                        EditorActions::InstantiateAssetInScene(scene, pathStr, glm::vec3(0.0f), entity);
                     }
                 }
                 ImGui::EndDragDropTarget();
@@ -1396,9 +1037,27 @@ void SceneHierarchyPanel::Draw(Engine* engine)
             }
             else if (nodeOpen)
             {
+                float guideX = itemMin.x + ImGui::GetTreeNodeToLabelSpacing() * 0.45f;
+                float guideTopY = itemMax.y;
+
                 auto childrenCopy = children;
                 for (auto child : childrenCopy)
                     DrawEntityNode(child);
+
+                if (!childrenCopy.empty())
+                {
+                    float guideBottomY = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y - ImGui::GetFrameHeight() * 0.45f;
+                    if (guideBottomY > guideTopY)
+                    {
+                        ImVec4 guideCol = tokens.TextMuted;
+                        guideCol.w = 0.45f;
+                        drawList->AddLine(
+                            ImVec2(guideX, guideTopY),
+                            ImVec2(guideX, guideBottomY),
+                            ImGui::ColorConvertFloat4ToU32(guideCol),
+                            1.5f);
+                    }
+                }
 
                 ImGui::TreePop();
             }
@@ -1468,7 +1127,7 @@ void SceneHierarchyPanel::Draw(Engine* engine)
     if (searchFilter[0] != '\0' && visibleOrder.empty())
         ImGui::TextDisabled("No entities found");
 
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(3);
 
     if (ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->Rect(), ImGui::GetID("SceneHierarchyEmptyDrop")))
@@ -1498,24 +1157,7 @@ void SceneHierarchyPanel::Draw(Engine* engine)
         if (const ImGuiPayload* assetPayload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
         {
             std::string pathStr((const char*)assetPayload->Data);
-            if (!pathStr.ends_with(".rprefab"))
-            {
-                std::filesystem::path p(pathStr);
-                auto candidate = p;
-                candidate.replace_extension(".rprefab");
-                if (std::filesystem::exists(candidate))
-                    pathStr = candidate.string();
-            }
-            if (pathStr.ends_with(".rprefab"))
-            {
-                AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-                if (uuid.IsValid())
-                {
-                    Entity inst = scene.Instantiate(uuid, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), rootEntity);
-                    if (inst.GetHandle() != entt::null)
-                        EditorSelection::Get().Select(inst.GetHandle());
-                }
-            }
+            EditorActions::InstantiateAssetInScene(scene, pathStr, glm::vec3(0.0f), rootEntity);
         }
         ImGui::EndDragDropTarget();
     }
@@ -1529,260 +1171,14 @@ void SceneHierarchyPanel::Draw(Engine* engine)
 
     if (ImGui::BeginPopupContextWindow(nullptr, ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
     {
-        if (ImGui::MenuItem("Create Entity"))
+        EntityCreationOptions opts;
+        if (PrefabEditManager::Get().IsInPrefabMode())
         {
-            registerCreatedEntity(scene.CreateEntity("New Entity"));
+            entt::entity pRoot = PrefabEditManager::Get().GetPrefabRootEntity();
+            if (pRoot != entt::null && registry.valid(pRoot))
+                opts.parent = pRoot;
         }
-
-        if (ImGui::MenuItem("Camera"))
-        {
-            entt::entity cam = scene.CreateEntity("Camera");
-            scene.AddComponent<CameraComponent>(cam);
-            registerCreatedEntity(cam);
-        }
-
-        if (ImGui::MenuItem("Particle Emitter"))
-        {
-            Entity emitterEntity = LoadPrimitive(scene, "Quad");
-            if (emitterEntity)
-            {
-                if (emitterEntity.HasComponent<RigidbodyComponent>())
-                    emitterEntity.RemoveComponent<RigidbodyComponent>();
-                if (emitterEntity.HasComponent<ConvexHullColliderComponent>())
-                    emitterEntity.RemoveComponent<ConvexHullColliderComponent>();
-
-                emitterEntity.GetComponent<TagComponent>().tag = "Particle Emitter";
-                emitterEntity.AddComponent<ParticleEmitterComponent>();
-                registerCreatedEntity(emitterEntity.GetHandle());
-            }
-        }
-
-        if (ImGui::MenuItem("Audio Emitter"))
-        {
-            entt::entity audio = scene.CreateEntity("AudioEmitter");
-            scene.AddComponent<AudioEmitterComponent>(audio);
-            registerCreatedEntity(audio);
-        }
-
-        if (ImGui::MenuItem("Decal"))
-        {
-            entt::entity decalEnt = scene.CreateEntity("Decal");
-            scene.GetComponent<TransformComponent>(decalEnt).SetEulerRotation(glm::vec3(-90.0f, 0.0f, 0.0f));
-            scene.AddComponent<DecalComponent>(decalEnt);
-            registerCreatedEntity(decalEnt);
-        }
-
-        if (ImGui::BeginMenu("Primitives"))
-        {
-            if (ImGui::MenuItem("Cube")) registerCreatedEntity(LoadPrimitive(scene, "Cube").GetHandle());
-            if (ImGui::MenuItem("Sphere")) registerCreatedEntity(LoadPrimitive(scene, "Sphere").GetHandle());
-            if (ImGui::MenuItem("Cylinder")) registerCreatedEntity(LoadPrimitive(scene, "Cylinder").GetHandle());
-            if (ImGui::MenuItem("Quad")) registerCreatedEntity(LoadPrimitive(scene, "Quad").GetHandle());
-            if (ImGui::MenuItem("Cone")) registerCreatedEntity(LoadPrimitive(scene, "Cone").GetHandle());
-            if (ImGui::MenuItem("Capsule")) registerCreatedEntity(LoadPrimitive(scene, "Capsule").GetHandle());
-            if (ImGui::MenuItem("Torus")) registerCreatedEntity(LoadPrimitive(scene, "Torus").GetHandle());
-            if (ImGui::MenuItem("Plane")) registerCreatedEntity(LoadPrimitive(scene, "Plane").GetHandle());
-            if (ImGui::MenuItem("Monkey")) registerCreatedEntity(LoadPrimitive(scene, "Monkey").GetHandle());
-            ImGui::Separator();
-            if (ImGui::MenuItem("Terrain")) registerCreatedEntity(TerrainInspectors::CreateTerrainEntityWithNewAsset(scene).GetHandle());
-            ImGui::EndMenu();
-        }
-
-        if (ImGui::BeginMenu("Lights"))
-        {
-            if (ImGui::MenuItem("Directional Light"))
-            {
-                entt::entity light = scene.CreateEntity("DirectionalLight");
-                scene.GetComponent<TransformComponent>(light).SetEulerRotation(glm::vec3(-60.0f, -90.0f, 0.0f));
-                scene.AddComponent<DirectionalLightComponent>(light);
-                registerCreatedEntity(light);
-            }
-            if (ImGui::MenuItem("Point Light"))
-            {
-                entt::entity light = scene.CreateEntity("PointLight");
-                scene.AddComponent<PointLightComponent>(light);
-                registerCreatedEntity(light);
-            }
-            if (ImGui::MenuItem("Spot Light"))
-            {
-                entt::entity light = scene.CreateEntity("SpotLight");
-                scene.GetComponent<TransformComponent>(light).SetEulerRotation(glm::vec3(-90.0f, 0.0f, 0.0f));
-                scene.AddComponent<SpotLightComponent>(light);
-                registerCreatedEntity(light);
-            }
-            if (ImGui::MenuItem("Reflection Probe"))
-            {
-                entt::entity light = scene.CreateEntity("Reflection Probe");
-                scene.AddComponent<ReflectionProbeComponent>(light);
-                registerCreatedEntity(light);
-            }
-            ImGui::EndMenu();
-        }
-
-        if (ImGui::BeginMenu("UI"))
-        {
-            if (ImGui::MenuItem("UI Canvas"))
-            {
-                entt::entity canvas = scene.CreateEntity("Canvas");
-                scene.AddComponent<UICanvasComponent>(canvas);
-                scene.AddComponent<RectTransformComponent>(canvas);
-                registerCreatedEntity(canvas);
-            }
-            if (ImGui::MenuItem("UI Text"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity text = scene.CreateEntity("UI Text");
-                scene.AddComponent<RectTransformComponent>(text);
-                scene.AddComponent<UITextComponent>(text);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(text, parent);
-                }
-                registerCreatedEntity(text);
-            }
-            if (ImGui::MenuItem("UI Button"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity button = scene.CreateEntity("UI Button");
-                scene.AddComponent<RectTransformComponent>(button);
-                scene.AddComponent<UIButtonComponent>(button);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(button, parent);
-                }
-                registerCreatedEntity(button);
-            }
-            if (ImGui::MenuItem("UI Image"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity img = scene.CreateEntity("UI Image");
-                scene.AddComponent<RectTransformComponent>(img);
-                scene.AddComponent<UIImageComponent>(img);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(img, parent);
-                }
-                registerCreatedEntity(img);
-            }
-            if (ImGui::MenuItem("UI Slider"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity slider = scene.CreateEntity("UI Slider");
-                scene.AddComponent<RectTransformComponent>(slider);
-                scene.AddComponent<UISliderComponent>(slider);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(slider, parent);
-                }
-                registerCreatedEntity(slider);
-            }
-            if (ImGui::MenuItem("UI Progress Bar"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity pbar = scene.CreateEntity("UI Progress Bar");
-                scene.AddComponent<RectTransformComponent>(pbar);
-                scene.AddComponent<UIProgressBarComponent>(pbar);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(pbar, parent);
-                }
-                registerCreatedEntity(pbar);
-            }
-            if (ImGui::MenuItem("UI Checkbox"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity cb = scene.CreateEntity("UI Checkbox");
-                scene.AddComponent<RectTransformComponent>(cb);
-                scene.AddComponent<UICheckboxComponent>(cb);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(cb, parent);
-                }
-                registerCreatedEntity(cb);
-            }
-            if (ImGui::MenuItem("UI Panel"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity panel = scene.CreateEntity("UI Panel");
-                auto& rect = scene.AddComponent<RectTransformComponent>(panel);
-                rect.size = { 300.0f, 200.0f };
-                scene.AddComponent<UIPanelComponent>(panel);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(panel, parent);
-                }
-                registerCreatedEntity(panel);
-            }
-            if (ImGui::MenuItem("UI Vertical Container"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity vbox = scene.CreateEntity("UI Vertical Container");
-                auto& rect = scene.AddComponent<RectTransformComponent>(vbox);
-                rect.size = { 200.0f, 300.0f };
-                auto& lg = scene.AddComponent<UILayoutGroupComponent>(vbox);
-                lg.type = UILayoutType::Vertical;
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(vbox, parent);
-                }
-                registerCreatedEntity(vbox);
-            }
-            if (ImGui::MenuItem("UI Horizontal Container"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity hbox = scene.CreateEntity("UI Horizontal Container");
-                auto& rect = scene.AddComponent<RectTransformComponent>(hbox);
-                rect.size = { 400.0f, 60.0f };
-                auto& lg = scene.AddComponent<UILayoutGroupComponent>(hbox);
-                lg.type = UILayoutType::Horizontal;
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(hbox, parent);
-                }
-                registerCreatedEntity(hbox);
-            }
-            if (ImGui::MenuItem("UI Text Input"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity input = scene.CreateEntity("UI Text Input");
-                auto& rect = scene.AddComponent<RectTransformComponent>(input);
-                rect.size = { 200.0f, 36.0f };
-                scene.AddComponent<UITextInputComponent>(input);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(input, parent);
-                }
-                registerCreatedEntity(input);
-            }
-            if (ImGui::MenuItem("UI Scroll View"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity sv = scene.CreateEntity("UI Scroll View");
-                auto& rect = scene.AddComponent<RectTransformComponent>(sv);
-                rect.size = { 250.0f, 200.0f };
-                scene.AddComponent<UIScrollRectComponent>(sv);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(sv, parent);
-                }
-                registerCreatedEntity(sv);
-            }
-            if (ImGui::MenuItem("UI Tab Container"))
-            {
-                entt::entity parent = EditorSelection::Get().GetPrimary();
-                entt::entity tabs = scene.CreateEntity("UI Tab Container");
-                auto& rect = scene.AddComponent<RectTransformComponent>(tabs);
-                rect.size = { 350.0f, 250.0f };
-                scene.AddComponent<UITabContainerComponent>(tabs);
-                if (registry.valid(parent) && parent != rootEntity)
-                {
-                    scene.SetParent(tabs, parent);
-                }
-                registerCreatedEntity(tabs);
-            }
-            ImGui::EndMenu();
-        }
-
+        EditorActions::DrawCreateEntityMenu(scene, opts);
         ImGui::EndPopup();
     }
 

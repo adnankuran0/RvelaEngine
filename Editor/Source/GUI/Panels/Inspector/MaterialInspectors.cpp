@@ -188,37 +188,22 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 		auto TextureSlot = [&](const char* label, const char* idSuffix, bool overridden, Ref<TextureAsset> currentTex, auto setTexFn, auto clearTexFn) {
 			UI::PropertyLabel(label);
-			float btnWidth = overridden ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
-			std::string btnText = "Texture";
-			if (currentTex)
+			AssetUUID texUUID = currentTex ? currentTex->GetUUID() : AssetUUID::Invalid();
+			if (UI::DrawTextureSlot(idSuffix, "None (Texture)", texUUID))
 			{
-				std::string fn = EditorUtils::GetAssetFileName(currentTex->GetUUID());
-				if (!fn.empty())
-					btnText = fn;
-			}
-			ImGui::Button(btnText.c_str(), ImVec2(btnWidth, 22));
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
+				if (texUUID.IsValid())
 				{
-					std::string pathStr((const char*)payload->Data);
-					static constexpr std::array exts = { ".png", ".jpg", ".jpeg", ".tga", ".hdr", ".rtex" };
-					bool isImage = std::any_of(exts.begin(), exts.end(), [&](const char* e) { return pathStr.ends_with(e); });
-					if (isImage)
-					{
-						AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-						if (uuid.IsValid())
-						{
-							InspectorContext::ApplyEntityChange(selectedEntity, "Assign Texture", [&]() {
-								setTexFn(uuid);
-							});
-						}
-						else LOG_ERROR("Could not find UUID for texture: {}", pathStr);
-					}
+					InspectorContext::ApplyEntityChange(selectedEntity, "Assign Texture", [&]() {
+						setTexFn(texUUID);
+					});
 				}
-				ImGui::EndDragDropTarget();
+				else
+				{
+					clearTexFn();
+				}
 			}
 			if (overridden) {
+				ImGui::SameLine(0.0f, 3.0f);
 				RevertButton((std::string("R##") + idSuffix).c_str(), clearTexFn);
 			}
 		};

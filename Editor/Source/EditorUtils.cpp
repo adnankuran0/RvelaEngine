@@ -392,10 +392,12 @@ AssetUUID EditorUtils::ReadUUIDFromMeta(const std::string& assetPath)
 }
 
 static tsl::robin_map<AssetUUID, std::string> s_FileNameCache;
+static tsl::robin_map<AssetUUID, std::filesystem::path> s_SourcePathCache;
 
 void EditorUtils::ClearAssetFileNameCache()
 {
     s_FileNameCache.clear();
+    s_SourcePathCache.clear();
 }
 
 std::string EditorUtils::GetAssetFileName(const AssetUUID& uuid)
@@ -415,6 +417,7 @@ std::string EditorUtils::GetAssetFileName(const AssetUUID& uuid)
         {
             std::string filename = path.filename().string();
             s_FileNameCache[uuid] = filename;
+            s_SourcePathCache[uuid] = path;
             return filename;
         }
     }
@@ -438,12 +441,14 @@ std::string EditorUtils::GetAssetFileName(const AssetUUID& uuid)
                     std::string fn = srcPath.filename().string();
 
                     s_FileNameCache[meta.uuid] = fn;
+                    s_SourcePathCache[meta.uuid] = srcPath;
                     for (const auto& sub : meta.subAssets)
                     {
                         if (sub.uuid.IsValid())
                         {
                             std::string displayName = sub.name.empty() ? fn : (fn + " : " + sub.name);
                             s_FileNameCache[sub.uuid] = displayName;
+                            s_SourcePathCache[sub.uuid] = srcPath;
                         }
                     }
                 }
@@ -458,6 +463,23 @@ std::string EditorUtils::GetAssetFileName(const AssetUUID& uuid)
     // Cache empty string to avoid rescanning filesystem for nonexistent assets
     s_FileNameCache[uuid] = "";
     return "";
+}
+
+std::filesystem::path EditorUtils::GetAssetSourcePath(const AssetUUID& uuid)
+{
+    if (!uuid.IsValid())
+        return {};
+
+    auto it = s_SourcePathCache.find(uuid);
+    if (it != s_SourcePathCache.end())
+        return it->second;
+
+    GetAssetFileName(uuid);
+    it = s_SourcePathCache.find(uuid);
+    if (it != s_SourcePathCache.end())
+        return it->second;
+
+    return {};
 }
 
 std::vector<EditorUtils::MeshAssetInfo> EditorUtils::GetAvailableMeshAssets(bool skeletal)

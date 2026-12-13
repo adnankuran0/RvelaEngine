@@ -2,6 +2,7 @@
 #include "ProfilerPanel.h"
 #include "Core/Profiler.h"
 #include "GUI/Style.h"
+#include "GUI/EditorUI.h"
 #include <imgui.h>
 #include <glad/gl.h>
 #include <cstdio>
@@ -98,8 +99,7 @@ void ProfilerPanel::DrawControls()
     ImGui::Checkbox("Sort by Share %", &m_SortByShare);
 
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(150.0f);
-    ImGui::InputTextWithHint("##ScopeFilter", "Filter scopes...", m_Filter, sizeof(m_Filter));
+    UI::DrawSearchInput("##ScopeFilter", m_Filter, sizeof(m_Filter), "Filter scopes...", 170.0f);
 
     if (isPaused)
     {

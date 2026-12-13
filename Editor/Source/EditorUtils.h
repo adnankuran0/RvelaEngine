@@ -23,6 +23,7 @@ public:
 	static bool LaunchActiveProject(Engine& engine, std::string* outError = nullptr);
 	static AssetUUID ReadUUIDFromMeta(const std::string& assetPath);
 	static std::string GetAssetFileName(const AssetUUID& uuid);
+	static std::filesystem::path GetAssetSourcePath(const AssetUUID& uuid);
 	static void ClearAssetFileNameCache();
 	static void AlignSelectedWithView(Engine& engine);
 	static void SnapSelectedToFloor(Engine& engine, bool alignWithNormal = false);

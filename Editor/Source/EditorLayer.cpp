@@ -5,6 +5,7 @@
 #include "Core/Engine.h"
 #include "GLFW/glfw3.h"
 #include "ImGui/imgui.h"
+#include "ImGui/imgui_internal.h"
 #include "ImGui/imgui_impl_glfw.h"
 #include "ImGui/imgui_impl_opengl3.h"
 #include "Renderer/RenderLayer.h"
@@ -13,7 +14,12 @@
 #include <Render/GizmoPass.h>
 #include "Input/Input.h"
 #include "EditorUtils.h"
+#include "EditorActions.h"
+#include "Build/StandaloneExporter.h"
+#include "GUI/AssetImportModal.h"
 #include "GUI/EditorFileDialog.h"
+#include "GUI/EditorModal.h"
+#include "GUI/EditorToast.h"
 #include "Scene/Components/TransformComponent.h"
 #include "AssetImporters/PrefabImporter.h"
 #include "AssetImporters/ModelImporter.h"
@@ -32,6 +38,8 @@
 #include "Asset/Types/ShaderAsset.h"
 
 using namespace rv;
+
+static Engine* s_CloseHookEngine = nullptr;
 
 EditorLayer::EditorLayer(rv::Engine* engine)
     : m_Engine(engine)
@@ -129,10 +137,25 @@ void EditorLayer::OnAttach()
 
     IconLibrary::Init();
 
+    s_CloseHookEngine = m_Engine;
+    glfwSetWindowCloseCallback(m_Engine->GetWindow().GetGLFWWindow(), [](GLFWwindow* win) {
+        if (s_CloseHookEngine && ProjectManager::IsProjectLoaded() && s_CloseHookEngine->GetActiveScene().IsDirty())
+        {
+            glfwSetWindowShouldClose(win, GLFW_FALSE);
+            Engine* eng = s_CloseHookEngine;
+            EditorModal::ConfirmUnsavedScene(*eng, [win]() {
+                glfwSetWindowShouldClose(win, GLFW_TRUE);
+            }, "quitting");
+        }
+    });
+
 }
 
 void EditorLayer::OnDetach()
 {
+    s_CloseHookEngine = nullptr;
+    AssetImportModal::Shutdown();
+    StandaloneExporter::Shutdown();
     if (!m_CurrentScenePath.empty())
     {
         EditorSettings::Get().SaveCameraForScene(m_CurrentScenePath, m_EditorCamera);
@@ -228,7 +251,7 @@ void EditorLayer::OnUpdate()
    
     ShaderAsset::CheckHotReload();
 
-    if (ProjectManager::IsProjectLoaded() && m_Engine->GetActiveScene().GetState() == SceneState::EDIT)
+    if (ProjectManager::IsProjectLoaded() && m_Engine->GetActiveScene().GetState() == SceneState::EDIT && !AssetImportModal::IsImporting())
     {
         if (m_AssetImportPipeline.CheckAndReimportModifiedAssets(AssetManager::Get().GetRegistry()))
         {
@@ -429,6 +452,7 @@ void EditorLayer::OnEvent(Event& event)
         {
             LOG_DEBUG("Shaders reloaded.");
             ShaderManager::ReloadAll();
+            EditorToast::Info("Shaders reloaded");
         }
         break;
     }
@@ -481,6 +505,8 @@ void EditorLayer::UpdateWindowMode()
 
 void EditorLayer::ResetLayout()
 {
+    m_ViewportMaximized = false;
+    m_SavedPanelOpenStates.clear();
     for (EditorPanel* panel : m_DockPanels)
     {
         if (panel == &m_ProjectSettingsPanel)
@@ -490,6 +516,39 @@ void EditorLayer::ResetLayout()
     }
 
     Dockspace::ResetLayout();
+}
+
+void EditorLayer::ToggleMaximizeViewport()
+{
+    if (!m_ViewportMaximized)
+    {
+        m_SavedPanelOpenStates.clear();
+        for (EditorPanel* panel : m_DockPanels)
+        {
+            if (panel)
+            {
+                m_SavedPanelOpenStates[panel] = panel->IsOpen();
+                if (panel != &m_Viewport)
+                    panel->Close();
+            }
+        }
+        m_Viewport.Open();
+        m_ViewportMaximized = true;
+    }
+    else
+    {
+        for (EditorPanel* panel : m_DockPanels)
+        {
+            if (panel)
+            {
+                auto it = m_SavedPanelOpenStates.find(panel);
+                if (it != m_SavedPanelOpenStates.end())
+                    panel->SetOpen(it->second);
+            }
+        }
+        m_SavedPanelOpenStates.clear();
+        m_ViewportMaximized = false;
+    }
 }
 
 bool EditorLayer::OpenProject(const std::string& projectFilePath)
@@ -554,6 +613,8 @@ void EditorLayer::Render()
         panels.projectSettings = &m_ProjectSettingsPanel;
         panels.projectSelector = &m_ProjectSelectorPanel;
         panels.onResetLayout = [this]() { ResetLayout(); };
+        panels.onToggleMaximizeViewport = [this]() { ToggleMaximizeViewport(); };
+        panels.isViewportMaximized = m_ViewportMaximized;
 
         m_MenuBar.Draw(m_Engine, m_AssetImportPipeline, panels);
          
@@ -587,6 +648,9 @@ void EditorLayer::Render()
     }
 
     EditorFileDialog::Draw();
+    AssetImportModal::Draw();
+    EditorModal::Draw();
+    EditorToast::Draw();
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -602,17 +666,35 @@ void EditorLayer::Render()
 
 void EditorLayer::HandleShortcuts()
 {
+    if (EditorModal::IsOpen())
+        return;
+
     if (m_Engine->GetActiveScene().GetState() == SceneState::PLAY && Input::IsGameplayInputEnabled())
         return;
 
     if (ImGui::GetIO().WantTextInput)
         return;
 
+    auto isSceneEditingPanelFocused = []() -> bool {
+        if (!GImGui || !GImGui->NavWindow)
+            return false;
+        ImGuiWindow* root = GImGui->NavWindow->RootWindow ? GImGui->NavWindow->RootWindow : GImGui->NavWindow;
+        if (!root || !root->Name)
+            return false;
+        return std::strcmp(root->Name, "Viewport") == 0 ||
+               std::strcmp(root->Name, "Scene Hierarchy") == 0;
+    };
+
     bool isCtrl = Input::IsKeyPressed(KeyCode::LeftControl) || Input::IsKeyPressed(KeyCode::RightControl);
     bool isShift = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
     bool isAlt = Input::IsKeyPressed(KeyCode::LeftAlt) || Input::IsKeyPressed(KeyCode::RightAlt);
 
     const bool isEditMode = (m_Engine->GetActiveScene().GetState() == SceneState::EDIT);
+
+    if (isShift && !isCtrl && !isAlt && Input::IsKeyJustPressed(KeyCode::Space))
+    {
+        ToggleMaximizeViewport();
+    }
 
     if (isCtrl)
     {
@@ -635,7 +717,7 @@ void EditorLayer::HandleShortcuts()
         {
             if (isEditMode && Input::IsKeyJustPressed(KeyCode::S))
             {
-                EditorUtils::SaveSceneAs(*m_Engine);
+                EditorActions::SaveSceneAs(*m_Engine);
             }
             if (isEditMode && Input::IsKeyJustPressed(KeyCode::Z))
             {
@@ -654,75 +736,29 @@ void EditorLayer::HandleShortcuts()
             }
             if (isEditMode && Input::IsKeyJustPressed(KeyCode::S))
             {
-                EditorUtils::SaveScene(*m_Engine);
-                m_Engine->GetProjectManager().SaveActiveProject();
+                if (m_AnimatorPanel.IsOpen() && m_AnimatorPanel.IsFocused() && m_AnimatorPanel.TrySaveActiveLibrary(m_Engine))
+                    return;
+                EditorActions::SaveScene(*m_Engine);
             }
             if (isEditMode && Input::IsKeyJustPressed(KeyCode::O))
             {
-                EditorUtils::OpenScene(*m_Engine);
+                EditorActions::OpenScene(*m_Engine);
             }
             if (isEditMode && Input::IsKeyJustPressed(KeyCode::N))
             {
-                EditorUtils::CreateScene(*m_Engine);
-                CommandHistory::Get().Clear();
+                EditorActions::NewScene(*m_Engine);
             }
-            if (isEditMode && Input::IsKeyJustPressed(KeyCode::D))
+            if (isEditMode && isSceneEditingPanelFocused() && Input::IsKeyJustPressed(KeyCode::D))
             {
-                if (!EditorSelection::Get().IsEmpty())
-                {
-                    auto& scene = m_Engine->GetActiveScene();
-                    auto& reg = scene.GetRegistry();
-                    auto rootEntity = scene.GetRootEntity();
-                    const auto& selected = EditorSelection::Get().GetSelectedEntities();
-                    entt::entity primary = EditorSelection::Get().GetPrimary();
-
-                    auto isDescendantOfAny = [&](entt::entity e, const std::vector<entt::entity>& entityList) -> bool {
-                        entt::entity cur = e;
-                        while (cur != entt::null && reg.valid(cur) && scene.HasComponent<SceneTreeComponent>(cur)) {
-                            entt::entity parent = scene.GetComponent<SceneTreeComponent>(cur).parent;
-                            if (parent == entt::null || parent == rootEntity) break;
-                            if (std::find(entityList.begin(), entityList.end(), parent) != entityList.end()) return true;
-                            cur = parent;
-                        }
-                        return false;
-                    };
-
-                    std::vector<entt::entity> newSelection;
-                    entt::entity newPrimary = entt::null;
-                    for (auto e : selected)
-                    {
-                        if (e != entt::null && reg.valid(e) && !isDescendantOfAny(e, selected))
-                        {
-                            Entity duplicated = scene.DuplicateEntity(e);
-                            if (duplicated.GetHandle() != entt::null)
-                            {
-                                newSelection.push_back(duplicated.GetHandle());
-                                if (e == primary)
-                                    newPrimary = duplicated.GetHandle();
-                            }
-                        }
-                    }
-
-                    if (!newSelection.empty())
-                    {
-                        CommandHistory::Get().Execute(std::make_unique<DuplicateEntityCommand>(&scene, newSelection));
-                        EditorSelection::Get().SetSelection(newSelection, newPrimary);
-                    }
-                }
+                EditorActions::DuplicateSelectedEntities(m_Engine->GetActiveScene());
             }
         }
     }
     else
     {
-        if (Input::IsKeyJustPressed(KeyCode::Delete))
+        if (isEditMode && isSceneEditingPanelFocused() && Input::IsKeyJustPressed(KeyCode::Delete))
         {
-            auto& scene = m_Engine->GetActiveScene();
-            const auto& selected = EditorSelection::Get().GetSelectedEntities();
-            if (!selected.empty())
-            {
-                auto cmd = std::make_unique<DeleteEntityCommand>(&scene, selected);
-                CommandHistory::Get().Execute(std::move(cmd));
-            }
+            EditorActions::DeleteSelectedEntities(m_Engine->GetActiveScene());
         }
 
         if (Input::IsKeyJustPressed(KeyCode::F))
@@ -779,21 +815,15 @@ void EditorLayer::HandleShortcuts()
 
         if (Input::IsKeyJustPressed(KeyCode::F5))
         {
-            auto& sm = m_Engine->GetSceneManager();
-            if (m_Engine->GetActiveScene().GetState() == SceneState::PLAY)
-                sm.StopScene();
-            else
-                sm.PlayScene();
+            EditorActions::TogglePlayScene(*m_Engine);
         }
         if (Input::IsKeyJustPressed(KeyCode::F6))
         {
-            m_Engine->GetSceneManager().PauseScene();
+            EditorActions::PauseScene(*m_Engine);
         }
         if (Input::IsKeyJustPressed(KeyCode::F7))
         {
-            m_Engine->GetSceneManager().StopScene();
-            EditorSelection::Get().Clear();
-            CommandHistory::Get().SetCurrentScene(&m_Engine->GetActiveScene());
+            EditorActions::StopScene(*m_Engine);
         }
     }
 

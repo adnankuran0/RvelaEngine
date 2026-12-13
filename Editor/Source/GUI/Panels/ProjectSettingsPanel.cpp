@@ -4,6 +4,7 @@
 #include "Core/ProjectManager.h"
 #include "GUI/Dialogs.h"
 #include "GUI/EditorFileDialog.h"
+#include "GUI/EditorToast.h"
 #include "GUI/Style.h"
 #include "Core/Time.h"
 #include <imgui.h>
@@ -795,6 +796,7 @@ void ProjectSettingsPanel::Draw(Engine* engine)
         if (ImGui::Button("Save Settings", ImVec2(130.0f, 28.0f)))
         {
             ProjectManager::SaveActiveProject();
+            EditorToast::Success("Project settings saved");
         }
 
         ImGui::SameLine();

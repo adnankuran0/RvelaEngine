@@ -1,6 +1,7 @@
 #pragma once
 #include "EditorPanel.h"
 #include <filesystem>
+#include <memory>
 #include <vector>
 #include "Renderer/Texture.h"
 #include <Asset/AssetImportPipeline.h>
@@ -9,11 +10,13 @@
 namespace rv {
 
 class Engine;
+struct AssetBrowserState;
 
 class AssetBrowserPanel : public EditorPanel
 {
 public:
-	AssetBrowserPanel() : EditorPanel("Asset Browser", true) {}
+	AssetBrowserPanel();
+	~AssetBrowserPanel() override;
 
 	void Draw(Engine* engine, const std::filesystem::path& rootDirectory, AssetImportPipeline& importPipeline);
 	void HandleFileDrop(FileDroppedEvent& event, AssetImportPipeline& importPipeline);
@@ -25,6 +28,11 @@ public:
 	static std::filesystem::path GetSelectedPrimaryPath();
 	static void ClearSelection();
 	static void OpenImportSettings(const std::filesystem::path& path);
+	static void FocusAsset(const std::filesystem::path& path);
+
+private:
+	std::unique_ptr<AssetBrowserState> m_State;
+	static AssetBrowserPanel* s_Instance;
 };
 
 }

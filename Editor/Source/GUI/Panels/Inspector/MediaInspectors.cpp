@@ -365,31 +365,19 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 	UI::DrawComponent<DecalComponent>("Decal", registry, selectedEntity, [&](DecalComponent& decal)
 	{
-		std::string textureName = EditorUtils::GetAssetFileName(decal.textureUUID);
-		UI::DrawFullWidthAssetDropSlot("Decal Texture Slot", textureName, [&](const std::string& pathStr)
-		{
-			static constexpr std::array exts = { ".png", ".jpg", ".jpeg", ".tga", ".hdr", ".rtex" };
-			bool isImage = std::any_of(exts.begin(), exts.end(), [&](const char* e) { return pathStr.ends_with(e); });
-			if (isImage)
-			{
-				AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-				if (uuid.IsValid())
-					decal.SetTexture(uuid);
-			}
-		});
-
-		if (decal.textureUUID.IsValid())
-		{
-			if (ImGui::Button("Clear Texture", ImVec2(-FLT_MIN, 22)))
-			{
-				InspectorContext::ApplyEntityChange(selectedEntity, "Clear Decal Texture", [&]() {
-					decal.ClearTexture();
-				});
-			}
-		}
-
 		if (UI::BeginPropertyTable("DecalTable"))
 		{
+			UI::PropertyLabel("Texture");
+			AssetUUID texUUID = decal.textureUUID;
+			if (UI::DrawTextureSlot("##DecalTexture", "None (Texture)", texUUID))
+			{
+				InspectorContext::ApplyEntityChange(selectedEntity, texUUID.IsValid() ? "Assign Decal Texture" : "Clear Decal Texture", [&]() {
+					if (texUUID.IsValid())
+						decal.SetTexture(texUUID);
+					else
+						decal.ClearTexture();
+				});
+			}
 			UI::PropertyLabel("Color");
 			float col[4] = { decal.color.r, decal.color.g, decal.color.b, decal.color.a };
 			if (ImGui::ColorEdit4("##DecalColor", col))

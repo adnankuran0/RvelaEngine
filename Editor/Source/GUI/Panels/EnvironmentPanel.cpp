@@ -11,6 +11,9 @@
 #include "Asset/AssetRegistry.h"
 #include "Scene/Components/ReflectionProbeComponent.h"
 #include "Renderer/ReflectionProbeManager.h"
+#include "GUI/EditorToast.h"
+#include "GUI/EditorUI.h"
+#include "GUI/Style.h"
 #include <filesystem>
 
 using namespace rv;
@@ -264,6 +267,7 @@ void EnvironmentPanel::Draw(Engine* engine)
         {
             uint32_t baked = EditorUtils::BakeStaticShadows(engine->GetActiveScene());
             LOG_INFO("Rebaked static shadows for {} lights", baked);
+            EditorToast::Success("Baked static shadows (" + std::to_string(baked) + " lights)");
         }
 
         if (staticLightCount == 0)
@@ -294,6 +298,7 @@ void EnvironmentPanel::Draw(Engine* engine)
         {
             uint32_t baked = EditorUtils::BakeAllReflectionProbes(scene);
             LOG_INFO("Rebaked all active reflection probes ({})", baked);
+            EditorToast::Success("Baked reflection probes (" + std::to_string(baked) + " probes)");
         }
 
         if (activeProbeCount == 0)
@@ -375,56 +380,11 @@ void EnvironmentPanel::Draw(Engine* engine)
             {
                 ImGui::SliderFloat("Dirt Intensity##LensFlare", &env.LensFlare_DirtIntensity, 0.0f, 5.0f, "%.2f");
 
-                std::string dirtDisplayName = "Dirt Texture";
-                if (env.LensFlare_DirtUUID.IsValid())
+                if (UI::DrawTextureSlot("##LensFlareDirt", "Dirt Texture", env.LensFlare_DirtUUID))
                 {
-                    std::string fileName = EditorUtils::GetAssetFileName(env.LensFlare_DirtUUID);
-                    if (!fileName.empty())
-                        dirtDisplayName = "Dirt: " + fileName;
-                    else
-                        dirtDisplayName = "Dirt: " + env.LensFlare_DirtUUID.ToString().substr(0, 8);
-                }
-
-                bool hasDirt = env.LensFlare_DirtUUID.IsValid();
-                float clearBtnWidth = 24.0f;
-                float slotWidth = hasDirt ? (ImGui::GetContentRegionAvail().x - clearBtnWidth - 6.0f) : -FLT_MIN;
-
-                ImGui::Button(dirtDisplayName.c_str(), ImVec2(slotWidth, 24.0f));
-                if (ImGui::BeginDragDropTarget())
-                {
-                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-                    {
-                        std::string pathStr((const char*)payload->Data);
-                        AssetUUID uuid = AssetUUID::Invalid();
-
-                        if (pathStr.ends_with(".rtex"))
-                        {
-                            uuid = AssetUUID::FromString(std::filesystem::path(pathStr).stem().string());
-                        }
-                        else
-                        {
-                            uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-                            if (!uuid.IsValid())
-                                uuid = AssetManager::Get().GetRegistry().GetUUID(pathStr);
-                        }
-
-                        if (uuid.IsValid())
-                        {
-                            env.LensFlare_DirtUUID = uuid;
-                            engine->GetActiveScene().SetDirty(true);
-                        }
-                    }
-                    ImGui::EndDragDropTarget();
-                }
-
-                if (hasDirt)
-                {
-                    ImGui::SameLine();
-                    if (ImGui::Button("X##lensDirtClear", ImVec2(clearBtnWidth, 24.0f)))
-                    {
+                    if (!env.LensFlare_DirtUUID.IsValid())
                         env.ClearLensFlareDirt();
-                        engine->GetActiveScene().SetDirty(true);
-                    }
+                    engine->GetActiveScene().SetDirty(true);
                 }
             }
         }
@@ -513,56 +473,11 @@ void EnvironmentPanel::Draw(Engine* engine)
         {
             ImGui::SliderFloat("LUT Contribution", &env.PostProcess_LUTIntensity, 0.0f, 1.0f, "%.2f");
 
-            std::string lutDisplayName = "LUT Texture";
-            if (env.PostProcess_LUTUUID.IsValid())
+            if (UI::DrawTextureSlot("##PostProcessLUT", "LUT Texture", env.PostProcess_LUTUUID))
             {
-                std::string fileName = EditorUtils::GetAssetFileName(env.PostProcess_LUTUUID);
-                if (!fileName.empty())
-                    lutDisplayName = "LUT: " + fileName;
-                else
-                    lutDisplayName = "LUT: " + env.PostProcess_LUTUUID.ToString().substr(0, 8);
-            }
-
-            bool hasLUT = env.PostProcess_LUTUUID.IsValid();
-            float clearBtnWidth = 24.0f;
-            float slotWidth = hasLUT ? (ImGui::GetContentRegionAvail().x - clearBtnWidth - 6.0f) : -FLT_MIN;
-
-            ImGui::Button(lutDisplayName.c_str(), ImVec2(slotWidth, 24.0f));
-            if (ImGui::BeginDragDropTarget())
-            {
-                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_PATH"))
-                {
-                    std::string pathStr((const char*)payload->Data);
-                    AssetUUID uuid = AssetUUID::Invalid();
-
-                    if (pathStr.ends_with(".rtex"))
-                    {
-                        uuid = AssetUUID::FromString(std::filesystem::path(pathStr).stem().string());
-                    }
-                    else
-                    {
-                        uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
-                        if (!uuid.IsValid())
-                            uuid = AssetManager::Get().GetRegistry().GetUUID(pathStr);
-                    }
-
-                    if (uuid.IsValid())
-                    {
-                        env.PostProcess_LUTUUID = uuid;
-                        engine->GetActiveScene().SetDirty(true);
-                    }
-                }
-                ImGui::EndDragDropTarget();
-            }
-
-            if (hasLUT)
-            {
-                ImGui::SameLine();
-                if (ImGui::Button("X##lutClear", ImVec2(clearBtnWidth, 24.0f)))
-                {
+                if (!env.PostProcess_LUTUUID.IsValid())
                     env.ClearLUT();
-                    engine->GetActiveScene().SetDirty(true);
-                }
+                engine->GetActiveScene().SetDirty(true);
             }
         }
     }
