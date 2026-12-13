@@ -11,7 +11,8 @@ struct DecalInstance
     mat4 invModel;
     vec4 color;
     vec4 params0; // x: opacity, y: angleCutoff, z: upperFade, w: lowerFade
-    vec4 params1; // x: fadeStart, y: fadeEnd, z: 0, w: 0
+    vec4 params1; // x: fadeStart, y: fadeEnd, z: roughness, w: metallic
+    vec4 params2; // x: normalStrength, y: hasNormalMap, z: hasRoughnessMap, w: 0
     vec4 flags;   // x: hasTexture, y: lit, z: receiveShadows, w: distanceFade
 };
 
@@ -40,8 +41,7 @@ layout(location = 0) out vec4 FragColor;
 #include "Common/Constants.glsl"
 #include "Common/Depth.glsl"
 #include "Common/Lights.glsl"
-#include "Common/PBR.glsl"
-#include "Common/Shadows.glsl"
+#include "Common/Lighting.glsl"
 
 struct DecalInstance
 {
@@ -50,6 +50,7 @@ struct DecalInstance
     vec4 color;
     vec4 params0;
     vec4 params1;
+    vec4 params2;
     vec4 flags;
 };
 
@@ -63,10 +64,15 @@ flat in int v_InstanceIdx;
 layout(binding = 0) uniform sampler2D u_DepthTexture;
 layout(binding = 1) uniform sampler2D u_NormalTexture;
 layout(binding = 2) uniform sampler2D u_DecalTexture;
+layout(binding = 3) uniform sampler2D u_NormalMap;
+layout(binding = 4) uniform sampler2D u_RoughnessMap;
 
 layout(binding = 6) uniform sampler2DArray shadowMap;
 layout(binding = 7) uniform samplerCubeArray pointShadowMap;
 layout(binding = 8) uniform samplerCube irradianceMap;
+layout(binding = 9) uniform samplerCube prefilterMap;
+layout(binding = 10) uniform sampler2D brdfLUT;
+layout(binding = 11) uniform sampler2DArray spotShadowMap;
 
 uniform vec3 ambientColor;
 uniform float ambientIntensity;
@@ -85,6 +91,11 @@ void main()
     float u_LowerFade = inst.params0.w;
     float u_FadeStart = inst.params1.x;
     float u_FadeEnd = inst.params1.y;
+    float u_Roughness = inst.params1.z;
+    float u_Metallic = inst.params1.w;
+    float u_NormalStrength = inst.params2.x;
+    bool u_HasNormalMap = inst.params2.y > 0.5;
+    bool u_HasRoughnessMap = inst.params2.z > 0.5;
     bool u_HasTexture = inst.flags.x > 0.5;
     bool u_Lit = inst.flags.y > 0.5;
     bool u_ReceiveShadows = inst.flags.z > 0.5;
@@ -152,52 +163,50 @@ void main()
 
     if (u_Lit)
     {
-        vec3 Lo = vec3(0.0);
         vec3 albedo = finalColor.rgb;
-        vec3 albedoOverPI = albedo * INV_PI;
+        vec3 N = worldNormal;
+
+        if (u_HasNormalMap)
+        {
+            vec3 tangentCandidate = u_Model[0].xyz;
+            float tLen2 = dot(tangentCandidate, tangentCandidate);
+            vec3 T = (tLen2 > 1e-8) ? (tangentCandidate * inversesqrt(tLen2)) : vec3(1.0, 0.0, 0.0);
+            T = T - dot(T, N) * N;
+            if (dot(T, T) < 1e-6)
+            {
+                vec3 fallbackUp = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+                T = cross(fallbackUp, N);
+            }
+            T = normalize(T);
+            vec3 B = cross(N, T);
+            if (dot(B, u_Model[1].xyz) < 0.0)
+                B = -B;
+
+            vec3 mapN = texture(u_NormalMap, decalUV).xyz * 2.0 - 1.0;
+            mapN.xy *= u_NormalStrength;
+            mapN = normalize(mapN);
+            N = normalize(T * mapN.x + B * mapN.y + N * mapN.z);
+        }
+
+        float roughness = clamp(
+            u_HasRoughnessMap ? (texture(u_RoughnessMap, decalUV).r * u_Roughness) : u_Roughness,
+            0.04, 1.0
+        );
+        float metallic = clamp(u_Metallic, 0.0, 1.0);
+        vec3 V = normalize(camPos - worldPos);
+        vec3 F0 = mix(vec3(0.04), albedo, metallic);
         float viewDepth = abs(viewPos.z);
 
-        if (hasDirectionalLight == 1)
-        {
-            vec3 L = normalize(-directionalLight.direction.xyz);
-            float NdotL = max(dot(worldNormal, L), 0.0);
-            if (NdotL > 0.0)
-            {
-                bool castShadows = directionalLight.direction.w > 0.5;
-                float shadow = (castShadows && u_ReceiveShadows)
-                    ? calculateDirectionalShadow(shadowMap, worldPos, worldNormal, L, viewDepth, directionalLight.shadowBias, directionalLight.normalBias, directionalLight.blurRadius)
-                    : 0.0;
+        vec3 Lo = EvaluateDirectPBRLighting(
+            worldPos, N, V, albedo, metallic, roughness, F0, 1.0, viewDepth,
+            u_ReceiveShadows, 0.0, shadowMap, pointShadowMap, spotShadowMap
+        );
 
-                vec3 radiance = directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.a;
-                Lo += (1.0 - shadow) * albedoOverPI * radiance * NdotL;
-            }
-        }
-
-        int numPoints = min(pointLightCount, MAX_POINT_LIGHTS);
-        for (int i = 0; i < numPoints; ++i)
-        {
-            PointLight light = pointLights[i];
-            vec3 L_vec = light.position.xyz - worldPos;
-            float dist2 = dot(L_vec, L_vec);
-            float radius2 = light.radius * light.radius;
-            if (dist2 > radius2) continue;
-
-            vec3 L = L_vec * inversesqrt(max(dist2, 1e-8));
-            float NdotL = max(dot(worldNormal, L), 0.0);
-            if (NdotL <= 0.0) continue;
-
-            float attenuation = ComputeWindowedAttenuation(dist2, light.radius);
-            float shadow = (light.shadowIndex >= 0 && u_ReceiveShadows)
-                ? calculatePointLightShadow(pointShadowMap, light.shadowIndex, worldPos, light.position.xyz, light.radius, worldNormal, light.shadowBias, light.blurRadius)
-                : 0.0;
-
-            vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * attenuation;
-            Lo += (1.0 - shadow) * albedoOverPI * radiance * NdotL;
-        }
-
-        vec3 ambient = useIBL
-            ? (texture(irradianceMap, worldNormal).rgb * albedo * iblIntensity)
-            : (ambientColor * ambientIntensity * albedo);
+        vec3 ambient = EvaluateAmbientIBL(
+            worldPos, N, V, albedo, metallic, roughness, F0, 1.0, 1.0,
+            useIBL, iblIntensity, ambientColor, ambientIntensity,
+            irradianceMap, prefilterMap, brdfLUT
+        );
 
         finalColor.rgb = ambient + Lo;
     }

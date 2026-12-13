@@ -21,13 +21,17 @@ private:
         glm::mat4 invModel;
         glm::vec4 color;
         glm::vec4 params0; // x: opacity, y: angleCutoff, z: upperFade, w: lowerFade
-        glm::vec4 params1; // x: fadeStart, y: fadeEnd, z: 0, w: 0
+        glm::vec4 params1; // x: fadeStart, y: fadeEnd, z: roughness, w: metallic
+        glm::vec4 params2; // x: normalStrength, y: hasNormalMap, z: hasRoughnessMap, w: 0
         glm::vec4 flags;   // x: hasTexture, y: lit, z: receiveShadows, w: distanceFade
     };
 
     struct DecalBatch
     {
         GLuint textureID = 0;
+        GLuint normalTextureID = 0;
+        GLuint roughnessTextureID = 0;
+        unsigned int samplerID = 0;
         uint32_t offset = 0;
         uint32_t count = 0;
     };

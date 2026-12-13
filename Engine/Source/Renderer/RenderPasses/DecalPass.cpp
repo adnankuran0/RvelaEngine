@@ -4,6 +4,7 @@
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TextureCache.h"
 #include "Renderer/Camera.h"
+#include "Renderer/ReflectionProbeManager.h"
 #include "Scene/Environment.h"
 #include <algorithm>
 
@@ -135,13 +136,21 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         }
 
         const GLuint texID = (cmd.hasTexture && cmd.textureID != 0) ? cmd.textureID : 0;
+        const GLuint normalTexID = (cmd.hasNormalMap && cmd.normalTextureID != 0) ? cmd.normalTextureID : 0;
+        const GLuint roughnessTexID = (cmd.hasRoughnessMap && cmd.roughnessTextureID != 0) ? cmd.roughnessTextureID : 0;
 
         DecalInstanceData inst;
         inst.model = cmd.worldMatrix;
         inst.invModel = cmd.invWorldMatrix;
         inst.color = cmd.color;
         inst.params0 = glm::vec4(cmd.opacity, cmd.angleCutoff, cmd.upperFade, cmd.lowerFade);
-        inst.params1 = glm::vec4(cmd.fadeStart, cmd.fadeEnd, 0.0f, 0.0f);
+        inst.params1 = glm::vec4(cmd.fadeStart, cmd.fadeEnd, cmd.roughness, cmd.metallic);
+        inst.params2 = glm::vec4(
+            cmd.normalStrength,
+            normalTexID != 0 ? 1.0f : 0.0f,
+            roughnessTexID != 0 ? 1.0f : 0.0f,
+            0.0f
+        );
         inst.flags = glm::vec4(
             texID != 0 ? 1.0f : 0.0f,
             cmd.lit ? 1.0f : 0.0f,
@@ -152,13 +161,17 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         const uint32_t idx = static_cast<uint32_t>(m_InstanceData.size());
         m_InstanceData.push_back(inst);
 
-        if (!m_Batches.empty() && m_Batches.back().textureID == texID)
+        if (!m_Batches.empty()
+            && m_Batches.back().textureID == texID
+            && m_Batches.back().normalTextureID == normalTexID
+            && m_Batches.back().roughnessTextureID == roughnessTexID
+            && m_Batches.back().samplerID == cmd.samplerID)
         {
             m_Batches.back().count++;
         }
         else
         {
-            m_Batches.push_back(DecalBatch{ texID, idx, 1 });
+            m_Batches.push_back(DecalBatch{ texID, normalTexID, roughnessTexID, cmd.samplerID, idx, 1 });
         }
     }
 
@@ -182,6 +195,10 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     constexpr int DIR_SHADOW_MAP_SLOT = 6;
     constexpr int POINT_SHADOW_MAP_SLOT = 7;
     constexpr int IRRADIANCE_MAP_SLOT = 8;
+    constexpr int PREFILTER_MAP_SLOT = 9;
+    constexpr int BRDF_LUT_SLOT = 10;
+    constexpr int SPOT_SHADOW_MAP_SLOT = 11;
+    constexpr int REFLECTION_PROBE_SLOT = 28;
     constexpr int DECAL_SSBO_BINDING = 10;
 
     if (anyLit)
@@ -199,11 +216,25 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             shader.setInt("irradianceMap", IRRADIANCE_MAP_SLOT);
             glBindTextureUnit(IRRADIANCE_MAP_SLOT, skybox.GetIrradianceMap());
         }
+        if (skybox.GetPrefilterMap() != 0)
+        {
+            shader.setInt("prefilterMap", PREFILTER_MAP_SLOT);
+            glBindTextureUnit(PREFILTER_MAP_SLOT, skybox.GetPrefilterMap());
+        }
+        if (skybox.GetBRDFLUTTexture() != 0)
+        {
+            shader.setInt("brdfLUT", BRDF_LUT_SLOT);
+            glBindTextureUnit(BRDF_LUT_SLOT, skybox.GetBRDFLUTTexture());
+        }
+
+        shader.setInt("reflectionProbeArray", REFLECTION_PROBE_SLOT);
+        glBindTextureUnit(REFLECTION_PROBE_SLOT, ReflectionProbeManager::Get().GetCubeArrayTexture());
 
         if (anyShadows)
         {
             auto* dirShadowRes = frame.registry.Get(RenderTargetID::DirectionalShadowMap);
             auto* pointShadowRes = frame.registry.Get(RenderTargetID::PointShadowMap);
+            auto* spotShadowRes = frame.registry.Get(RenderTargetID::SpotShadowMap);
 
             shader.setInt("shadowMap", DIR_SHADOW_MAP_SLOT);
             if (dirShadowRes)
@@ -212,6 +243,10 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             shader.setInt("pointShadowMap", POINT_SHADOW_MAP_SLOT);
             if (pointShadowRes)
                 glBindTextureUnit(POINT_SHADOW_MAP_SLOT, pointShadowRes->id);
+
+            shader.setInt("spotShadowMap", SPOT_SHADOW_MAP_SLOT);
+            if (spotShadowRes)
+                glBindTextureUnit(SPOT_SHADOW_MAP_SLOT, spotShadowRes->id);
         }
     }
 
@@ -228,12 +263,27 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindVertexArray(m_CubeVAO);
 
     bool hasBoundTexture = false;
+    bool hasBoundNormal = false;
+    bool hasBoundRoughness = false;
     for (const auto& batch : m_Batches)
     {
         if (batch.textureID != 0)
         {
             glBindTextureUnit(2, batch.textureID);
+            frame.stateCache.BindSampler(2, batch.samplerID);
             hasBoundTexture = true;
+        }
+        if (batch.normalTextureID != 0)
+        {
+            glBindTextureUnit(3, batch.normalTextureID);
+            frame.stateCache.BindSampler(3, batch.samplerID);
+            hasBoundNormal = true;
+        }
+        if (batch.roughnessTextureID != 0)
+        {
+            glBindTextureUnit(4, batch.roughnessTextureID);
+            frame.stateCache.BindSampler(4, batch.samplerID);
+            hasBoundRoughness = true;
         }
         shader.setInt("u_BaseInstance", static_cast<int>(batch.offset));
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, static_cast<GLsizei>(batch.count));
@@ -243,14 +293,33 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     glBindTextureUnit(0, 0);
     glBindTextureUnit(1, 0);
     if (hasBoundTexture)
+    {
+        frame.stateCache.BindSampler(2, 0);
         glBindTextureUnit(2, 0);
+    }
+    if (hasBoundNormal)
+    {
+        frame.stateCache.BindSampler(3, 0);
+        glBindTextureUnit(3, 0);
+    }
+    if (hasBoundRoughness)
+    {
+        frame.stateCache.BindSampler(4, 0);
+        glBindTextureUnit(4, 0);
+    }
     if (anyShadows)
     {
         glBindTextureUnit(DIR_SHADOW_MAP_SLOT, 0);
         glBindTextureUnit(POINT_SHADOW_MAP_SLOT, 0);
+        glBindTextureUnit(SPOT_SHADOW_MAP_SLOT, 0);
     }
     if (anyLit)
+    {
         glBindTextureUnit(IRRADIANCE_MAP_SLOT, 0);
+        glBindTextureUnit(PREFILTER_MAP_SLOT, 0);
+        glBindTextureUnit(BRDF_LUT_SLOT, 0);
+        glBindTextureUnit(REFLECTION_PROBE_SLOT, 0);
+    }
 
     frame.stateCache.SetBlend(false);
     frame.stateCache.SetDepthTest(true);

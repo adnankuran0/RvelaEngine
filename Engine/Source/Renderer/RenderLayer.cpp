@@ -11,6 +11,7 @@
 #include "Scene/Components/VisibilityRangeComponent.h"
 #include "Renderer/TerrainCache.h"
 #include "Renderer/Renderer.h"
+#include "Renderer/Sampler.h"
 #include <algorithm>
 
 using namespace rv;
@@ -522,12 +523,32 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		cmd.renderOrder = decal.renderOrder;
 		cmd.distanceToCamera = glm::length2(camPos - transform.GetWorldPosition());
 		cmd.worldAABB = decal.worldAABB;
+		cmd.normalStrength = decal.normalStrength;
+		cmd.roughness = decal.roughness;
+		cmd.metallic = decal.metallic;
+
+		SamplerDesc samplerDesc;
+		samplerDesc.filter = decal.textureFilter;
+		samplerDesc.repeat = TextureWrap::ClampToEdge;
+		cmd.samplerID = SamplerCache::Get().GetOrCreate(samplerDesc.Resolve());
 
 		if (decal.textureUUID.IsValid())
 		{
 			const Texture& tex = resMgr.GetTextureOrRequestAsync(decal.textureUUID);
 			cmd.textureID = tex.GetID();
 			cmd.hasTexture = (cmd.textureID != 0);
+		}
+		if (decal.normalMapUUID.IsValid())
+		{
+			const Texture& tex = resMgr.GetTextureOrRequestAsync(decal.normalMapUUID);
+			cmd.normalTextureID = tex.GetID();
+			cmd.hasNormalMap = (cmd.normalTextureID != 0);
+		}
+		if (decal.roughnessMapUUID.IsValid())
+		{
+			const Texture& tex = resMgr.GetTextureOrRequestAsync(decal.roughnessMapUUID);
+			cmd.roughnessTextureID = tex.GetID();
+			cmd.hasRoughnessMap = (cmd.roughnessTextureID != 0);
 		}
 
 		m_RenderPipeline->m_RenderFrame.decalCommands.push_back(cmd);

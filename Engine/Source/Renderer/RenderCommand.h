@@ -48,6 +48,14 @@ struct DecalRenderCommand
     glm::vec4 color{ 1.0f };
     GLuint textureID = 0;
     bool hasTexture = false;
+    GLuint normalTextureID = 0;
+    bool hasNormalMap = false;
+    float normalStrength = 1.0f;
+    GLuint roughnessTextureID = 0;
+    bool hasRoughnessMap = false;
+    float roughness = 1.0f;
+    float metallic = 0.0f;
+    unsigned int samplerID = 0;
     float opacity = 1.0f;
     float angleCutoff = 0.5f;
     bool lit = true;

@@ -378,6 +378,17 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 						decal.ClearTexture();
 				});
 			}
+
+			UI::PropertyLabel("Texture Filter");
+			static const char* filterNames[] = { "Default", "Nearest", "Linear", "Nearest Mipmap", "Linear Mipmap" };
+			int currentFilter = static_cast<int>(decal.textureFilter);
+			if (ImGui::Combo("##DecalTextureFilter", &currentFilter, filterNames, IM_ARRAYSIZE(filterNames)))
+			{
+				InspectorContext::ApplyEntityChange(selectedEntity, "Change Decal Texture Filter", [&]() {
+					decal.textureFilter = static_cast<TextureFilter>(currentFilter);
+				});
+			}
+
 			UI::PropertyLabel("Color");
 			float col[4] = { decal.color.r, decal.color.g, decal.color.b, decal.color.a };
 			if (ImGui::ColorEdit4("##DecalColor", col))
@@ -393,6 +404,42 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			{
 				UI::PropertyLabel("Receive Shadows");
 				ImGui::Checkbox("##DecalReceiveShadows", &decal.receiveShadows);
+
+				UI::PropertyLabel("Normal Map");
+				AssetUUID normalUUID = decal.normalMapUUID;
+				if (UI::DrawTextureSlot("##DecalNormalMap", "None (Normal Map)", normalUUID))
+				{
+					InspectorContext::ApplyEntityChange(selectedEntity, normalUUID.IsValid() ? "Assign Decal Normal Map" : "Clear Decal Normal Map", [&]() {
+						if (normalUUID.IsValid())
+							decal.SetNormalMap(normalUUID);
+						else
+							decal.ClearNormalMap();
+					});
+				}
+
+				if (decal.normalMapUUID.IsValid())
+				{
+					UI::PropertyLabel("Normal Strength");
+					ImGui::SliderFloat("##DecalNormalStrength", &decal.normalStrength, 0.0f, 2.0f, "%.2f");
+				}
+
+				UI::PropertyLabel("Roughness Map");
+				AssetUUID roughUUID = decal.roughnessMapUUID;
+				if (UI::DrawTextureSlot("##DecalRoughnessMap", "None (Roughness Map)", roughUUID))
+				{
+					InspectorContext::ApplyEntityChange(selectedEntity, roughUUID.IsValid() ? "Assign Decal Roughness Map" : "Clear Decal Roughness Map", [&]() {
+						if (roughUUID.IsValid())
+							decal.SetRoughnessMap(roughUUID);
+						else
+							decal.ClearRoughnessMap();
+					});
+				}
+
+				UI::PropertyLabel("Roughness");
+				ImGui::SliderFloat("##DecalRoughness", &decal.roughness, 0.0f, 1.0f, "%.2f");
+
+				UI::PropertyLabel("Metallic");
+				ImGui::SliderFloat("##DecalMetallic", &decal.metallic, 0.0f, 1.0f, "%.2f");
 			}
 
 			UI::PropertyLabel("Angle Cutoff");
