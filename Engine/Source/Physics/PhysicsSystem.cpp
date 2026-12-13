@@ -291,6 +291,57 @@ void PhysicsSystem::BuildBodies()
 	BuildConstraints();
 }
 
+void PhysicsSystem::BuildBodiesForHierarchy(entt::entity root)
+{
+	auto& reg = m_Scene.GetRegistry();
+	if (root == entt::null || !reg.valid(root))
+		return;
+
+	std::vector<entt::entity> entities;
+	std::vector<entt::entity> stack;
+	stack.push_back(root);
+
+	while (!stack.empty())
+	{
+		entt::entity curr = stack.back();
+		stack.pop_back();
+
+		if (curr == entt::null || !reg.valid(curr) || !m_Scene.IsEntityActive(curr))
+			continue;
+
+		entities.push_back(curr);
+
+		if (auto* tree = reg.try_get<SceneTreeComponent>(curr))
+		{
+			for (entt::entity child : tree->children)
+				stack.push_back(child);
+		}
+	}
+
+	bool hasTerrain = false;
+	for (entt::entity e : entities)
+	{
+		if (reg.all_of<RigidbodyComponent>(e))
+			BuildRigidbody(e);
+		if (reg.all_of<CharacterBodyComponent>(e))
+			BuildCharacterBody(e);
+		if (reg.all_of<TerrainColliderComponent>(e))
+			hasTerrain = true;
+	}
+
+	if (hasTerrain)
+		BuildTerrainBodies();
+
+	for (entt::entity e : entities)
+	{
+		if (auto* comp = reg.try_get<PhysicsConstraintComponent>(e))
+		{
+			if (comp->IsDirty() || !comp->runtimeConstraint)
+				Physics::ConstraintBuilder::BuildConstraintComponent(m_PhysicsSystem, reg, e, *comp);
+		}
+	}
+}
+
 void PhysicsSystem::BuildConstraints()
 {
 	auto& reg = m_Scene.GetRegistry();
@@ -469,35 +520,77 @@ void PhysicsSystem::SyncDirtyRigidbodies()
 	}
 }
 
+void PhysicsSystem::BuildRigidbody(entt::entity e)
+{
+	if (!m_Scene.IsEntityActive(e)) return;
+
+	auto& rb = m_Scene.GetComponent<RigidbodyComponent>(e);
+	if (!rb.RuntimeBodyID.IsInvalid()) return;
+
+	auto& transform = m_Scene.GetComponent<TransformComponent>(e);
+	JPH::BodyCreationSettings settings = BuildBodyCreationSettings(rb, transform);
+
+	Physics::UserData* data = m_UserDataPool.Allocate(rb.collisionFilter, e);
+	settings.mUserData = reinterpret_cast<JPH::uint64>(data);
+
+	JPH::ShapeRefC shape = m_ShapeBuilder.BuildShape(m_Scene.GetRegistry(), e);
+	settings.SetShape(shape);
+
+	rb.RuntimeBodyID = BodyInterface().CreateAndAddBody(settings, JPH::EActivation::Activate);
+	rb.currentPosition = math::FromJoltRVec3(BodyInterface().GetPosition(rb.RuntimeBodyID));
+	rb.currentRotation = math::FromJoltQuat(BodyInterface().GetRotation(rb.RuntimeBodyID));
+	rb.previousPosition = rb.currentPosition;
+	rb.previousRotation = rb.currentRotation;
+	rb.interpolationReady = true;
+	rb.worldScaleCache = transform.GetWorldScale();
+
+	CheckAndUpdateHierarchyTransformsDirty(e, false);
+}
+
 void PhysicsSystem::BuildRigidbodies()
 {
 	auto rbView = m_Scene.GetRegistry().view<RigidbodyComponent>();
 	for (auto& e : rbView)
 	{
-		if (!m_Scene.IsEntityActive(e)) continue;
-
-		auto& rb = m_Scene.GetComponent<RigidbodyComponent>(e);
-		if (!rb.RuntimeBodyID.IsInvalid()) continue;
-
-		auto& transform = m_Scene.GetComponent<TransformComponent>(e);
-		JPH::BodyCreationSettings settings = BuildBodyCreationSettings(rb, transform);
-
-		Physics::UserData* data = m_UserDataPool.Allocate(rb.collisionFilter, e);
-		settings.mUserData = reinterpret_cast<JPH::uint64>(data);
-
-		JPH::ShapeRefC shape = m_ShapeBuilder.BuildShape(m_Scene.GetRegistry(), e);
-		settings.SetShape(shape);
-
-		rb.RuntimeBodyID = BodyInterface().CreateAndAddBody(settings, JPH::EActivation::Activate);
-		rb.currentPosition = math::FromJoltRVec3(BodyInterface().GetPosition(rb.RuntimeBodyID));
-		rb.currentRotation = math::FromJoltQuat(BodyInterface().GetRotation(rb.RuntimeBodyID));
-		rb.previousPosition = rb.currentPosition;
-		rb.previousRotation = rb.currentRotation;
-		rb.interpolationReady = true;
-		rb.worldScaleCache = transform.GetWorldScale();
-
-		CheckAndUpdateHierarchyTransformsDirty(e, false);
+		BuildRigidbody(e);
 	}
+}
+
+void PhysicsSystem::BuildCharacterBody(entt::entity e)
+{
+	if (!m_Scene.IsEntityActive(e)) return;
+
+	auto& cb = m_Scene.GetComponent<CharacterBodyComponent>(e);
+	if (cb.character) return;
+	auto& transform = m_Scene.GetComponent<TransformComponent>(e);
+
+	auto settings = BuildCharacterBodyCreationSettings(cb, transform);
+	auto shape = m_ShapeBuilder.BuildShape(m_Scene.GetRegistry(), e);
+	settings->mShape = shape;
+	//settings->mInnerBodyShape = shape;
+	cb.character = new JPH::CharacterVirtual(
+		settings,
+		math::ToJoltVec3(transform.GetWorldPosition()),
+		math::ToJoltQuat(transform.GetWorldRotation()),
+		(int)e,
+		&m_PhysicsSystem
+	);
+	cb.character->SetCharacterVsCharacterCollision(&m_CharacterVsCharacterCollision);
+	m_CharacterVsCharacterCollision.Add(cb.character);
+
+	Physics::UserData* data = m_UserDataPool.Allocate(cb.collisionFilter, e);
+	cb.character->SetUserData(reinterpret_cast<JPH::uint64>(data));
+
+	cb.character->SetListener(&m_CharacterContactListener);
+	cb.currentPosition = math::FromJoltRVec3(cb.character->GetPosition());
+	cb.currentRotation = math::FromJoltQuat(cb.character->GetRotation());
+	cb.previousPosition = cb.currentPosition;
+	cb.previousRotation = cb.currentRotation;
+	cb.interpolationReady = true;
+
+	cb.worldScaleCache = transform.GetWorldScale();
+
+	CheckAndUpdateHierarchyTransformsDirty(e, true);
 }
 
 void PhysicsSystem::BuildCharacterBodies()
@@ -505,39 +598,7 @@ void PhysicsSystem::BuildCharacterBodies()
 	auto cbView = m_Scene.GetRegistry().view<CharacterBodyComponent>();
 	for (auto& e : cbView)
 	{
-		if (!m_Scene.IsEntityActive(e)) continue;
-
-		auto& cb = m_Scene.GetComponent<CharacterBodyComponent>(e);
-		if (cb.character) continue;
-		auto& transform = m_Scene.GetComponent<TransformComponent>(e);
-
-		auto settings = BuildCharacterBodyCreationSettings(cb, transform);
-		auto shape = m_ShapeBuilder.BuildShape(m_Scene.GetRegistry(), e);
-		settings->mShape = shape;
-		//settings->mInnerBodyShape = shape;
-		cb.character = new JPH::CharacterVirtual(
-			settings,
-			math::ToJoltVec3(transform.GetWorldPosition()),
-			math::ToJoltQuat(transform.GetWorldRotation()),
-			(int)e,
-			&m_PhysicsSystem
-		);
-		cb.character->SetCharacterVsCharacterCollision(&m_CharacterVsCharacterCollision);
-		m_CharacterVsCharacterCollision.Add(cb.character);
-
-		Physics::UserData* data = m_UserDataPool.Allocate(cb.collisionFilter, e);
-		cb.character->SetUserData(reinterpret_cast<JPH::uint64>(data));
-
-		cb.character->SetListener(&m_CharacterContactListener);
-		cb.currentPosition = math::FromJoltRVec3(cb.character->GetPosition());
-		cb.currentRotation = math::FromJoltQuat(cb.character->GetRotation());
-		cb.previousPosition = cb.currentPosition;
-		cb.previousRotation = cb.currentRotation;
-		cb.interpolationReady = true;
-
-		cb.worldScaleCache = transform.GetWorldScale();
-
-		CheckAndUpdateHierarchyTransformsDirty(e, true);
+		BuildCharacterBody(e);
 	}
 }
 

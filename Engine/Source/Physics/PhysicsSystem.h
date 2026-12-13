@@ -46,6 +46,7 @@ public:
 	void OnStop();
 	void Step(float dt);
 	void Update();
+	void BuildBodiesForHierarchy(entt::entity root);
 	PhysicsStats GetStats();
 	inline Physics::PhysicsWorld& GetPhysicsWorld() { return m_PhysicsWorld; }
 	std::vector<Physics::CollisionEvent> FlushEvents()
@@ -62,7 +63,9 @@ private:
 	void BuildBodies();
 	void RebuildDirtyShapes();
 	void SyncDirtyRigidbodies();
+	void BuildRigidbody(entt::entity e);
 	void BuildRigidbodies();
+	void BuildCharacterBody(entt::entity e);
 	void BuildCharacterBodies();
 	void BuildTerrainBodies();
 	void BuildConstraints();

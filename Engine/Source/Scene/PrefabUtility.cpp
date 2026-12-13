@@ -5,6 +5,7 @@
 #include "Entity.h"
 #include "EntityUUID.h"
 #include "Systems/TransformSystem.h"
+#include "Physics/PhysicsSystem.h"
 #include "Components/PrefabComponent.h"
 #include "Components/SceneTreeComponent.h"
 #include "Components/TagComponent.h"
@@ -221,6 +222,8 @@ Entity PrefabUtility::Instantiate(
     }
 
     scene.GetTransformSystem().Update();
+    if (scene.GetState() == SceneState::PLAY && rootEntity.GetHandle() != entt::null)
+        scene.GetPhysicsSystem().BuildBodiesForHierarchy(rootEntity.GetHandle());
     return rootEntity;
 }
 
