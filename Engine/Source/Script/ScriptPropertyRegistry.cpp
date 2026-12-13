@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <limits>
+#include <unordered_set>
 
 using namespace rv;
 
@@ -338,6 +340,327 @@ static void ParsePropertyTableItem(ScriptPropertyDef& def, const sol::table& ite
 	}
 }
 
+namespace {
+
+enum class LuaTokenType
+{
+	Identifier,
+	String,
+	Symbol,
+	Other
+};
+
+struct LuaToken
+{
+	LuaTokenType type = LuaTokenType::Other;
+	std::string text;
+};
+
+int MatchLuaLongBracket(const std::string& source, size_t pos)
+{
+	const size_t n = source.size();
+	if (pos >= n || source[pos] != '[')
+		return -1;
+
+	size_t j = pos + 1;
+	while (j < n && source[j] == '=')
+		++j;
+
+	if (j < n && source[j] == '[')
+		return static_cast<int>(j - (pos + 1));
+
+	return -1;
+}
+
+void ConsumeLuaLongBracket(const std::string& source, size_t& pos, int level, std::string* outText)
+{
+	const size_t n = source.size();
+	pos += static_cast<size_t>(level) + 2;
+
+	if (pos < n && source[pos] == '\r')
+		++pos;
+	if (pos < n && source[pos] == '\n')
+		++pos;
+
+	const size_t contentStart = pos;
+	while (pos < n)
+	{
+		if (source[pos] == ']')
+		{
+			size_t j = pos + 1;
+			int eqCount = 0;
+			while (j < n && source[j] == '=' && eqCount < level)
+			{
+				++j;
+				++eqCount;
+			}
+			if (eqCount == level && j < n && source[j] == ']')
+			{
+				if (outText)
+					*outText = source.substr(contentStart, pos - contentStart);
+				pos = j + 1;
+				return;
+			}
+		}
+		++pos;
+	}
+
+	if (outText)
+		*outText = source.substr(contentStart);
+}
+
+std::vector<LuaToken> TokenizeLuaSource(const std::string& source)
+{
+	std::vector<LuaToken> tokens;
+	const size_t n = source.size();
+	size_t i = 0;
+
+	while (i < n)
+	{
+		const unsigned char ch = static_cast<unsigned char>(source[i]);
+		if (std::isspace(ch))
+		{
+			++i;
+			continue;
+		}
+
+		if (source[i] == '-' && i + 1 < n && source[i + 1] == '-')
+		{
+			i += 2;
+			const int level = MatchLuaLongBracket(source, i);
+			if (level >= 0)
+			{
+				ConsumeLuaLongBracket(source, i, level, nullptr);
+			}
+			else
+			{
+				while (i < n && source[i] != '\n')
+					++i;
+			}
+			continue;
+		}
+
+		const int longStrLevel = MatchLuaLongBracket(source, i);
+		if (longStrLevel >= 0)
+		{
+			std::string text;
+			ConsumeLuaLongBracket(source, i, longStrLevel, &text);
+			tokens.push_back({ LuaTokenType::String, std::move(text) });
+			continue;
+		}
+
+		if (source[i] == '"' || source[i] == '\'')
+		{
+			const char quote = source[i++];
+			std::string text;
+			while (i < n && source[i] != quote)
+			{
+				if (source[i] == '\\' && i + 1 < n)
+				{
+					const char esc = source[i + 1];
+					switch (esc)
+					{
+					case 'n': text.push_back('\n'); break;
+					case 'r': text.push_back('\r'); break;
+					case 't': text.push_back('\t'); break;
+					default:  text.push_back(esc); break;
+					}
+					i += 2;
+				}
+				else
+				{
+					text.push_back(source[i++]);
+				}
+			}
+			if (i < n && source[i] == quote)
+				++i;
+			tokens.push_back({ LuaTokenType::String, std::move(text) });
+			continue;
+		}
+
+		if (std::isalpha(ch) || source[i] == '_')
+		{
+			const size_t start = i++;
+			while (i < n && (std::isalnum(static_cast<unsigned char>(source[i])) || source[i] == '_'))
+				++i;
+			tokens.push_back({ LuaTokenType::Identifier, source.substr(start, i - start) });
+			continue;
+		}
+
+		if ((source[i] == '=' || source[i] == '~' || source[i] == '<' || source[i] == '>') && i + 1 < n && source[i + 1] == '=')
+		{
+			tokens.push_back({ LuaTokenType::Other, source.substr(i, 2) });
+			i += 2;
+			continue;
+		}
+
+		switch (source[i])
+		{
+		case '{':
+		case '}':
+		case '[':
+		case ']':
+		case '=':
+		case ',':
+		case ';':
+		case '.':
+		case '(':
+		case ')':
+			tokens.push_back({ LuaTokenType::Symbol, std::string(1, source[i]) });
+			++i;
+			break;
+		default:
+			tokens.push_back({ LuaTokenType::Other, std::string(1, source[i]) });
+			++i;
+			break;
+		}
+	}
+
+	return tokens;
+}
+
+std::unordered_map<std::string, size_t> ExtractPropertySourceOrder(
+	const std::string& scriptSource,
+	const std::unordered_set<std::string>& validNames)
+{
+	std::unordered_map<std::string, size_t> orderMap;
+	if (scriptSource.empty() || validNames.empty())
+		return orderMap;
+
+	const std::vector<LuaToken> tokens = TokenizeLuaSource(scriptSource);
+	const size_t count = tokens.size();
+
+	auto isSymbol = [&](size_t idx, const char* sym) -> bool {
+		return idx < count && tokens[idx].type == LuaTokenType::Symbol && tokens[idx].text == sym;
+	};
+
+	std::vector<std::string> bestBlockKeys;
+	size_t bestBlockScore = 0;
+	std::vector<std::string> assignedKeys;
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		size_t openBraceIdx = std::string::npos;
+
+		if (tokens[i].type == LuaTokenType::Identifier && tokens[i].text == "properties")
+		{
+			if (isSymbol(i + 1, "=") && isSymbol(i + 2, "{"))
+			{
+				openBraceIdx = i + 2;
+			}
+			else if (isSymbol(i + 1, ".") && i + 3 < count && tokens[i + 2].type == LuaTokenType::Identifier && isSymbol(i + 3, "="))
+			{
+				assignedKeys.push_back(tokens[i + 2].text);
+			}
+			else if (isSymbol(i + 1, "[") && i + 4 < count && tokens[i + 2].type == LuaTokenType::String && isSymbol(i + 3, "]") && isSymbol(i + 4, "="))
+			{
+				assignedKeys.push_back(tokens[i + 2].text);
+			}
+		}
+		else if (isSymbol(i, "[") && i + 4 < count && tokens[i + 1].type == LuaTokenType::String && tokens[i + 1].text == "properties"
+			&& isSymbol(i + 2, "]") && isSymbol(i + 3, "=") && isSymbol(i + 4, "{"))
+		{
+			openBraceIdx = i + 4;
+		}
+
+		if (openBraceIdx == std::string::npos)
+			continue;
+
+		std::vector<std::string> blockKeys;
+		int braceDepth = 1;
+		int parenDepth = 0;
+		int bracketDepth = 0;
+		bool atFieldStart = true;
+
+		size_t k = openBraceIdx + 1;
+		while (k < count && braceDepth > 0)
+		{
+			if (braceDepth == 1 && parenDepth == 0 && bracketDepth == 0 && atFieldStart)
+			{
+				if (tokens[k].type == LuaTokenType::Identifier && isSymbol(k + 1, "="))
+				{
+					blockKeys.push_back(tokens[k].text);
+					atFieldStart = false;
+					k += 2;
+					continue;
+				}
+				if (isSymbol(k, "[") && k + 3 < count && tokens[k + 1].type == LuaTokenType::String && isSymbol(k + 2, "]") && isSymbol(k + 3, "="))
+				{
+					blockKeys.push_back(tokens[k + 1].text);
+					atFieldStart = false;
+					k += 4;
+					continue;
+				}
+				atFieldStart = false;
+			}
+
+			if (isSymbol(k, "{"))
+			{
+				++braceDepth;
+			}
+			else if (isSymbol(k, "}"))
+			{
+				--braceDepth;
+			}
+			else if (isSymbol(k, "("))
+			{
+				++parenDepth;
+			}
+			else if (isSymbol(k, ")"))
+			{
+				if (parenDepth > 0)
+					--parenDepth;
+			}
+			else if (isSymbol(k, "["))
+			{
+				++bracketDepth;
+			}
+			else if (isSymbol(k, "]"))
+			{
+				if (bracketDepth > 0)
+					--bracketDepth;
+			}
+			else if ((isSymbol(k, ",") || isSymbol(k, ";")) && braceDepth == 1 && parenDepth == 0 && bracketDepth == 0)
+			{
+				atFieldStart = true;
+			}
+
+			++k;
+		}
+
+		size_t score = 0;
+		for (const auto& key : blockKeys)
+		{
+			if (validNames.find(key) != validNames.end())
+				++score;
+		}
+
+		if (score > 0 && score >= bestBlockScore)
+		{
+			bestBlockScore = score;
+			bestBlockKeys = std::move(blockKeys);
+		}
+	}
+
+	auto addKey = [&](const std::string& key) {
+		if (validNames.find(key) != validNames.end() && orderMap.find(key) == orderMap.end())
+		{
+			const size_t nextIndex = orderMap.size();
+			orderMap[key] = nextIndex;
+		}
+	};
+
+	for (const auto& key : bestBlockKeys)
+		addKey(key);
+
+	for (const auto& key : assignedKeys)
+		addKey(key);
+
+	return orderMap;
+}
+
+} // namespace
+
 std::vector<ScriptPropertyDef> ScriptPropertyRegistry::ExtractProperties(const std::string& scriptSource)
 {
 	std::vector<ScriptPropertyDef> properties;
@@ -374,13 +697,15 @@ std::vector<ScriptPropertyDef> ScriptPropertyRegistry::ExtractProperties(const s
 	if (!propsTable.valid())
 		return properties;
 
-	bool isArrayStyle = false;
+	std::vector<std::pair<double, ScriptPropertyDef>> arrayProperties;
+	std::vector<ScriptPropertyDef> mapProperties;
+	std::unordered_set<std::string> mapPropertyNames;
+
 	for (const auto& [key, val] : propsTable)
 	{
 		ScriptPropertyDef def;
 		if (key.get_type() == sol::type::number && val.get_type() == sol::type::table)
 		{
-			isArrayStyle = true;
 			sol::table item = val.as<sol::table>();
 			sol::object nameObj = item["name"];
 			if (!nameObj.valid() || !nameObj.is<std::string>())
@@ -388,7 +713,7 @@ std::vector<ScriptPropertyDef> ScriptPropertyRegistry::ExtractProperties(const s
 
 			def.name = nameObj.as<std::string>();
 			ParsePropertyTableItem(def, item);
-			properties.push_back(def);
+			arrayProperties.emplace_back(key.as<double>(), std::move(def));
 		}
 		else if (key.is<std::string>())
 		{
@@ -402,15 +727,39 @@ std::vector<ScriptPropertyDef> ScriptPropertyRegistry::ExtractProperties(const s
 			{
 				InferPropertyFromValue(def, val);
 			}
-			properties.push_back(def);
+			mapPropertyNames.insert(def.name);
+			mapProperties.push_back(std::move(def));
 		}
 	}
 
-	if (!isArrayStyle)
+	if (!arrayProperties.empty())
 	{
-		std::sort(properties.begin(), properties.end(), [](const ScriptPropertyDef& a, const ScriptPropertyDef& b) {
+		std::sort(arrayProperties.begin(), arrayProperties.end(), [](const auto& a, const auto& b) {
+			return a.first < b.first;
+		});
+		properties.reserve(arrayProperties.size() + mapProperties.size());
+		for (auto& [index, def] : arrayProperties)
+			properties.push_back(std::move(def));
+	}
+
+	if (!mapProperties.empty())
+	{
+		const std::unordered_map<std::string, size_t> sourceOrder = ExtractPropertySourceOrder(scriptSource, mapPropertyNames);
+		const size_t notFound = std::numeric_limits<size_t>::max();
+
+		std::sort(mapProperties.begin(), mapProperties.end(), [&](const ScriptPropertyDef& a, const ScriptPropertyDef& b) {
+			const auto itA = sourceOrder.find(a.name);
+			const auto itB = sourceOrder.find(b.name);
+			const size_t orderA = (itA != sourceOrder.end()) ? itA->second : notFound;
+			const size_t orderB = (itB != sourceOrder.end()) ? itB->second : notFound;
+			if (orderA != orderB)
+				return orderA < orderB;
 			return a.name < b.name;
 		});
+
+		properties.reserve(properties.size() + mapProperties.size());
+		for (auto& def : mapProperties)
+			properties.push_back(std::move(def));
 	}
 
 	return properties;
