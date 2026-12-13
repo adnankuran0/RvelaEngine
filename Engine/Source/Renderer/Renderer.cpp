@@ -63,7 +63,8 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("SSGIBlend", ENGINE_PATH("Shaders\\ssgiBlend.glsl")));
     ShaderManager::Add(Shader("SSR", ENGINE_PATH("Shaders\\ssr.glsl")));
     ShaderManager::Add(Shader("SSRBlend", ENGINE_PATH("Shaders\\ssrBlend.glsl")));
-    ShaderManager::Add(Shader("VolumetricFog", ENGINE_PATH("Shaders\\volumetricFog.glsl")));
+    ShaderManager::Add(Shader("VolumetricFogInject", ENGINE_PATH("Shaders\\volumetricFogInject.glsl")));
+    ShaderManager::Add(Shader("VolumetricFogIntegrate", ENGINE_PATH("Shaders\\volumetricFogIntegrate.glsl")));
     ShaderManager::Add(Shader("VolumetricFogBlend", ENGINE_PATH("Shaders\\volumetricFogBlend.glsl")));
     ShaderManager::Add(Shader("MotionBlur", ENGINE_PATH("Shaders\\motionBlur.glsl")));
     ShaderManager::Add(Shader("Velocity", ENGINE_PATH("Shaders\\velocity.glsl")));
