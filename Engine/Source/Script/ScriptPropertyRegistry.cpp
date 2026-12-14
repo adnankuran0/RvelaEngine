@@ -13,6 +13,8 @@
 using namespace rv;
 
 std::unordered_map<AssetUUID, std::vector<ScriptPropertyDef>> ScriptPropertyRegistry::s_PropertyCache;
+std::unordered_map<AssetUUID, std::vector<std::string>> ScriptPropertyRegistry::s_SignalCache;
+std::unordered_map<AssetUUID, std::vector<std::string>> ScriptPropertyRegistry::s_MethodCache;
 
 static int SafeExtractorPanic(lua_State* L)
 {
@@ -783,9 +785,90 @@ const std::vector<ScriptPropertyDef>& ScriptPropertyRegistry::GetScriptPropertyD
 void ScriptPropertyRegistry::InvalidateScriptPropertyDefs(const AssetUUID& scriptUUID)
 {
 	s_PropertyCache.erase(scriptUUID);
+	s_SignalCache.erase(scriptUUID);
+	s_MethodCache.erase(scriptUUID);
 }
 
 void ScriptPropertyRegistry::ClearScriptPropertyDefs()
 {
 	s_PropertyCache.clear();
+	s_SignalCache.clear();
+	s_MethodCache.clear();
+}
+
+static void ExtractSignalsAndMethods(const std::string& scriptSource, std::vector<std::string>& outSignals, std::vector<std::string>& outMethods)
+{
+	outSignals.clear();
+	outMethods.clear();
+	if (scriptSource.empty())
+		return;
+
+	sol::state& lua = GetExtractorLuaState();
+	sol::environment env(lua, sol::create, lua.globals());
+
+	sol::load_result loaded = lua.load(scriptSource);
+	if (!loaded.valid())
+		return;
+
+	sol::protected_function func = loaded;
+	env.set_on(func);
+	sol::protected_function_result result = func();
+	if (!result.valid() || result.get_type() != sol::type::table)
+		return;
+
+	sol::table scriptTable = result;
+
+	sol::object signalsObject = scriptTable["signals"];
+	if (signalsObject.valid() && signalsObject.get_type() == sol::type::table)
+	{
+		sol::table signalsTable = signalsObject.as<sol::table>();
+		for (const auto& [key, value] : signalsTable)
+		{
+			if (value.get_type() == sol::type::string)
+				outSignals.push_back(value.as<std::string>());
+			else if (key.get_type() == sol::type::string && value.get_type() == sol::type::boolean && value.as<bool>())
+				outSignals.push_back(key.as<std::string>());
+		}
+		std::sort(outSignals.begin(), outSignals.end());
+		outSignals.erase(std::unique(outSignals.begin(), outSignals.end()), outSignals.end());
+	}
+
+	for (const auto& [key, value] : scriptTable)
+	{
+		if (key.get_type() == sol::type::string && value.get_type() == sol::type::function)
+		{
+			std::string name = key.as<std::string>();
+			if (name.rfind("__", 0) != 0)
+				outMethods.push_back(std::move(name));
+		}
+	}
+	std::sort(outMethods.begin(), outMethods.end());
+	outMethods.erase(std::unique(outMethods.begin(), outMethods.end()), outMethods.end());
+}
+
+const std::vector<std::string>& ScriptPropertyRegistry::GetScriptSignals(const AssetUUID& scriptUUID)
+{
+	auto it = s_SignalCache.find(scriptUUID);
+	if (it != s_SignalCache.end())
+		return it->second;
+
+	std::vector<std::string> signals;
+	std::vector<std::string> methods;
+	auto scriptAsset = AssetManager::Get().GetAsset<ScriptAsset>(scriptUUID);
+	if (scriptAsset && scriptAsset->IsValid())
+		ExtractSignalsAndMethods(scriptAsset->GetSource(), signals, methods);
+
+	s_SignalCache[scriptUUID] = std::move(signals);
+	s_MethodCache[scriptUUID] = std::move(methods);
+	return s_SignalCache[scriptUUID];
+}
+
+const std::vector<std::string>& ScriptPropertyRegistry::GetScriptMethods(const AssetUUID& scriptUUID)
+{
+	auto it = s_MethodCache.find(scriptUUID);
+	if (it != s_MethodCache.end())
+		return it->second;
+
+	GetScriptSignals(scriptUUID);
+	return s_MethodCache[scriptUUID];
 }

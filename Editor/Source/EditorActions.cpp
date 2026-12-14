@@ -49,7 +49,7 @@ void FinalizeCreatedEntity(Scene& scene, entt::entity handle, const EntityCreati
 
     if (options.parent != entt::null && scene.GetRegistry().valid(options.parent))
     {
-        scene.SetParent(handle, options.parent);
+        scene.SetParentKeepLocal(handle, options.parent);
     }
 
     if (applyPosition && options.useSpawnPosition && scene.HasComponent<TransformComponent>(handle))

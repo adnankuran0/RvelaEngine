@@ -392,7 +392,18 @@ void ScriptSystem::OnEntityActivationChanged(entt::entity entity, bool active)
 
 	auto* sc = m_Scene.GetRegistry().try_get<ScriptComponent>(entity);
 	if (!sc)
+	{
+		if (active)
+		{
+			if (m_Scene.IsEntityActive(entity) && m_SignalBus.HasListeners(entity, "Enabled"))
+				EmitBuiltinSignal(entity, "Enabled", {});
+		}
+		else if (m_SignalBus.HasListeners(entity, "Disabled"))
+		{
+			EmitBuiltinSignal(entity, "Disabled", {});
+		}
 		return;
+	}
 
 	ScriptInstance& inst = m_Instances[entity];
 	if (inst.runtimeDestroying)
@@ -406,9 +417,12 @@ void ScriptSystem::OnEntityActivationChanged(entt::entity entity, bool active)
 			inst.runtimeEnabled = true;
 			if (inst.HasCallback(ScriptCallback_OnEnabled))
 				InvokeLifecycleCallback(inst, inst.OnEnabled, "OnEnabled");
+			if (m_SignalBus.HasListeners(entity, "Enabled"))
+				EmitBuiltinSignal(entity, "Enabled", {});
 		}
 		if (m_IsReady && m_Scene.IsEntityActive(entity) && inst.runtimeInitialized && !inst.runtimeReady)
 		{
+			BindSerializedSignalConnections(entity);
 			inst.runtimeReady = true;
 			if (inst.HasCallback(ScriptCallback_OnReady))
 				InvokeLifecycleCallback(inst, inst.OnReady, "OnReady");
@@ -425,6 +439,8 @@ void ScriptSystem::OnEntityActivationChanged(entt::entity entity, bool active)
 		inst.runtimeEnabled = false;
 		if (inst.HasCallback(ScriptCallback_OnDisabled))
 			InvokeLifecycleCallback(inst, inst.OnDisabled, "OnDisabled");
+		if (m_SignalBus.HasListeners(entity, "Disabled"))
+			EmitBuiltinSignal(entity, "Disabled", {});
 	}
 }
 
@@ -434,7 +450,11 @@ void ScriptSystem::OnEntityDestroyed(entt::entity entity)
 	if (!inst || !inst->runtimeInitialized || inst->runtimeDestroying)
 	{
 		if (!inst || !inst->runtimeDestroying)
+		{
+			if (m_IsRunning && m_SignalBus.HasListeners(entity, "Destroying"))
+				EmitBuiltinSignal(entity, "Destroying", {});
 			m_SignalBus.DisconnectForEntity(entity);
+		}
 		m_TaskScheduler.ClearForEntity(entity);
 		m_TweenManager.CancelEntity(entity);
 		if (inst && !inst->runtimeDestroying)
@@ -449,9 +469,13 @@ void ScriptSystem::OnEntityDestroyed(entt::entity entity)
 		inst->runtimeEnabled = false;
 		if (inst->HasCallback(ScriptCallback_OnDisabled))
 			InvokeLifecycleCallback(*inst, inst->OnDisabled, "OnDisabled");
+		if (m_IsRunning && m_SignalBus.HasListeners(entity, "Disabled"))
+			EmitBuiltinSignal(entity, "Disabled", {});
 	}
 	if (inst->HasCallback(ScriptCallback_OnDestroy))
 		InvokeLifecycleCallback(*inst, inst->OnDestroy, "OnDestroy");
+	if (m_IsRunning && m_SignalBus.HasListeners(entity, "Destroying"))
+		EmitBuiltinSignal(entity, "Destroying", {});
 
 	m_SignalBus.DisconnectForEntity(entity);
 	m_TaskScheduler.ClearForEntity(entity);
@@ -473,6 +497,34 @@ bool ScriptSystem::EmitSignal(entt::entity source, const std::string& signalName
 {
 	return m_SignalBus.Emit(m_Scene, m_IsRunning, source, signalName, args,
 		[this](entt::entity target) { return GetScriptInstance(target); });
+}
+
+bool ScriptSystem::EmitBuiltinSignal(entt::entity source, const std::string& signalName, const std::vector<sol::object>& args)
+{
+	return m_SignalBus.EmitBuiltin(m_Scene, m_IsRunning, source, signalName, args,
+		[this](entt::entity target) { return GetScriptInstance(target); });
+}
+
+void ScriptSystem::BindSerializedSignalConnections(entt::entity targetEntity)
+{
+	if (!m_IsRunning || !m_Scene.GetRegistry().valid(targetEntity))
+		return;
+
+	auto* sc = m_Scene.GetRegistry().try_get<ScriptComponent>(targetEntity);
+	if (!sc || sc->signalConnections.empty())
+		return;
+
+	for (const auto& conn : sc->signalConnections)
+	{
+		if (conn.sourceEntityUUID == 0 || conn.signalName.empty() || conn.methodName.empty())
+			continue;
+
+		entt::entity sourceEntity = m_Scene.GetEntityByUUID(conn.sourceEntityUUID);
+		if (sourceEntity == entt::null || !m_Scene.GetRegistry().valid(sourceEntity))
+			continue;
+
+		m_SignalBus.Connect(m_Scene, m_IsRunning, sourceEntity, conn.signalName, targetEntity, conn.methodName);
+	}
 }
 
 void ScriptSystem::OnScenePaused()
@@ -527,6 +579,8 @@ void ScriptSystem::OnStart()
 			inst->runtimeEnabled = true;
 			if (inst->HasCallback(ScriptCallback_OnEnabled))
 				InvokeLifecycleCallback(*inst, inst->OnEnabled, "OnEnabled");
+			if (m_SignalBus.HasListeners(entity, "Enabled"))
+				EmitBuiltinSignal(entity, "Enabled", {});
 		}
 	}
 
@@ -559,6 +613,15 @@ void ScriptSystem::OnStart()
 
 	m_IsReady = true;
 	auto readyView = m_Scene.GetRegistry().view<ScriptComponent>();
+	for (auto entity : readyView)
+	{
+		ScriptInstance* inst = FindInstance(entity);
+		if (!inst || !m_Scene.IsEntityActive(entity) || !inst->runtimeInitialized || inst->runtimeReady)
+			continue;
+
+		BindSerializedSignalConnections(entity);
+	}
+
 	for (auto entity : readyView)
 	{
 		ScriptInstance* inst = FindInstance(entity);
@@ -727,20 +790,56 @@ void ScriptSystem::DispatchCollisionEvents()
 
 	for (auto& event : events)
 	{
-		ScriptInstance* instA = FindInstance(event.entityA);
-		ScriptInstance* instB = FindInstance(event.entityB);
-
-		if (instA && instA->luaInstance.valid() && m_Scene.IsEntityActive(event.entityA))
+		const char* builtinSignal = "";
+		ScriptCallbackFlags flag = ScriptCallback_None;
+		if (event.isTrigger)
 		{
-			Physics::CollisionInfo info = BuildCollisionInfo(event.collision, event.entityB, event.isTrigger);
-			dispatchEvent(*instA, event.eventType, info);
+			switch (event.eventType)
+			{
+			case Physics::CollisionEventType::ENTER: builtinSignal = "TriggerEnter"; flag = ScriptCallback_OnTriggerEnter; break;
+			case Physics::CollisionEventType::STAY:  builtinSignal = "TriggerStay";  flag = ScriptCallback_OnTriggerStay;  break;
+			case Physics::CollisionEventType::EXIT:  builtinSignal = "TriggerExit";  flag = ScriptCallback_OnTriggerExit;  break;
+			}
+		}
+		else
+		{
+			switch (event.eventType)
+			{
+			case Physics::CollisionEventType::ENTER: builtinSignal = "CollisionEnter"; flag = ScriptCallback_OnCollisionEnter; break;
+			case Physics::CollisionEventType::STAY:  builtinSignal = "CollisionStay";  flag = ScriptCallback_OnCollisionStay;  break;
+			case Physics::CollisionEventType::EXIT:  builtinSignal = "CollisionExit";  flag = ScriptCallback_OnCollisionExit;  break;
+			}
 		}
 
-		if (instB && instB->luaInstance.valid() && m_Scene.IsEntityActive(event.entityB))
+		ScriptInstance* instA = FindInstance(event.entityA);
+		if (m_Scene.IsEntityActive(event.entityA))
 		{
-			Physics::CollisionInfo info = BuildCollisionInfo(event.collision, event.entityA, event.isTrigger);
-			info.collision.normal *= -1.0f;
-			dispatchEvent(*instB, event.eventType, info);
+			const bool hasCallbackA = instA && instA->luaInstance.valid() && instA->HasCallback(flag);
+			const bool hasSignalA = m_SignalBus.HasListeners(event.entityA, builtinSignal);
+			if (hasCallbackA || hasSignalA)
+			{
+				Physics::CollisionInfo info = BuildCollisionInfo(event.collision, event.entityB, event.isTrigger);
+				if (hasCallbackA)
+					dispatchEvent(*instA, event.eventType, info);
+				if (hasSignalA)
+					EmitBuiltinSignal(event.entityA, builtinSignal, { sol::make_object(m_ScriptEngine.GetState(), info) });
+			}
+		}
+
+		ScriptInstance* instB = FindInstance(event.entityB);
+		if (m_Scene.IsEntityActive(event.entityB))
+		{
+			const bool hasCallbackB = instB && instB->luaInstance.valid() && instB->HasCallback(flag);
+			const bool hasSignalB = m_SignalBus.HasListeners(event.entityB, builtinSignal);
+			if (hasCallbackB || hasSignalB)
+			{
+				Physics::CollisionInfo info = BuildCollisionInfo(event.collision, event.entityA, event.isTrigger);
+				info.collision.normal *= -1.0f;
+				if (hasCallbackB)
+					dispatchEvent(*instB, event.eventType, info);
+				if (hasSignalB)
+					EmitBuiltinSignal(event.entityB, builtinSignal, { sol::make_object(m_ScriptEngine.GetState(), info) });
+			}
 		}
 	}
 }
@@ -801,6 +900,36 @@ void ScriptSystem::DispatchAnimationEvents()
 				LOG_ERROR("Lua Animation Event error: {}", err.what());
 			}
 		}
+
+		if (m_Scene.IsEntityActive(ev.entity))
+		{
+			const char* builtinSignal = nullptr;
+			switch (ev.type)
+			{
+			case Animation::EventType::Started:   builtinSignal = "AnimationStarted";  break;
+			case Animation::EventType::Looped:    builtinSignal = "AnimationLooped";   break;
+			case Animation::EventType::Finished:  builtinSignal = "AnimationFinished"; break;
+			case Animation::EventType::Triggered: builtinSignal = "AnimationEvent";    break;
+			}
+
+			if (builtinSignal && m_SignalBus.HasListeners(ev.entity, builtinSignal))
+			{
+				sol::state& lua = m_ScriptEngine.GetState();
+				if (ev.type == Animation::EventType::Triggered)
+				{
+					EmitBuiltinSignal(ev.entity, builtinSignal, {
+						sol::make_object(lua, ev.eventName),
+						sol::make_object(lua, ev.parameter)
+					});
+				}
+				else
+				{
+					EmitBuiltinSignal(ev.entity, builtinSignal, {
+						sol::make_object(lua, ev.clipName)
+					});
+				}
+			}
+		}
 	}
 }
 
@@ -814,14 +943,14 @@ void ScriptSystem::DispatchAudioEvents()
 
 	for (const auto& ev : events)
 	{
-		if (!reg.valid(ev.entity))
+		if (!reg.valid(ev.entity) || !m_Scene.IsEntityActive(ev.entity))
+			continue;
+
+		if (ev.type != Audio::EventType::FINISHED)
 			continue;
 
 		ScriptInstance* inst = FindInstance(ev.entity);
-		if (!inst || !inst->luaInstance.valid() || !m_Scene.IsEntityActive(ev.entity))
-			continue;
-
-		if (ev.type == Audio::EventType::FINISHED && inst->HasCallback(ScriptCallback_OnAudioFinished))
+		if (inst && inst->luaInstance.valid() && inst->HasCallback(ScriptCallback_OnAudioFinished))
 		{
 			sol::protected_function_result result = inst->OnAudioFinished(inst->luaInstance);
 			if (!result.valid())
@@ -830,5 +959,8 @@ void ScriptSystem::DispatchAudioEvents()
 				LOG_ERROR("Lua OnAudioFinished error: {}", err.what());
 			}
 		}
+
+		if (m_SignalBus.HasListeners(ev.entity, "AudioFinished"))
+			EmitBuiltinSignal(ev.entity, "AudioFinished", {});
 	}
 }

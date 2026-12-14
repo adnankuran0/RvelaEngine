@@ -8,6 +8,7 @@
 #include "Physics/PhysicsSystem.h"
 #include "Components/PrefabComponent.h"
 #include "Components/SceneTreeComponent.h"
+#include "Components/ScriptComponent.h"
 #include "Components/TagComponent.h"
 #include "Components/TransformComponent.h"
 #include "Components/UUIDComponent.h"
@@ -209,6 +210,23 @@ Entity PrefabUtility::Instantiate(
         }
     }
 
+    for (auto& [oldUUID, handle] : oldToNewEntity)
+    {
+        if (!scene.HasComponent<ScriptComponent>(handle))
+            continue;
+
+        auto& sc = scene.GetComponent<ScriptComponent>(handle);
+        for (auto& conn : sc.signalConnections)
+        {
+            if (conn.sourceEntityUUID != 0 && oldToNewEntity.contains(conn.sourceEntityUUID))
+            {
+                entt::entity newSource = oldToNewEntity[conn.sourceEntityUUID];
+                if (scene.HasComponent<UUIDComponent>(newSource))
+                    conn.sourceEntityUUID = scene.GetComponent<UUIDComponent>(newSource).uuid;
+            }
+        }
+    }
+
     if (rootEntity.GetHandle() != entt::null)
     {
         auto& tc = scene.GetComponent<TransformComponent>(rootEntity.GetHandle());
@@ -270,7 +288,10 @@ Entity PrefabUtility::CloneEntity(Scene& scene, entt::entity sourceHandle)
     if (sourceHandle == scene.GetRootEntity())
         return Entity{};
 
-    auto cloneRecursive = [&scene](auto& self, entt::entity srcHandle, entt::entity parentHandle, bool isRoot) -> entt::entity
+    std::unordered_map<EntityUUID, EntityUUID> oldToNewUUID;
+    std::vector<entt::entity> clonedEntities;
+
+    auto cloneRecursive = [&scene, &oldToNewUUID, &clonedEntities](auto& self, entt::entity srcHandle, entt::entity parentHandle, bool isRoot) -> entt::entity
     {
         if (srcHandle == entt::null || !scene.GetRegistry().valid(srcHandle))
             return entt::null;
@@ -283,6 +304,10 @@ Entity PrefabUtility::CloneEntity(Scene& scene, entt::entity sourceHandle)
         EntityUUID newUUID = EntityUUIDGenerator::GeneratePersistent();
         newEntity.GetComponent<UUIDComponent>().uuid = newUUID;
         scene.GetUUIDEntityMap()[newUUID] = newHandle;
+
+        if (scene.HasComponent<UUIDComponent>(srcHandle))
+            oldToNewUUID[scene.GetComponent<UUIDComponent>(srcHandle).uuid] = newUUID;
+        clonedEntities.push_back(newHandle);
 
         SceneSerializer::DeserializeEntityComponents(scene, newHandle, entityJson);
 
@@ -319,6 +344,20 @@ Entity PrefabUtility::CloneEntity(Scene& scene, entt::entity sourceHandle)
     }
 
     entt::entity cloned = cloneRecursive(cloneRecursive, sourceHandle, parentHandle, true);
+
+    for (entt::entity handle : clonedEntities)
+    {
+        if (!scene.HasComponent<ScriptComponent>(handle))
+            continue;
+
+        auto& sc = scene.GetComponent<ScriptComponent>(handle);
+        for (auto& conn : sc.signalConnections)
+        {
+            if (conn.sourceEntityUUID != 0 && oldToNewUUID.contains(conn.sourceEntityUUID))
+                conn.sourceEntityUUID = oldToNewUUID[conn.sourceEntityUUID];
+        }
+    }
+
     return Entity(cloned, &scene);
 }
 

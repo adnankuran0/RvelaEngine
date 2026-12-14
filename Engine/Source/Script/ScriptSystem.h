@@ -53,6 +53,8 @@ private:
 	void DispatchCollisionEvents();
 	void DispatchAnimationEvents();
 	void DispatchAudioEvents();
+	void BindSerializedSignalConnections(entt::entity targetEntity);
+	bool EmitBuiltinSignal(entt::entity source, const std::string& signalName, const std::vector<sol::object>& args);
 	void EnsureScriptInitialized(ScriptComponent& sc, entt::entity entity);
 	void InvokeLifecycleCallback(ScriptInstance& instance, sol::protected_function& callback, const char* callbackName);
 	Physics::CollisionInfo BuildCollisionInfo(const Physics::Collision& collision, entt::entity otherEntity, bool isTrigger);

@@ -271,6 +271,9 @@ void TransformSystem::SetParentKeepLocal(entt::entity child, entt::entity parent
         if (std::find(parentTree.children.begin(), parentTree.children.end(), child) == parentTree.children.end())
             parentTree.children.push_back(child);
     }
+
+    if (m_Scene.HasComponent<TransformComponent>(child))
+        m_Scene.GetComponent<TransformComponent>(child).SetDirty();
 }
 
 void TransformSystem::RemoveParent(entt::entity child)

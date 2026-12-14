@@ -2,9 +2,121 @@
 #include "ScriptSignalBus.h"
 #include "Scene/Scene.h"
 #include "Scene/Components/ScriptComponent.h"
+#include "Scene/Components/RigidbodyComponent.h"
+#include "Scene/Components/ColliderComponents.h"
+#include "Scene/Components/TerrainColliderComponent.h"
+#include "Scene/Components/AnimatorComponent.h"
+#include "Scene/Components/AudioEmitterComponent.h"
 #include <algorithm>
+#include <array>
 
 using namespace rv;
+
+namespace
+{
+	constexpr std::array<const char*, 6> kPhysicsBuiltinSignals = {
+		"CollisionEnter", "CollisionStay", "CollisionExit",
+		"TriggerEnter", "TriggerStay", "TriggerExit"
+	};
+
+	constexpr std::array<const char*, 4> kAnimatorBuiltinSignals = {
+		"AnimationStarted", "AnimationFinished", "AnimationLooped", "AnimationEvent"
+	};
+
+	constexpr std::array<const char*, 1> kAudioBuiltinSignals = {
+		"AudioFinished"
+	};
+
+	constexpr std::array<const char*, 3> kLifecycleBuiltinSignals = {
+		"Enabled", "Disabled", "Destroying"
+	};
+
+	bool HasPhysicsComponent(const entt::registry& reg, entt::entity entity)
+	{
+		return reg.any_of<
+			RigidbodyComponent,
+			BoxColliderComponent,
+			SphereColliderComponent,
+			CapsuleColliderComponent,
+			CylinderColliderComponent,
+			MeshColliderComponent,
+			ConvexHullColliderComponent,
+			TerrainColliderComponent>(entity);
+	}
+}
+
+std::vector<std::string> ScriptSignalBus::GetBuiltinSignalsForEntity(const Scene& scene, entt::entity entity)
+{
+	std::vector<std::string> signals;
+	const auto& reg = scene.GetRegistry();
+	if (entity == entt::null || !reg.valid(entity))
+		return signals;
+
+	if (HasPhysicsComponent(reg, entity))
+	{
+		for (const char* name : kPhysicsBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<AnimatorComponent>(entity))
+	{
+		for (const char* name : kAnimatorBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<AudioEmitterComponent>(entity))
+	{
+		for (const char* name : kAudioBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	for (const char* name : kLifecycleBuiltinSignals)
+		signals.emplace_back(name);
+
+	return signals;
+}
+
+bool ScriptSignalBus::HasBuiltinSignal(const Scene& scene, entt::entity entity, std::string_view signalName)
+{
+	const auto& reg = scene.GetRegistry();
+	if (entity == entt::null || !reg.valid(entity))
+		return false;
+
+	for (const char* name : kLifecycleBuiltinSignals)
+	{
+		if (signalName == name)
+			return true;
+	}
+
+	if (HasPhysicsComponent(reg, entity))
+	{
+		for (const char* name : kPhysicsBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<AnimatorComponent>(entity))
+	{
+		for (const char* name : kAnimatorBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<AudioEmitterComponent>(entity))
+	{
+		for (const char* name : kAudioBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	return false;
+}
 
 void ScriptSignalBus::RegisterEntitySignals(entt::entity entity, const sol::table& scriptTable)
 {
@@ -26,62 +138,95 @@ void ScriptSignalBus::RegisterEntitySignals(entt::entity entity, const sol::tabl
 	}
 }
 
+bool ScriptSignalBus::HasListeners(entt::entity source, std::string_view signalName) const
+{
+	if (m_ConnectionsBySource.empty())
+		return false;
+
+	auto srcIt = m_ConnectionsBySource.find(source);
+	if (srcIt == m_ConnectionsBySource.end())
+		return false;
+
+	auto sigIt = srcIt->second.find(signalName);
+	return sigIt != srcIt->second.end() && !sigIt->second.empty();
+}
+
 uint64_t ScriptSignalBus::Connect(Scene& scene, bool isRunning, entt::entity source, const std::string& signalName, entt::entity target, const std::string& methodName)
 {
+	const auto& reg = scene.GetRegistry();
 	if (!isRunning || signalName.empty() || methodName.empty() ||
-		!scene.GetRegistry().valid(source) || !scene.GetRegistry().valid(target) ||
-		!scene.GetRegistry().any_of<ScriptComponent>(source) || !scene.GetRegistry().any_of<ScriptComponent>(target))
+		!reg.valid(source) || !reg.valid(target) ||
+		!reg.any_of<ScriptComponent>(target))
 		return 0;
 
-	for (const auto& connection : m_SignalConnections)
+	if (!reg.any_of<ScriptComponent>(source) && !HasBuiltinSignal(scene, source, signalName))
+		return 0;
+
+	auto& bucket = m_ConnectionsBySource[source][signalName];
+	for (const auto& connection : bucket)
 	{
-		if (connection.source == source && connection.signalName == signalName &&
-			connection.target == target && connection.methodName == methodName)
+		if (connection.target == target && connection.methodName == methodName)
 			return connection.id;
 	}
 
 	const uint64_t id = m_NextConnectionId++;
-	m_SignalConnections.push_back({ id, source, signalName, target, methodName });
+	bucket.push_back({ id, source, signalName, target, methodName });
 	return id;
 }
 
 bool ScriptSignalBus::Disconnect(entt::entity source, uint64_t connectionId)
 {
-	auto it = std::find_if(m_SignalConnections.begin(), m_SignalConnections.end(),
-		[source, connectionId](const SignalConnection& connection)
-		{
-			return connection.id == connectionId && connection.source == source;
-		});
-	if (it == m_SignalConnections.end())
+	auto srcIt = m_ConnectionsBySource.find(source);
+	if (srcIt == m_ConnectionsBySource.end())
 		return false;
 
-	m_SignalConnections.erase(it);
-	return true;
+	for (auto sigIt = srcIt->second.begin(); sigIt != srcIt->second.end(); ++sigIt)
+	{
+		auto& bucket = sigIt->second;
+		auto it = std::find_if(bucket.begin(), bucket.end(),
+			[connectionId](const SignalConnection& connection)
+			{
+				return connection.id == connectionId;
+			});
+		if (it != bucket.end())
+		{
+			bucket.erase(it);
+			if (bucket.empty())
+				srcIt->second.erase(sigIt);
+			if (srcIt->second.empty())
+				m_ConnectionsBySource.erase(srcIt);
+			return true;
+		}
+	}
+
+	return false;
 }
 
-bool ScriptSignalBus::Emit(Scene& scene, bool isRunning, entt::entity source, const std::string& signalName, const std::vector<sol::object>& args, const InstanceResolver& resolveInstance)
+bool ScriptSignalBus::DispatchToListeners(Scene& scene, entt::entity source, const std::string& signalName, const std::vector<sol::object>& args, const InstanceResolver& resolveInstance)
 {
-	if (!isRunning || !scene.GetRegistry().valid(source))
-		return false;
+	auto srcIt = m_ConnectionsBySource.find(source);
+	if (srcIt == m_ConnectionsBySource.end())
+		return true;
 
-	auto definitions = m_SignalDefinitions.find(source);
-	if (definitions == m_SignalDefinitions.end() || !definitions->second.contains(signalName))
-	{
-		LOG_WARN("Cannot emit undefined Lua signal '{}' from entity {}", signalName, static_cast<uint32_t>(source));
-		return false;
-	}
+	auto sigIt = srcIt->second.find(signalName);
+	if (sigIt == srcIt->second.end() || sigIt->second.empty())
+		return true;
 
-	std::vector<SignalConnection> listeners;
-	for (const auto& connection : m_SignalConnections)
-	{
-		if (connection.source == source && connection.signalName == signalName)
-			listeners.push_back(connection);
-	}
+	std::vector<SignalConnection> listeners = sigIt->second;
 
 	for (const auto& listener : listeners)
 	{
-		const bool stillConnected = std::any_of(m_SignalConnections.begin(), m_SignalConnections.end(),
-			[&listener](const SignalConnection& connection) { return connection.id == listener.id; });
+		bool stillConnected = false;
+		auto curSrc = m_ConnectionsBySource.find(source);
+		if (curSrc != m_ConnectionsBySource.end())
+		{
+			auto curSig = curSrc->second.find(signalName);
+			if (curSig != curSrc->second.end())
+			{
+				stillConnected = std::any_of(curSig->second.begin(), curSig->second.end(),
+					[&listener](const SignalConnection& connection) { return connection.id == listener.id; });
+			}
+		}
 		if (!stillConnected || !scene.GetRegistry().valid(listener.target))
 			continue;
 
@@ -108,17 +253,57 @@ bool ScriptSignalBus::Emit(Scene& scene, bool isRunning, entt::entity source, co
 	return true;
 }
 
+bool ScriptSignalBus::Emit(Scene& scene, bool isRunning, entt::entity source, const std::string& signalName, const std::vector<sol::object>& args, const InstanceResolver& resolveInstance)
+{
+	if (!isRunning || !scene.GetRegistry().valid(source))
+		return false;
+
+	auto definitions = m_SignalDefinitions.find(source);
+	if (definitions == m_SignalDefinitions.end() || !definitions->second.contains(signalName))
+	{
+		LOG_WARN("Cannot emit undefined Lua signal '{}' from entity {}", signalName, static_cast<uint32_t>(source));
+		return false;
+	}
+
+	return DispatchToListeners(scene, source, signalName, args, resolveInstance);
+}
+
+bool ScriptSignalBus::EmitBuiltin(Scene& scene, bool isRunning, entt::entity source, const std::string& signalName, const std::vector<sol::object>& args, const InstanceResolver& resolveInstance)
+{
+	if (!isRunning || !scene.GetRegistry().valid(source) || !HasListeners(source, signalName))
+		return false;
+
+	return DispatchToListeners(scene, source, signalName, args, resolveInstance);
+}
+
 void ScriptSignalBus::DisconnectForEntity(entt::entity entity)
 {
 	m_SignalDefinitions.erase(entity);
-	std::erase_if(m_SignalConnections, [entity](const SignalConnection& connection)
+	m_ConnectionsBySource.erase(entity);
+
+	for (auto srcIt = m_ConnectionsBySource.begin(); srcIt != m_ConnectionsBySource.end();)
 	{
-		return connection.source == entity || connection.target == entity;
-	});
+		for (auto sigIt = srcIt->second.begin(); sigIt != srcIt->second.end();)
+		{
+			std::erase_if(sigIt->second, [entity](const SignalConnection& connection)
+			{
+				return connection.target == entity;
+			});
+			if (sigIt->second.empty())
+				sigIt = srcIt->second.erase(sigIt);
+			else
+				++sigIt;
+		}
+
+		if (srcIt->second.empty())
+			srcIt = m_ConnectionsBySource.erase(srcIt);
+		else
+			++srcIt;
+	}
 }
 
 void ScriptSignalBus::Clear()
 {
 	m_SignalDefinitions.clear();
-	m_SignalConnections.clear();
+	m_ConnectionsBySource.clear();
 }

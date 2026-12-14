@@ -7,6 +7,7 @@
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
 #include "Script/ScriptPropertyRegistry.h"
+#include "Script/ScriptSignalBus.h"
 #include "Script/ScriptSystem.h"
 #include "Script/ScriptProperty.h"
 #include "Scene/Entity.h"
@@ -15,6 +16,53 @@
 #include <algorithm>
 
 namespace rv {
+
+static bool DrawEditableSelector(const char* idPrefix, const char* hint, std::string& value, const std::vector<std::string>& options)
+{
+	bool changed = false;
+	ImGui::PushID(idPrefix);
+
+	const float buttonWidth = 24.0f;
+	const float avail = ImGui::GetContentRegionAvail().x;
+	ImGui::SetNextItemWidth(std::max(40.0f, avail - buttonWidth - ImGui::GetStyle().ItemSpacing.x));
+
+	char buf[256];
+	strncpy(buf, value.c_str(), sizeof(buf));
+	buf[sizeof(buf) - 1] = '\0';
+	if (ImGui::InputTextWithHint("##text", hint, buf, sizeof(buf)))
+	{
+		value = buf;
+		changed = true;
+	}
+
+	ImGui::SameLine();
+	if (ImGui::Button("v", ImVec2(buttonWidth, 0.0f)))
+		ImGui::OpenPopup("##options");
+
+	if (ImGui::BeginPopup("##options"))
+	{
+		if (options.empty())
+		{
+			ImGui::TextDisabled("No options available");
+		}
+		else
+		{
+			for (const auto& opt : options)
+			{
+				const bool selected = (opt == value);
+				if (ImGui::Selectable(opt.c_str(), selected))
+				{
+					value = opt;
+					changed = true;
+				}
+			}
+		}
+		ImGui::EndPopup();
+	}
+
+	ImGui::PopID();
+	return changed;
+}
 
 void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 {
@@ -61,13 +109,13 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		if (propDefs.empty())
 		{
 			ImGui::TextDisabled("No exported properties.");
-			return;
 		}
-
-		sol::table luaInstance = scene.GetScriptSystem().GetScriptInstance(selectedEntity);
-
-		if (UI::BeginPropertyTable("ScriptPropertiesTable", 0.40f))
+		else
 		{
+			sol::table luaInstance = scene.GetScriptSystem().GetScriptInstance(selectedEntity);
+
+			if (UI::BeginPropertyTable("ScriptPropertiesTable", 0.40f))
+			{
 			for (const auto& prop : propDefs)
 			{
 				switch (prop.type)
@@ -305,6 +353,118 @@ void ScriptInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				}
 			}
 			UI::EndPropertyTable();
+		}
+		}
+
+		ImGui::Spacing();
+		ImGui::Separator();
+		ImGui::Spacing();
+
+		std::string signalsHeader = "Incoming Signals (" + std::to_string(scriptComp.signalConnections.size()) + ")###IncomingSignals";
+		ImGuiTreeNodeFlags signalHeaderFlags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap;
+		bool signalsOpen = ImGui::TreeNodeEx(signalsHeader.c_str(), signalHeaderFlags);
+		ImGui::SameLine(availWidth - 55.0f);
+		if (ImGui::SmallButton("+ Add"))
+		{
+			InspectorContext::ApplyEntityChange(selectedEntity, "Add Signal Connection", [&]() {
+				scriptComp.signalConnections.push_back({});
+			});
+		}
+
+		if (signalsOpen)
+		{
+			if (scriptComp.signalConnections.empty())
+			{
+				ImGui::TextDisabled("No incoming signal connections.");
+			}
+			else
+			{
+				int removeIndex = -1;
+				const auto& targetMethods = ScriptPropertyRegistry::GetScriptMethods(scriptComp.scriptAssetUUID);
+
+				for (size_t i = 0; i < scriptComp.signalConnections.size(); ++i)
+				{
+					ImGui::PushID(static_cast<int>(i));
+					const auto& conn = scriptComp.signalConnections[i];
+
+					std::string tableId = "SignalConnTable_" + std::to_string(i);
+					if (UI::BeginPropertyTable(tableId.c_str(), 0.40f))
+					{
+						UI::PropertyLabel("Source");
+						EntityUUID newSourceUUID = conn.sourceEntityUUID;
+						if (UI::DrawEntityUUIDSlot(("SignalSource_" + std::to_string(i)).c_str(), "<None>", &scene, newSourceUUID))
+						{
+							if (newSourceUUID != conn.sourceEntityUUID)
+							{
+								InspectorContext::ApplyEntityChange(selectedEntity, "Set Signal Source", [&]() {
+									scriptComp.signalConnections[i].sourceEntityUUID = newSourceUUID;
+								});
+							}
+						}
+
+						std::vector<std::string> availableSignals;
+						if (conn.sourceEntityUUID != 0)
+						{
+							entt::entity srcEnt = scene.GetEntityByUUID(conn.sourceEntityUUID);
+							if (srcEnt != entt::null && registry.valid(srcEnt))
+							{
+								if (auto* srcSc = registry.try_get<ScriptComponent>(srcEnt))
+								{
+									if (srcSc->scriptAssetUUID.IsValid())
+									{
+										const auto& customSignals = ScriptPropertyRegistry::GetScriptSignals(srcSc->scriptAssetUUID);
+										availableSignals.insert(availableSignals.end(), customSignals.begin(), customSignals.end());
+									}
+								}
+
+								const auto builtinSignals = ScriptSignalBus::GetBuiltinSignalsForEntity(scene, srcEnt);
+								for (const auto& sig : builtinSignals)
+								{
+									if (std::find(availableSignals.begin(), availableSignals.end(), sig) == availableSignals.end())
+										availableSignals.push_back(sig);
+								}
+							}
+						}
+
+						UI::PropertyLabel("Signal");
+						std::string editedSignal = conn.signalName;
+						if (DrawEditableSelector("Signal", "Signal name...", editedSignal, availableSignals))
+						{
+							InspectorContext::ApplyEntityChange(selectedEntity, "Set Signal Name", [&]() {
+								scriptComp.signalConnections[i].signalName = editedSignal;
+							});
+						}
+
+						UI::PropertyLabel("Method");
+						std::string editedMethod = conn.methodName;
+						if (DrawEditableSelector("Method", "Method name...", editedMethod, targetMethods))
+						{
+							InspectorContext::ApplyEntityChange(selectedEntity, "Set Signal Method", [&]() {
+								scriptComp.signalConnections[i].methodName = editedMethod;
+							});
+						}
+
+						UI::PropertyLabel("");
+						if (ImGui::SmallButton("Remove"))
+							removeIndex = static_cast<int>(i);
+
+						UI::EndPropertyTable();
+					}
+
+					if (i + 1 < scriptComp.signalConnections.size())
+						ImGui::Separator();
+
+					ImGui::PopID();
+				}
+
+				if (removeIndex >= 0)
+				{
+					InspectorContext::ApplyEntityChange(selectedEntity, "Remove Signal Connection", [&]() {
+						scriptComp.signalConnections.erase(scriptComp.signalConnections.begin() + removeIndex);
+					});
+				}
+			}
+			ImGui::TreePop();
 		}
 	});
 }
