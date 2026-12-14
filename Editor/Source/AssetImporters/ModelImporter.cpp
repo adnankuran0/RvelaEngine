@@ -1442,8 +1442,8 @@ void ModelImporter::AttachMeshToEntity(
     auto skelMeshIt = result.skeletalMeshUUIDs.find(globalMeshIndex);
     if (skelMeshIt != result.skeletalMeshUUIDs.end())
     {
-        auto& smc = scene.AddComponent<SkeletalMeshComponent>(e, skelMeshIt->second);
-        scene.AddComponent<SkeletalMeshRendererComponent>(e, smc.GetMesh());
+        scene.AddComponent<SkeletalMeshComponent>(e, skelMeshIt->second);
+        scene.AddComponent<SkeletalMeshRendererComponent>(e);
         if (matUUID.IsValid())
             scene.AddComponent<MaterialComponent>(e, matUUID);
         else
@@ -1454,8 +1454,8 @@ void ModelImporter::AttachMeshToEntity(
     auto meshIt = result.meshUUIDs.find(globalMeshIndex);
     if (meshIt != result.meshUUIDs.end())
     {
-        auto& mc = scene.AddComponent<MeshComponent>(e, meshIt->second);
-        scene.AddComponent<MeshRendererComponent>(e, mc.GetMesh());
+        scene.AddComponent<MeshComponent>(e, meshIt->second);
+        scene.AddComponent<MeshRendererComponent>(e);
         if (matUUID.IsValid())
             scene.AddComponent<MaterialComponent>(e, matUUID);
         else

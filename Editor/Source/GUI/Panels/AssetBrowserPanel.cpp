@@ -518,21 +518,75 @@ void AssetBrowserPanel::HandleFileDrop(FileDroppedEvent& event, AssetImportPipel
         return;
 
     std::vector<std::filesystem::path> droppedDestinations;
-    for (const auto& srcPath : event.GetPaths())
+    bool anyCopied = false;
+    for (const auto& rawPath : event.GetPaths())
     {
-        std::filesystem::path src(srcPath);
-        if (!std::filesystem::exists(src))
+        std::filesystem::path src(rawPath);
+        std::error_code ec;
+        if (!std::filesystem::exists(src, ec))
             continue;
 
+        if (src.filename().empty() && src.has_parent_path())
+            src = src.parent_path();
+
         std::filesystem::path dst = targetDir / src.filename();
-        std::error_code ec;
-        std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
-        if (!ec)
-            droppedDestinations.push_back(std::move(dst));
+
+        if (std::filesystem::is_directory(src, ec))
+        {
+            if (std::filesystem::equivalent(src, dst, ec))
+                continue;
+
+            std::error_code canonEc;
+            auto canonSrc = std::filesystem::weakly_canonical(src, canonEc);
+            auto canonDst = std::filesystem::weakly_canonical(dst, canonEc);
+            if (!canonEc)
+            {
+                auto rel = canonDst.lexically_relative(canonSrc);
+                if (!rel.empty() && rel.native().rfind(L"..", 0) != 0)
+                    continue;
+            }
+
+            std::filesystem::copy(
+                src,
+                dst,
+                std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing,
+                ec);
+            if (!ec)
+            {
+                anyCopied = true;
+                for (const auto& entry : std::filesystem::recursive_directory_iterator(
+                    dst, std::filesystem::directory_options::skip_permission_denied, ec))
+                {
+                    if (ec)
+                        break;
+                    if (!entry.is_regular_file(ec))
+                        continue;
+
+                    const auto& entryPath = entry.path();
+                    if (entryPath.extension() == ".rmeta")
+                        continue;
+                    if (entryPath.string().find(".cache") != std::string::npos)
+                        continue;
+
+                    droppedDestinations.push_back(entryPath);
+                }
+            }
+        }
+        else
+        {
+            std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+            if (!ec)
+            {
+                anyCopied = true;
+                droppedDestinations.push_back(std::move(dst));
+            }
+        }
     }
 
     if (!droppedDestinations.empty())
         AssetImportModal::StartImportFiles(importPipeline, std::move(droppedDestinations));
+    else if (anyCopied)
+        AssetBrowserPanel::RequestRefresh();
 }
 
 } // namespace rv

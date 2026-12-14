@@ -314,8 +314,8 @@ void RenderGridContent(
     }
 
     ImVec2 boxStartScreen(
-        state.boxSelectStartPos.x + (state.boxSelectStartScroll.x - ImGui::GetScrollX()) + (childScreenPos.x - state.boxSelectStartWindowPos.x),
-        state.boxSelectStartPos.y + (state.boxSelectStartScroll.y - ImGui::GetScrollY()) + (childScreenPos.y - state.boxSelectStartWindowPos.y)
+        childScreenPos.x + state.boxSelectStartPos.x,
+        childScreenPos.y + state.boxSelectStartPos.y
     );
     ImVec2 boxMin = ImMin(boxStartScreen, io.MousePos);
     ImVec2 boxMax = ImMax(boxStartScreen, io.MousePos);
