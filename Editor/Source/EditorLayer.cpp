@@ -117,9 +117,9 @@ void EditorLayer::OnAttach()
 
     SetStyle(static_cast<EditorTheme>(EditorSettings::Get().Theme));
 
-    m_GizmoPass = m_Engine->GetRenderLayer().PushRenderPass(std::make_unique<GizmoPass>());
-    m_SelectedEntityMaskPass = m_Engine->GetRenderLayer().PushRenderPass(std::make_unique<SelectedEntityMaskPass>());
-    m_OutlinePass = m_Engine->GetRenderLayer().PushRenderPass(std::make_unique<OutlinePass>());
+    m_GizmoPass = m_Engine->GetRenderLayer().GetRenderPipeline().PushRenderPass(std::make_unique<GizmoPass>());
+    m_SelectedEntityMaskPass = m_Engine->GetRenderLayer().GetRenderPipeline().PushRenderPass(std::make_unique<SelectedEntityMaskPass>());
+    m_OutlinePass = m_Engine->GetRenderLayer().GetRenderPipeline().PushRenderPass(std::make_unique<OutlinePass>());
 
     m_SelectionManager = SelectionManager(&m_Engine->GetRenderLayer());
     m_Viewport.SetEditorCamera(&m_EditorCamera);
@@ -248,8 +248,8 @@ void EditorLayer::OnUpdate()
     auto& reg = m_Engine->GetActiveScene().GetRegistry();
     EditorSelection::Get().Validate(reg);
 
-    static_cast<SelectedEntityMaskPass*>(m_Engine->GetRenderLayer().GetRenderPass(m_SelectedEntityMaskPass))->SetSelectedEntities(EditorSelection::Get().GetSelectedEntities());
-    static_cast<OutlinePass*>(m_Engine->GetRenderLayer().GetRenderPass(m_OutlinePass))->SetHasSelection(!EditorSelection::Get().IsEmpty());
+    static_cast<SelectedEntityMaskPass*>(m_Engine->GetRenderLayer().GetRenderPipeline().GetRenderPass(m_SelectedEntityMaskPass))->SetSelectedEntities(EditorSelection::Get().GetSelectedEntities());
+    static_cast<OutlinePass*>(m_Engine->GetRenderLayer().GetRenderPipeline().GetRenderPass(m_OutlinePass))->SetHasSelection(!EditorSelection::Get().IsEmpty());
    
     ShaderAsset::CheckHotReload();
 

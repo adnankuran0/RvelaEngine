@@ -106,62 +106,7 @@ struct MaterialBinder
             }
         }
     }
-
-    static void BindPBRMaterial(Shader& shader, const GPUMaterial& mat, RenderStateCache& stateCache)
-    {
-        const auto& d = mat.data;
-        shader.setVec4("albedoColor", d.albedoColor);
-        shader.setVec3("emmisiveColor", d.emissiveColor);
-        shader.setFloat("emmisiveIntensity", d.emissiveIntensity);
-        shader.setFloat("metallicValue", d.metallic);
-        shader.setFloat("specularValue", d.specular);
-        shader.setFloat("roughnessValue", d.roughness);
-        shader.setFloat("aoValue", d.ao);
-        shader.setFloat("normalScale", d.normalScale);
-        shader.setFloat("heightScale", d.heightScale);
-        shader.setBool("invertHeight", d.invertHeight);
-        shader.setVec2("UVScale", d.UVScale);
-        shader.setVec2("UVOffset", d.UVOffset);
-        shader.setBool("useTriplanar", d.useTriplanar);
-        shader.setBool("useWorldTriplanar", d.useWorldTriplanar);
-        shader.setFloat("triplanarSharpness", d.triplanarSharpness);
-        shader.setInt("shadingMode", static_cast<int>(d.shadingMode));
-        shader.setBool("receiveShadows", d.receiveShadows);
-        shader.setInt("transparencyMode", static_cast<int>(d.transparencyMode));
-        shader.setFloat("alphaCutoff", d.alphaCutoff);
-        shader.setInt("billboardMode", static_cast<int>(d.billboardMode));
-
-        shader.setBool("useAlbedoMap", mat.usesAlbedoMap);
-        shader.setBool("useNormalMap", mat.usesNormalMap);
-        shader.setBool("useMetallicMap", mat.usesMetallicMap);
-        shader.setBool("useRoughnessMap", mat.usesRoughnessMap);
-        shader.setBool("useAOMap", mat.usesAOMap);
-        shader.setBool("useHeightMap", mat.usesHeightMap);
-        shader.setBool("useARMMap", mat.usesARMMap);
-        shader.setBool("useEmissiveMap", mat.usesEmissiveMap);
-
-        auto bindSlot = [&](uint32_t unit, bool used, GLuint texID) {
-            if (used)
-            {
-                stateCache.BindTexture2D(unit, texID);
-                stateCache.BindSampler(unit, mat.samplerID);
-            }
-            else
-            {
-                stateCache.BindTexture2D(unit, 0);
-                stateCache.BindSampler(unit, 0);
-            }
-        };
-
-        bindSlot(0, mat.usesAlbedoMap, mat.albedoTexID);
-        bindSlot(1, mat.usesNormalMap, mat.normalTexID);
-        bindSlot(2, mat.usesMetallicMap, mat.metallicTexID);
-        bindSlot(3, mat.usesRoughnessMap, mat.roughnessTexID);
-        bindSlot(4, mat.usesAOMap, mat.aoTexID);
-        bindSlot(5, mat.usesHeightMap, mat.heightTexID);
-        bindSlot(13, mat.usesARMMap, mat.armTexID);
-        bindSlot(18, mat.usesEmissiveMap, mat.emissiveTexID);
-    }
+    
 };
 
 }

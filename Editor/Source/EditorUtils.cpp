@@ -23,7 +23,7 @@
 #include "EditorSettings.h"
 #include "Commands/CommandHistory.h"
 #include "Commands/TransformCommand.h"
-#include "Renderer/EditorCamera.h"
+#include "Render/EditorCamera.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/SceneTreeComponent.h"
 #include "Scene/Components/UUIDComponent.h"

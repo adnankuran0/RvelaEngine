@@ -92,7 +92,6 @@ public:
         return 0;
     }
 
-    // String-based overloads map known slots to O(1) RenderTargetID array entries
     void Register(const std::string& name, RenderResource resource);
     RenderResource* Get(const std::string& name);
 

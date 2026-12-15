@@ -19,19 +19,20 @@ namespace rv {
 class Renderer
 {
 public:
-    Renderer();
-    ~Renderer();
     void Init(GLFWwindow* window);
     void StartFrame();
     void EndFrame();
     void Shutdown();
 
     static void DrawFullScreenQuad();
+    static void DrawUnitCube();
     static GPUResourceManager& GetResourceManager();
 
 private:
     inline static GLFWwindow* activeWindow = nullptr;
     static ScreenQuad m_ScreenQuad;
+    static VertexArray s_UnitCubeVAO;
+    static VertexBuffer s_UnitCubeVBO;
     static std::unique_ptr<GPUResourceManager> s_ResourceManager;
 };
 

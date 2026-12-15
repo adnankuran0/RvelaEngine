@@ -12,7 +12,7 @@
 #include "Scene/Systems/TransformSystem.h"
 #include "Renderer/DebugRenderer.h"
 #include "Input/Input.h"
-#include "Renderer/EditorCamera.h"
+#include "Render/EditorCamera.h"
 #include "SelectionManager.h"
 #include "Render/GizmoPass.h"
 #include "EditorSettings.h"
@@ -187,7 +187,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
         displayPos.x += (viewportSize.x - displaySize.x) * 0.5f;
         displayPos.y += (viewportSize.y - displaySize.y) * 0.5f;
 
-        ImTextureID textureID = (ImTextureID)(uintptr_t)engine->GetRenderLayer().GetFinalTexture();
+        ImTextureID textureID = (ImTextureID)(uintptr_t)engine->GetRenderLayer().GetRenderPipeline().GetFinalTexture();
 
         ImGui::GetWindowDrawList()->AddImage(
             textureID,

@@ -6,7 +6,6 @@
 #include "Renderer/Camera.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/TextureAsset.h"
-#include "Renderer/TextureCache.h"
 #include "Math/AABB.h"
 #include "Scene/Components/MeshRendererComponent.h"
 #include "Scene/Components/SkeletalMeshRendererComponent.h"

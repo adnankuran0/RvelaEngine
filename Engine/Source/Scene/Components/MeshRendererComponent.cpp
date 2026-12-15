@@ -1,6 +1,6 @@
 #include "rvelapch.h"
 #include "MeshRendererComponent.h"
-#include "Renderer/MeshCache.h"
+#include "Renderer/Renderer.h"
 
 using namespace rv;
 
@@ -15,7 +15,7 @@ void MeshRendererComponent::RecreateFromMesh(Ref<MeshAsset> mesh)
         return;
     }
 
-    gpuMesh = MeshCache::Get().GetOrCreate(mesh);
+    gpuMesh = Renderer::GetResourceManager().GetOrUploadMesh(mesh);
     if (gpuMesh)
     {
         indexCount = !gpuMesh->lods.empty() ? gpuMesh->lods[0].indexCount : gpuMesh->indexCount;

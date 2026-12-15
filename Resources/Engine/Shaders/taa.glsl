@@ -51,15 +51,22 @@ vec3 SampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texelSize)
     vec2 texPos3 = clamp((texPos1 + 2.0) * texelSize, minUV, maxUV);
     vec2 texPos12 = clamp((texPos1 + offset12) * texelSize, minUV, maxUV);
 
-    vec3 result = vec3(0.0);
-    result += texture(tex, vec2(texPos12.x, texPos0.y)).rgb * (w12.x * w0.y);
-    result += texture(tex, vec2(texPos0.x,  texPos12.y)).rgb * (w0.x * w12.y);
-    result += texture(tex, vec2(texPos12.x, texPos12.y)).rgb * (w12.x * w12.y);
-    result += texture(tex, vec2(texPos3.x,  texPos12.y)).rgb * (w3.x * w12.y);
-    result += texture(tex, vec2(texPos12.x, texPos3.y)).rgb * (w12.x * w3.y);
+    vec3 s0 = ReinhardWeight(SanitizeHDR(texture(tex, vec2(texPos12.x, texPos0.y)).rgb));
+    vec3 s1 = ReinhardWeight(SanitizeHDR(texture(tex, vec2(texPos0.x,  texPos12.y)).rgb));
+    vec3 s2 = ReinhardWeight(SanitizeHDR(texture(tex, vec2(texPos12.x, texPos12.y)).rgb));
+    vec3 s3 = ReinhardWeight(SanitizeHDR(texture(tex, vec2(texPos3.x,  texPos12.y)).rgb));
+    vec3 s4 = ReinhardWeight(SanitizeHDR(texture(tex, vec2(texPos12.x, texPos3.y)).rgb));
 
-    float totalWeight = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) + (w12.x * w3.y);
-    return SanitizeHDR(result / max(totalWeight, 1e-5));
+    float wt0 = w12.x * w0.y;
+    float wt1 = w0.x  * w12.y;
+    float wt2 = w12.x * w12.y;
+    float wt3 = w3.x  * w12.y;
+    float wt4 = w12.x * w3.y;
+
+    vec3 result = (s0 * wt0 + s1 * wt1 + s2 * wt2 + s3 * wt3 + s4 * wt4) / max(wt0 + wt1 + wt2 + wt3 + wt4, 1e-5);
+    vec3 minSample = min(s2, min(min(s0, s1), min(s3, s4)));
+    vec3 maxSample = max(s2, max(max(s0, s1), max(s3, s4)));
+    return clamp(result, minSample, maxSample);
 }
 
 void main()
@@ -73,19 +80,23 @@ void main()
         return;
     }
 
-    float closestDepth = 1.0;
+    // 5-tap X-pattern closest depth dilation
+    float closestDepth = texture(u_DepthTex, TexCoords).r;
     vec2 closestOffset = vec2(0.0);
-    for (int y = -1; y <= 1; ++y)
+    const vec2 diagOffsets[4] = vec2[4](
+        vec2(-1.0, -1.0),
+        vec2( 1.0, -1.0),
+        vec2(-1.0,  1.0),
+        vec2( 1.0,  1.0)
+    );
+    for (int i = 0; i < 4; ++i)
     {
-        for (int x = -1; x <= 1; ++x)
+        vec2 off = diagOffsets[i] * u_TexelSize;
+        float d = texture(u_DepthTex, TexCoords + off).r;
+        if (d < closestDepth)
         {
-            vec2 off = vec2(float(x), float(y)) * u_TexelSize;
-            float d = texture(u_DepthTex, TexCoords + off).r;
-            if (d < closestDepth)
-            {
-                closestDepth = d;
-                closestOffset = off;
-            }
+            closestDepth = d;
+            closestOffset = off;
         }
     }
 
@@ -100,6 +111,7 @@ void main()
 
     vec3 m1 = vec3(0.0);
     vec3 m2 = vec3(0.0);
+    vec3 crossAvg = vec3(0.0);
     vec3 currentYCoCg = RGBToYCoCg(ReinhardWeight(currentColor));
 
     for (int y = -1; y <= 1; ++y)
@@ -114,35 +126,59 @@ void main()
             float w = (x == 0 && y == 0) ? 0.25 : ((x == 0 || y == 0) ? 0.125 : 0.0625);
             m1 += ycocg * w;
             m2 += (ycocg * ycocg) * w;
+
+            if ((x == 0) != (y == 0))
+            {
+                crossAvg += ycocg * 0.25;
+            }
         }
     }
 
     vec3 sigma = sqrt(max(m2 - m1 * m1, vec3(0.0)));
 
     float pixelSpeed = length(velocity / u_TexelSize);
-    float motionFactor = clamp(pixelSpeed * 0.08, 0.0, 1.0);
-    float distantFactor = smoothstep(0.95, 0.999, closestDepth);
+    float motionFactor = smoothstep(0.15, 3.0, pixelSpeed);
+    float distantFactor = smoothstep(0.92, 0.998, closestDepth);
 
-    float baseGamma = mix(1.5, 1.05, motionFactor);
-    float gamma = mix(baseGamma, 2.0, distantFactor * 0.65);
+    float baseGamma = mix(1.35, 0.9, motionFactor);
+    float gamma = mix(baseGamma, 2.0, distantFactor * (1.0 - motionFactor));
     vec3 aabbMin = m1 - gamma * sigma;
     vec3 aabbMax = m1 + gamma * sigma;
 
-    vec3 historyRGB = SampleHistoryCatmullRom(u_HistoryTex, prevUV, u_TexelSize);
-    vec3 historyYCoCg = RGBToYCoCg(ReinhardWeight(historyRGB));
+    vec3 historyTonemapped = SampleHistoryCatmullRom(u_HistoryTex, prevUV, u_TexelSize);
+    vec3 historyYCoCg = RGBToYCoCg(historyTonemapped);
     vec3 clippedHistoryYCoCg = ClipAABB(aabbMin, aabbMax, historyYCoCg);
 
-    float spikeDist = max(abs(currentYCoCg.x - m1.x) - (1.5 * sigma.x + 0.02), 0.0);
-    float spikeWeight = clamp(spikeDist * 4.0, 0.0, 0.65) * mix(0.35, 0.85, distantFactor);
+    float clipDist = length(historyYCoCg - clippedHistoryYCoCg);
+    float clipFactor = clamp(clipDist * 4.0, 0.0, 1.0);
+
+    // Suppress extreme single-pixel HDR fireflies on foliage edges
+    float spikeDist = max(abs(currentYCoCg.x - m1.x) - (1.8 * sigma.x + 0.03), 0.0);
+    float spikeWeight = clamp(spikeDist * 3.5, 0.0, 0.65) * mix(0.2, 0.85, distantFactor);
     vec3 filteredCurrentYCoCg = mix(currentYCoCg, m1, spikeWeight);
 
     float lumaDiff = abs(filteredCurrentYCoCg.x - clippedHistoryYCoCg.x);
-    float flickerDamp = smoothstep(0.015, 0.2, lumaDiff) * max(1.0 - motionFactor, distantFactor * 0.85);
-    float blendFactor = mix(0.95, 0.84, clamp(pixelSpeed * 0.04, 0.0, 1.0));
-    blendFactor = mix(blendFactor, 0.975, flickerDamp * 0.75);
-    blendFactor = max(blendFactor, mix(0.88, 0.965, distantFactor * smoothstep(0.02, 0.15, sigma.x)));
+    float flickerDamp = smoothstep(0.015, 0.18, lumaDiff) * (1.0 - motionFactor);
+
+    float blendFactor = mix(0.92, 0.58, motionFactor);
+    blendFactor = mix(blendFactor, 0.45, clipFactor * motionFactor * 0.6);
+    blendFactor = mix(blendFactor, 0.965, flickerDamp * 0.75);
 
     vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, blendFactor);
-    vec3 resolvedRGB = InvReinhardWeight(YCoCgToRGB(resolvedYCoCg));
+    vec3 resolvedTonemapped = max(YCoCgToRGB(resolvedYCoCg), vec3(0.0));
+
+    // Safe contrast-adaptive sharpening in tone-mapped RGB, attenuated on bright HDR and noisy edges
+    if (u_Sharpness > 0.001)
+    {
+        float maxComp = max(resolvedTonemapped.r, max(resolvedTonemapped.g, resolvedTonemapped.b));
+        float hdrAtten = 1.0 - smoothstep(0.65, 0.88, maxComp);
+        float sharpAtten = hdrAtten * (1.0 - distantFactor * 0.65) * (1.0 - smoothstep(0.08, 0.25, sigma.x) * 0.6);
+        float sharpAmount = u_Sharpness * 0.5 * sharpAtten;
+        vec3 crossRGB = max(YCoCgToRGB(crossAvg), vec3(0.0));
+        vec3 detail = resolvedTonemapped - crossRGB;
+        resolvedTonemapped = clamp(resolvedTonemapped + detail * sharpAmount, vec3(0.0), vec3(0.95));
+    }
+
+    vec3 resolvedRGB = InvReinhardWeight(resolvedTonemapped);
     FragColor = vec4(resolvedRGB, currentSample.a);
 }

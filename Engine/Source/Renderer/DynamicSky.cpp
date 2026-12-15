@@ -1,5 +1,6 @@
 #include "rvelapch.h"
 #include "DynamicSky.h"
+#include "Math/RvelaMath.h"
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
@@ -34,12 +35,6 @@ glm::vec3 ComputeOrbitDirection(float hourAngleRad, float tiltDeg, float azimuth
     return glm::normalize(rotated);
 }
 
-float SmoothStep(float edge0, float edge1, float x)
-{
-    float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 } // namespace
 
 glm::vec3 DynamicSky::ComputeSunTransmittanceColor(float sunElevation)
@@ -50,8 +45,8 @@ glm::vec3 DynamicSky::ComputeSunTransmittanceColor(float sunElevation)
     glm::vec3 zenithColor(1.0f, 0.98f, 0.95f);
 
     if (elev < 0.25f)
-        return glm::mix(horizonColor, midColor, SmoothStep(0.0f, 0.25f, elev));
-    return glm::mix(midColor, zenithColor, SmoothStep(0.25f, 0.85f, elev));
+        return glm::mix(horizonColor, midColor, rv::math::SmoothStep(0.0f, 0.25f, elev));
+    return glm::mix(midColor, zenithColor, rv::math::SmoothStep(0.25f, 0.85f, elev));
 }
 
 DynamicSkyState DynamicSky::ComputeState(const DynamicSkySettings& settings, float elapsedTime)
@@ -73,19 +68,19 @@ DynamicSkyState DynamicSky::ComputeState(const DynamicSkySettings& settings, flo
     float sunY = state.sunDirection.y;
     float moonY = state.moonDirection.y;
 
-    state.dayFactor = SmoothStep(-0.08f, 0.18f, sunY);
-    state.nightFactor = 1.0f - SmoothStep(-0.14f, 0.06f, sunY);
+    state.dayFactor = rv::math::SmoothStep(-0.08f, 0.18f, sunY);
+    state.nightFactor = 1.0f - rv::math::SmoothStep(-0.14f, 0.06f, sunY);
 
     if (sunY >= -0.04f)
     {
-        float sunFade = SmoothStep(-0.04f, 0.10f, sunY);
+        float sunFade = rv::math::SmoothStep(-0.04f, 0.10f, sunY);
         state.activeLightDirection = glm::normalize(-state.sunDirection);
         state.activeLightColor = ComputeSunTransmittanceColor(sunY) * settings.sunColor;
         state.activeLightIntensity = settings.sunLightIntensity * sunFade;
     }
     else
     {
-        float moonFade = SmoothStep(-0.02f, 0.15f, moonY) * (0.25f + 0.75f * settings.moonPhase);
+        float moonFade = rv::math::SmoothStep(-0.02f, 0.15f, moonY) * (0.25f + 0.75f * settings.moonPhase);
         state.activeLightDirection = glm::normalize(-state.moonDirection);
         state.activeLightColor = settings.moonColor;
         state.activeLightIntensity = settings.moonLightIntensity * moonFade;

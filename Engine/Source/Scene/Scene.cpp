@@ -166,7 +166,7 @@ void Scene::OnStart()
     if (Engine::Get())
         Engine::Get()->GetSceneManager().RestoreAutoloadStates(*this);
 
-    m_TransformSystem->Update();
+    m_TransformSystem->Update(); // WHY?
     BakeEnvironment();
     m_PhysicsSystem->OnStart();
     m_ScriptSystem->OnStart();

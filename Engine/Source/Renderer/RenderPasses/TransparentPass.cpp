@@ -252,10 +252,18 @@ void TransparentPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
                 command.mesh->Bind();
                 if constexpr (kSkeletal)
+                {
                     glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
+                    frame.stats.RecordDraw(command.mesh->indexCount);
+                    frame.stats.skeletalMeshCount++;
+                }
                 else
+                {
                     glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
                         reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))));
+                    frame.stats.RecordDraw(command.indexCount);
+                    frame.stats.meshCount++;
+                }
 
                 CleanupMaterialSamplers();
             }

@@ -11,7 +11,7 @@
 #include "Scene/Systems/TransformSystem.h"
 #include "Renderer/DebugRenderer.h"
 #include "Input/Input.h"
-#include "Renderer/EditorCamera.h"
+#include "Render/EditorCamera.h"
 #include "SelectionManager.h"
 #include "Render/GizmoPass.h"
 #include "EditorSettings.h"
@@ -224,7 +224,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
 
     ImGui::SetCursorScreenPos(ImVec2(rightToolbarPos.x + 4.0f, rightToolbarPos.y + 4.0f));
 
-    DebugBufferMode curDebugMode = engine->GetRenderLayer().GetDebugBufferMode();
+    DebugBufferMode curDebugMode = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferMode();
     bool isWireframeActive = engine->GetRenderLayer().GetWireframe();
     const char* bufBtnLabel = "Display";
     float bufBtnWidth = 56.0f;
@@ -281,14 +281,14 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
 
     if (ImGui::BeginPopup("BufferSettingsPopup"))
     {
-        DebugBufferMode curMode = engine->GetRenderLayer().GetDebugBufferMode();
+        DebugBufferMode curMode = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferMode();
         bool isWireframe = engine->GetRenderLayer().GetWireframe();
 
         auto ModeItem = [&](const char* label, DebugBufferMode targetMode) {
             bool isSelected = (curMode == targetMode && !isWireframe);
             if (ImGui::Selectable(label, isSelected))
             {
-                engine->GetRenderLayer().SetDebugBufferMode(targetMode);
+                engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferMode(targetMode);
                 engine->GetRenderLayer().SetWireframe(false);
             }
         };
@@ -303,7 +303,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
             engine->GetRenderLayer().SetWireframe(newWireframe);
             if (newWireframe)
             {
-                engine->GetRenderLayer().SetDebugBufferMode(DebugBufferMode::None);
+                engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferMode(DebugBufferMode::None);
             }
         }
         ImGui::Spacing();
@@ -322,7 +322,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         if (curMode == DebugBufferMode::DirectionalShadow)
         {
             ImGui::Indent(16.0f);
-            int curLayer = engine->GetRenderLayer().GetDebugBufferLayer();
+            int curLayer = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferLayer();
             ImGui::Text("Cascade:");
             ImGui::SameLine();
             for (int c = 0; c < 4; ++c)
@@ -332,7 +332,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
                 if (c > 0) ImGui::SameLine();
                 if (ImGui::RadioButton(cLabel, curLayer == c))
                 {
-                    engine->GetRenderLayer().SetDebugBufferLayer(c);
+                    engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferLayer(c);
                 }
             }
             ImGui::Unindent(16.0f);
@@ -341,7 +341,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         if (curMode == DebugBufferMode::PointShadow)
         {
             ImGui::Indent(16.0f);
-            int curLayer = engine->GetRenderLayer().GetDebugBufferLayer();
+            int curLayer = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferLayer();
             ImGui::Text("Light Index:");
             ImGui::SameLine();
             for (int l = 0; l < 4; ++l)
@@ -351,16 +351,16 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
                 if (l > 0) ImGui::SameLine();
                 if (ImGui::RadioButton(lLabel, curLayer == l))
                 {
-                    engine->GetRenderLayer().SetDebugBufferLayer(l);
+                    engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferLayer(l);
                 }
             }
 
-            int curFace = engine->GetRenderLayer().GetDebugBufferFace();
+            int curFace = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferFace();
             ImGui::Text("Face:");
             ImGui::SameLine();
             if (ImGui::RadioButton("All", curFace < 0))
             {
-                engine->GetRenderLayer().SetDebugBufferFace(-1);
+                engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferFace(-1);
             }
             const char* faceNames[] = { "+X", "-X", "+Y", "-Y", "+Z", "-Z" };
             for (int f = 0; f < 6; ++f)
@@ -368,7 +368,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
                 ImGui::SameLine();
                 if (ImGui::RadioButton(faceNames[f], curFace == f))
                 {
-                    engine->GetRenderLayer().SetDebugBufferFace(f);
+                    engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferFace(f);
                 }
             }
             ImGui::Unindent(16.0f);
@@ -623,7 +623,7 @@ void Viewport::DrawOverlayStats(Engine* engine, ImVec2& displayPos, ImVec2& disp
 
         char buf[64];
         snprintf(buf, sizeof(buf), label, val);
-        float snapY = (engine->GetRenderLayer().GetDebugBufferMode() != DebugBufferMode::None) ? 78.0f : 48.0f;
+        float snapY = (engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferMode() != DebugBufferMode::None) ? 78.0f : 48.0f;
         ImVec2 textPos = ImVec2(displayPos.x + 12.0f, displayPos.y + snapY);
         ImVec2 snapTextSize = ImGui::CalcTextSize(buf);
         drawList->AddRectFilled(ImVec2(textPos.x - 4, textPos.y - 2), ImVec2(textPos.x + snapTextSize.x + 6, textPos.y + snapTextSize.y + 4), IM_COL32(18, 20, 24, 200), 4.0f);
@@ -650,7 +650,7 @@ void Viewport::DrawOverlayStats(Engine* engine, ImVec2& displayPos, ImVec2& disp
         char resBuf[64];
         snprintf(resBuf, sizeof(resBuf), "%u x %u", resW, resH);
 
-        const auto& stats = engine->GetRenderLayer().GetRenderStats();
+        const auto& stats = engine->GetRenderLayer().GetRenderPipeline().GetStats();
 
         char drawCallBuf[32];
         snprintf(drawCallBuf, sizeof(drawCallBuf), "%u", stats.drawCalls);
@@ -805,7 +805,7 @@ void Viewport::DrawOverlayStats(Engine* engine, ImVec2& displayPos, ImVec2& disp
 
 void Viewport::DrawDebugBufferBadge(Engine* engine, ImVec2& displayPos, ImVec2& displaySize)
 {
-    DebugBufferMode mode = engine->GetRenderLayer().GetDebugBufferMode();
+    DebugBufferMode mode = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferMode();
     if (mode == DebugBufferMode::None)
         return;
 
@@ -866,15 +866,15 @@ void Viewport::DrawDebugBufferBadge(Engine* engine, ImVec2& displayPos, ImVec2& 
     if (isEffectDisabled && disableWarning)
         snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s%s", modeName, disableWarning);
     else if (mode == DebugBufferMode::DirectionalShadow)
-        snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s (Cascade %d)", modeName, engine->GetRenderLayer().GetDebugBufferLayer());
+        snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s (Cascade %d)", modeName, engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferLayer());
     else if (mode == DebugBufferMode::PointShadow)
     {
-        int curFace = engine->GetRenderLayer().GetDebugBufferFace();
+        int curFace = engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferFace();
         const char* faceNames[] = { "+X", "-X", "+Y", "-Y", "+Z", "-Z" };
         if (curFace >= 0 && curFace < 6)
-            snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s (Light %d, Face %s)", modeName, engine->GetRenderLayer().GetDebugBufferLayer(), faceNames[curFace]);
+            snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s (Light %d, Face %s)", modeName, engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferLayer(), faceNames[curFace]);
         else
-            snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s (Light %d, All Faces)", modeName, engine->GetRenderLayer().GetDebugBufferLayer());
+            snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s (Light %d, All Faces)", modeName, engine->GetRenderLayer().GetRenderPipeline().GetDebugBufferLayer());
     }
     else
         snprintf(titleBuf, sizeof(titleBuf), "Debug View: %s", modeName);
@@ -901,7 +901,7 @@ void Viewport::DrawDebugBufferBadge(Engine* engine, ImVec2& displayPos, ImVec2& 
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
     if (ImGui::Button("Reset##DebugReset", ImVec2(48.0f, 22.0f)))
     {
-        engine->GetRenderLayer().SetDebugBufferMode(DebugBufferMode::None);
+        engine->GetRenderLayer().GetRenderPipeline().SetDebugBufferMode(DebugBufferMode::None);
     }
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);

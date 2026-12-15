@@ -7,6 +7,7 @@
 #include "Core/ProjectManager.h"
 #include "Renderer/Camera.h"
 #include "RenderContext.h"
+#include "Math/RvelaMath.h"
 #include "Renderer/RenderTypes.h"
 #include "Renderer/RenderPasses/LightingPass.h"
 #include "Renderer/RenderPasses/SkyboxPass.h"
@@ -123,31 +124,16 @@ RenderPass* RenderPipeline::GetRenderPass(RenderPassHandle id)
 	return nullptr;
 }
 
-namespace {
-float HaltonSequence(uint32_t index, uint32_t base)
-{
-	float f = 1.0f;
-	float r = 0.0f;
-	uint32_t i = index;
-	while (i > 0)
-	{
-		f /= static_cast<float>(base);
-		r += f * static_cast<float>(i % base);
-		i /= base;
-	}
-	return r;
-}
-}
-
-void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
+void RenderPipeline::UploadCameraUBO(const RenderContext& ctx, bool applyJitter)
 {
 	if (!ctx.camera)
 		return;
 
 	bool useTAA = false;
-	if (auto project = ProjectManager::GetActiveProject())
+	if (applyJitter)
 	{
-		useTAA = (project->GetSettings().aaMode == AntiAliasingMode::TAA);
+		if (auto project = ProjectManager::GetActiveProject())
+			useTAA = (project->GetSettings().aaMode == AntiAliasingMode::TAA);
 	}
 
 	CameraUBOData camData;
@@ -157,13 +143,13 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 	if (useTAA && ctx.viewportWidth > 0 && ctx.viewportHeight > 0)
 	{
 		uint32_t sampleIdx = (ctx.camera->jitterIndex % 16) + 1;
-		float jitterX = (HaltonSequence(sampleIdx, 2) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportWidth);
-		float jitterY = (HaltonSequence(sampleIdx, 3) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportHeight);
+		float jitterX = (rv::math::HaltonSequence(sampleIdx, 2) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportWidth);
+		float jitterY = (rv::math::HaltonSequence(sampleIdx, 3) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportHeight);
 		ctx.camera->jitterOffset = glm::vec2(jitterX, jitterY);
 		camData.projection[2][0] += jitterX;
 		camData.projection[2][1] += jitterY;
 	}
-	else
+	else if (applyJitter)
 	{
 		ctx.camera->jitterOffset = glm::vec2(0.0f);
 	}
@@ -177,7 +163,10 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 	camData.farPlane = ctx.camera->FarClip;
 
 	m_CameraUBO->SetData(0, sizeof(CameraUBOData), &camData);
+}
 
+void RenderPipeline::UploadLightUBO(const RenderContext& ctx)
+{
 	LightUBOData lightData{};
 
 	int filterMode = 0;
@@ -244,6 +233,15 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 	}
 
 	m_LightUBO->SetData(0, sizeof(LightUBOData), &lightData);
+}
+
+void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
+{
+	if (!ctx.camera)
+		return;
+
+	UploadCameraUBO(ctx, true);
+	UploadLightUBO(ctx);
 
 	GPUReflectionProbeUBO probeUbo{};
 	if (ctx.scene)
@@ -276,20 +274,10 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 		m_RenderFrame.stateCache.Reset();
 		pass->Execute(ctx, m_RenderFrame);
 
-		if (ctx.camera && (ctx.camera->jitterOffset.x != 0.0f || ctx.camera->jitterOffset.y != 0.0f) &&
-			std::strcmp(pass->GetName(), "TAAPass") == 0)
+		if (pass->RequiresUnjitteredCameraAfter() && ctx.camera &&
+			(ctx.camera->jitterOffset.x != 0.0f || ctx.camera->jitterOffset.y != 0.0f))
 		{
-			CameraUBOData unjitteredCam;
-			unjitteredCam.view = ctx.camera->GetViewMatrix();
-			unjitteredCam.projection = ctx.camera->GetProjectionMatrix();
-			unjitteredCam.invView = glm::inverse(unjitteredCam.view);
-			unjitteredCam.invProjection = glm::inverse(unjitteredCam.projection);
-			unjitteredCam.camPos = ctx.camera->Position;
-			unjitteredCam.padding0 = 0.0f;
-			unjitteredCam.windowSize = glm::vec2(static_cast<float>(ctx.viewportWidth), static_cast<float>(ctx.viewportHeight));
-			unjitteredCam.nearPlane = ctx.camera->NearClip;
-			unjitteredCam.farPlane = ctx.camera->FarClip;
-			m_CameraUBO->SetData(0, sizeof(CameraUBOData), &unjitteredCam);
+			UploadCameraUBO(ctx, false);
 		}
 	}
 
@@ -300,66 +288,8 @@ void RenderPipeline::Execute(const RenderContext& ctx)
 		ctx.camera->prevJitterOffset = ctx.camera->jitterOffset;
 		ctx.camera->jitterIndex = (ctx.camera->jitterIndex + 1) % 16;
 	}
-	GLenum afterErr = glGetError();
 
-	m_Stats = {};
-	for (const auto& cmd : m_RenderFrame.opaqueCommands)
-	{
-		if (cmd.mesh)
-		{
-			m_Stats.drawCalls++;
-			m_Stats.meshCount++;
-			m_Stats.triangles += cmd.indexCount / 3;
-			m_Stats.vertices += cmd.indexCount;
-		}
-	}
-	for (const auto& cmd : m_RenderFrame.transparentCommands)
-	{
-		if (cmd.mesh)
-		{
-			m_Stats.drawCalls++;
-			m_Stats.meshCount++;
-			m_Stats.triangles += cmd.indexCount / 3;
-			m_Stats.vertices += cmd.indexCount;
-		}
-	}
-	for (const auto& cmd : m_RenderFrame.skeletalOpaqueCommands)
-	{
-		if (cmd.mesh)
-		{
-			m_Stats.drawCalls++;
-			m_Stats.skeletalMeshCount++;
-			m_Stats.triangles += cmd.mesh->indexCount / 3;
-			m_Stats.vertices += cmd.mesh->indexCount;
-		}
-	}
-	for (const auto& cmd : m_RenderFrame.skeletalTransparentCommands)
-	{
-		if (cmd.mesh)
-		{
-			m_Stats.drawCalls++;
-			m_Stats.skeletalMeshCount++;
-			m_Stats.triangles += cmd.mesh->indexCount / 3;
-			m_Stats.vertices += cmd.mesh->indexCount;
-		}
-	}
-	for (const auto& cmd : m_RenderFrame.particleCommands)
-	{
-		m_Stats.drawCalls++;
-		m_Stats.particleCount += cmd.instanceCount;
-		m_Stats.triangles += (cmd.indexCount / 3) * cmd.instanceCount;
-		m_Stats.vertices += cmd.indexCount * cmd.instanceCount;
-	}
-	for (const auto& cmd : m_RenderFrame.decalCommands)
-	{
-		if (ctx.camera && cmd.worldAABB.IsValid() && !ctx.camera->Intersects(cmd.worldAABB))
-			continue;
-
-		m_Stats.drawCalls++;
-		m_Stats.decalCount++;
-		m_Stats.triangles += 12;
-		m_Stats.vertices += 36;
-	}
+	m_Stats = m_RenderFrame.stats;
 	for (const auto& cmd : m_RenderFrame.terrainCommands)
 	{
 		if (cmd.lastDrawnPatchCount == 0)

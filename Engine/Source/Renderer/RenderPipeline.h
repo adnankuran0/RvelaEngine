@@ -15,17 +15,6 @@ class RenderLayer;
 
 using RenderPassHandle = uint32_t;
 
-struct RenderStats
-{
-	uint32_t drawCalls = 0;
-	uint32_t triangles = 0;
-	uint32_t vertices = 0;
-	uint32_t meshCount = 0;
-	uint32_t skeletalMeshCount = 0;
-	uint32_t particleCount = 0;
-	uint32_t decalCount = 0;
-};
-
 struct PassEntry
 {
 	RenderPassHandle id;
@@ -66,13 +55,14 @@ public:
 	[[nodiscard]] int GetDebugBufferFace() const noexcept { return m_DebugBufferFace; }
 
 private:
+	void UploadCameraUBO(const RenderContext& ctx, bool applyJitter);
+	void UploadLightUBO(const RenderContext& ctx);
 	void UpdateUBOs(const RenderContext& ctx);
 
 	friend class RenderLayer;
 
 	RenderFrame m_RenderFrame;
 
-	bool isPipelineDirty = true;
 	bool isInitialized = false;
 	uint32_t m_CurrentWidth = 0;
 	uint32_t m_CurrentHeight = 0;

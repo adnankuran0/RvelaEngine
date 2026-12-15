@@ -9,7 +9,6 @@
 #include "Scene/Scene.h"
 #include "UI/UISystem.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
 #include "Renderer/TerrainCache.h"
 #include <unordered_set>
 
@@ -280,6 +279,8 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-2.0f, -4.0f);
     }
     else
     {
@@ -287,6 +288,11 @@ void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& fram
     }
     glColorMask(GL_TRUE, GL_FALSE, GL_FALSE, GL_FALSE);
     RenderSelectedMeshes();
+
+    if (depthTexRes)
+    {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
 
     glDisable(GL_DEPTH_TEST);
     glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_FALSE);

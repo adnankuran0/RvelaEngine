@@ -6,7 +6,6 @@
 #include "Renderer/ShaderManager.h"
 #include "Scene/Environment.h"
 #include "Renderer/Renderer.h"
-#include "Renderer/TextureCache.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/TextureAsset.h"
 #include "Core/ProjectManager.h"
@@ -453,7 +452,7 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         auto texAsset = AssetManager::Get().GetAsset<TextureAsset>(env.PostProcess_LUTUUID);
         if (texAsset && texAsset->IsValid())
         {
-            auto& tex = TextureCache::Get().GetOrCreate(texAsset);
+            auto& tex = Renderer::GetResourceManager().GetOrUploadTexture(texAsset);
             lutTexID = tex.GetID();
             if (lutTexID != 0 && lutTexID != m_ConfiguredLUTTexID)
             {
@@ -476,7 +475,7 @@ void CompositePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glUniform1f(m_CompositeUniforms.lutIntensity, env.PostProcess_LUTIntensity);
 
     if (lutTexID == 0)
-        lutTexID = TextureCache::Get().GetWhiteTexture().GetID();
+        lutTexID = Renderer::GetResourceManager().GetWhiteTexture().GetID();
     glBindTextureUnit(4, lutTexID);
     glBindTextureUnit(5, i_LensFlareTexture);
 

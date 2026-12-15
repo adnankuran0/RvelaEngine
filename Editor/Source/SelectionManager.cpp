@@ -15,7 +15,7 @@ uint32_t SelectionManager::Pick(uint32_t x, uint32_t y)
     if (x >= context.viewportWidth || y >= context.viewportHeight) return 0;
 
     GLuint id = 0;
-    glBindFramebuffer(GL_FRAMEBUFFER, m_RenderLayer->GetEntityBuffer()); 
+    glBindFramebuffer(GL_FRAMEBUFFER, m_RenderLayer->GetRenderPipeline().GetEntityBuffer()); 
     glReadBuffer(GL_COLOR_ATTACHMENT3);
 
     glReadPixels(x, y, 1, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &id); 
@@ -36,7 +36,7 @@ void SelectionManager::PickRect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, 
     if (x + w > context.viewportWidth) w = context.viewportWidth - x;
     if (y + h > context.viewportHeight) h = context.viewportHeight - y;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, m_RenderLayer->GetEntityBuffer());
+    glBindFramebuffer(GL_FRAMEBUFFER, m_RenderLayer->GetRenderPipeline().GetEntityBuffer());
     glReadBuffer(GL_COLOR_ATTACHMENT3);
 
     glReadPixels(x, y, w, h, GL_RED_INTEGER, GL_UNSIGNED_INT, outBuffer);

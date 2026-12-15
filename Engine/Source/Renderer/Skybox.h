@@ -8,6 +8,8 @@
 #include "Shader.h"
 #include "Asset/AssetUUID.h"
 #include "Renderer/DynamicSky.h"
+#include "Renderer/UniformBuffer.h"
+#include <memory>
 
 namespace rv {
 
@@ -49,10 +51,11 @@ namespace rv {
         Path& GetPath() { return m_Path; }
     private:
         SkyMode m_SkyMode = SkyMode::DynamicSky;
-        GLuint skyboxVAO, skyboxVBO, quadVAO, quadVBO = 0;
         GLuint skyboxTexture = 0;
 
-        GLuint irradianceMap, prefilterMap, brdfLUTTexture = 0;
+        GLuint irradianceMap = 0;
+        GLuint prefilterMap = 0;
+        GLuint brdfLUTTexture = 0;
 
         // Dynamic sky GPU resources
         GLuint m_DynamicCubemap = 0;
@@ -60,6 +63,7 @@ namespace rv {
         GLuint m_DynamicPrefilterMap = 0;
         GLuint m_DynamicCaptureFBO = 0;
         GLuint m_DynamicCaptureRBO = 0;
+        std::unique_ptr<UniformBuffer> m_DynamicSkyUBO;
         bool m_DynamicIBLDirty = true;
         glm::vec3 m_LastIBLSunDir = glm::vec3(0.0f);
         glm::vec3 m_LastIBLMoonDir = glm::vec3(0.0f);
@@ -74,8 +78,6 @@ namespace rv {
         AssetUUID m_HDRUUID = AssetUUID::Invalid();
         GLuint loadCubemap(const std::vector<Path>& faces);
         void GenerateIBLMaps();
-        void setupSkybox();
-        void SetupQuad();
         void GenerateIrradianceMap();
         void GeneratePrefilterMap();
         void GenerateBRDFLUT();

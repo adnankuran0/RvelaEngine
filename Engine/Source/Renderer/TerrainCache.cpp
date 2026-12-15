@@ -4,8 +4,6 @@
 #include "TerrainCache.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
-#include "Renderer/MeshCache.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/TextureAsset.h"
 #include "Asset/Types/MeshAsset.h"
@@ -67,7 +65,7 @@ GLuint ResolveTextureID(bool enabled, const Ref<TextureAsset>& tex)
 {
     if (!enabled || !tex || !tex->IsValid())
         return 0;
-    return TextureCache::Get().GetOrCreate(tex).GetID();
+    return Renderer::GetResourceManager().GetOrUploadTexture(tex).GetID();
 }
 
 SamplerDesc MakeTerrainLayerSamplerDesc(TextureFilter filter)
@@ -127,7 +125,7 @@ void AppendTreeRenderPart(
     Ref<MeshAsset> mAsset = AssetManager::Get().GetAsset<MeshAsset>(meshUUID);
     if (!mAsset || !mAsset->IsValid())
         return;
-    std::shared_ptr<GPUMesh> gMesh = MeshCache::Get().GetOrCreate(mAsset);
+    std::shared_ptr<GPUMesh> gMesh = Renderer::GetResourceManager().GetOrUploadMesh(mAsset);
     if (!gMesh || gMesh->indexCount == 0)
         return;
 
@@ -903,7 +901,7 @@ void TerrainCache::BakeLayerTextureArrays(TerrainGPUData& gpu, const TerrainAsse
         auto texAsset = AssetManager::Get().GetAsset<TextureAsset>(uuid);
         if (!texAsset || !texAsset->IsValid())
             return 0;
-        return TextureCache::Get().GetOrCreate(texAsset).GetID();
+        return Renderer::GetResourceManager().GetOrUploadTexture(texAsset).GetID();
     };
 
     const auto& layers = asset.GetLayers();
@@ -1503,7 +1501,7 @@ void TerrainCache::DispatchGrassForCamera(
                 auto mAsset = AssetManager::Get().GetAsset<MeshAsset>(proto.meshUUID);
                 if (mAsset && mAsset->IsValid())
                 {
-                    auto gMesh = MeshCache::Get().GetOrCreate(mAsset);
+                    auto gMesh = Renderer::GetResourceManager().GetOrUploadMesh(mAsset);
                     if (gMesh && gMesh->indexCount > 0)
                     {
                         slot.meshAsset = std::move(mAsset);
@@ -1751,13 +1749,13 @@ static void BindGrassCustomShaderUniforms(
                 {
                     auto texAsset = AssetManager::Get().GetAsset<TextureAsset>(val.textureUUID);
                     if (texAsset)
-                        TextureCache::Get().GetOrCreate(texAsset).Bind(nextTextureSlot);
+                        Renderer::GetResourceManager().GetOrUploadTexture(texAsset).Bind(nextTextureSlot);
                     else
-                        TextureCache::Get().GetWhiteTexture().Bind(nextTextureSlot);
+                        Renderer::GetResourceManager().GetWhiteTexture().Bind(nextTextureSlot);
                 }
                 else
                 {
-                    TextureCache::Get().GetWhiteTexture().Bind(nextTextureSlot);
+                    Renderer::GetResourceManager().GetWhiteTexture().Bind(nextTextureSlot);
                 }
 
                 if (uDef.hasCustomSampler)
@@ -1835,7 +1833,7 @@ static void BindGrassCommonUniforms(
     shader.setFloat("u_AlphaCutoff", cutoff);
 
     GLuint albID = (albAsset && albAsset->IsValid())
-        ? TextureCache::Get().GetOrCreate(albAsset).GetID()
+        ? Renderer::GetResourceManager().GetOrUploadTexture(albAsset).GetID()
         : 0;
     glBindSampler(0, 0);
     glBindTextureUnit(0, albID);
@@ -2080,7 +2078,7 @@ void TerrainCache::RenderGrassDirectionalShadow(
             if (useAlb)
             {
                 customShader->setInt("albedoMap", 0);
-                TextureCache::Get().GetOrCreate(slot.materialInstance->GetAlbedoTexture()).Bind(0);
+                Renderer::GetResourceManager().GetOrUploadTexture(slot.materialInstance->GetAlbedoTexture()).Bind(0);
                 slot.materialInstance->GetSampler().Bind(0);
             }
             else

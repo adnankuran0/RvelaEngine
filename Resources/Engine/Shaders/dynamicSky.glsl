@@ -20,51 +20,58 @@ void main()
 in vec3 TexCoords;
 out vec4 FragColor;
 
-// Celestial & Time
-uniform vec3 u_SunDir;
-uniform vec3 u_MoonDir;
-uniform float u_MoonPhase;
-uniform float u_StarRotation;
-uniform float u_ElapsedTime;
+layout(std140, binding = 4) uniform DynamicSkyUBO
+{
+    vec4 u_SunDirPhase;
+    vec4 u_MoonDirStarRot;
+    vec4 u_SkyTintTime;
+    vec4 u_HorizonTintRayleigh;
+    vec4 u_GroundColorMie;
+    vec4 u_NightTintMieAniso;
+    vec4 u_SunColorDiskSize;
+    vec4 u_MoonColorDiskSize;
+    vec4 u_AtmosphereSunMoon;
+    vec4 u_NightAndEarthshine;
+    vec4 u_CumulusParams;
+    vec4 u_CirrusAndScattering;
+    vec4 u_WindAndFlags;
+};
 
-// Atmosphere
-uniform float u_RayleighStrength;
-uniform float u_MieStrength;
-uniform float u_MieAnisotropy;
-uniform float u_Turbidity;
-uniform float u_AtmosphereExposure;
-uniform vec3 u_SkyTint;
-uniform vec3 u_HorizonTint;
-uniform vec3 u_GroundColor;
-uniform vec3 u_NightTint;
-
-// Sun & Moon
-uniform float u_SunDiskSize;
-uniform float u_SunIntensity;
-uniform vec3 u_SunColor;
-uniform float u_MoonDiskSize;
-uniform float u_MoonIntensity;
-uniform vec3 u_MoonColor;
-uniform float u_MoonEarthshine;
-
-// Night Sky
-uniform float u_StarIntensity;
-uniform float u_StarTwinkleSpeed;
-uniform float u_MilkyWayIntensity;
-
-// Clouds
-uniform int u_CloudMode; // 0 = None, 1 = Procedural2D
-uniform float u_CumulusCoverage;
-uniform float u_CumulusDensity;
-uniform float u_CumulusScale;
-uniform float u_CumulusSpeed;
-uniform float u_CirrusCoverage;
-uniform float u_CirrusScale;
-uniform float u_CirrusSpeed;
-uniform vec2 u_WindDir;
-uniform float u_CloudScattering;
-
-uniform int u_IsIBLCapture;
+#define u_SunDir             u_SunDirPhase.xyz
+#define u_MoonPhase          u_SunDirPhase.w
+#define u_MoonDir            u_MoonDirStarRot.xyz
+#define u_StarRotation       u_MoonDirStarRot.w
+#define u_SkyTint            u_SkyTintTime.xyz
+#define u_ElapsedTime        u_SkyTintTime.w
+#define u_HorizonTint        u_HorizonTintRayleigh.xyz
+#define u_RayleighStrength   u_HorizonTintRayleigh.w
+#define u_GroundColor        u_GroundColorMie.xyz
+#define u_MieStrength        u_GroundColorMie.w
+#define u_NightTint          u_NightTintMieAniso.xyz
+#define u_MieAnisotropy      u_NightTintMieAniso.w
+#define u_SunColor           u_SunColorDiskSize.xyz
+#define u_SunDiskSize        u_SunColorDiskSize.w
+#define u_MoonColor          u_MoonColorDiskSize.xyz
+#define u_MoonDiskSize       u_MoonColorDiskSize.w
+#define u_Turbidity          u_AtmosphereSunMoon.x
+#define u_AtmosphereExposure u_AtmosphereSunMoon.y
+#define u_SunIntensity       u_AtmosphereSunMoon.z
+#define u_MoonIntensity      u_AtmosphereSunMoon.w
+#define u_MoonEarthshine     u_NightAndEarthshine.x
+#define u_StarIntensity      u_NightAndEarthshine.y
+#define u_StarTwinkleSpeed   u_NightAndEarthshine.z
+#define u_MilkyWayIntensity  u_NightAndEarthshine.w
+#define u_CumulusCoverage    u_CumulusParams.x
+#define u_CumulusDensity     u_CumulusParams.y
+#define u_CumulusScale       u_CumulusParams.z
+#define u_CumulusSpeed       u_CumulusParams.w
+#define u_CirrusCoverage     u_CirrusAndScattering.x
+#define u_CirrusScale        u_CirrusAndScattering.y
+#define u_CirrusSpeed        u_CirrusAndScattering.z
+#define u_CloudScattering    u_CirrusAndScattering.w
+#define u_WindDir            u_WindAndFlags.xy
+#define u_CloudMode          int(u_WindAndFlags.z)
+#define u_IsIBLCapture       int(u_WindAndFlags.w)
 
 #include "Common/Constants.glsl"
 

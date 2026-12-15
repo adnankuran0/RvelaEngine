@@ -16,96 +16,53 @@
 
 using namespace rv;
 
-static bool EvaluateVisibilityRange(const VisibilityRangeComponent* vis, float dist, float& outFade)
+namespace {
+
+uint64_t ComputeMaterialKey(const MaterialComponent& matComp, entt::entity entity)
 {
-	outFade = 1.0f;
-	if (!vis)
-		return true;
-
-	// End check
-	if (vis->end > 0.0f)
+	if (!matComp.GetInstance().HasAnyOverride())
 	{
-		if (dist > vis->end)
-			return false;
-
-		if (vis->fade && vis->endMargin > 0.0f)
-		{
-			float fadeStart = std::max(0.0f, vis->end - vis->endMargin);
-			if (dist > fadeStart)
-			{
-				outFade = std::clamp((vis->end - dist) / vis->endMargin, 0.0f, 1.0f);
-			}
-		}
+		AssetUUID uuid = matComp.GetMaterialUUID();
+		if (!uuid.IsValid())
+			return 0ULL;
+		return std::hash<AssetUUID>{}(uuid) & 0x7FFFFFFFFFFFFFFFULL;
 	}
+	return (static_cast<uint64_t>(static_cast<uint32_t>(entity)) | (1ULL << 63));
+}
 
-	// Begin check
-	if (vis->begin > 0.0f)
+uint16_t QuantizeDepth(float distSq)
+{
+	float clamped = std::clamp(distSq * 0.25f, 0.0f, 65535.0f);
+	return static_cast<uint16_t>(clamped);
+}
+
+bool CheckVisibilityRange(Scene* scene, entt::entity entity, const glm::vec3& camPos, const glm::vec3& objPos, float& outFade)
+{
+	entt::entity visOwner = entt::null;
+	if (const auto* vis = scene->FindComponentInHierarchy<VisibilityRangeComponent>(entity, &visOwner))
 	{
-		float minVisibleDist = vis->begin;
-		if (vis->fade && vis->beginMargin > 0.0f)
-			minVisibleDist = std::max(0.0f, vis->begin - vis->beginMargin);
-
-		if (dist < minVisibleDist)
-			return false;
-
-		if (vis->fade && vis->beginMargin > 0.0f && dist < vis->begin)
-		{
-			float beginFade = std::clamp((dist - (vis->begin - vis->beginMargin)) / vis->beginMargin, 0.0f, 1.0f);
-			outFade = std::min(outFade, beginFade);
-		}
+		glm::vec3 visPivotPos = objPos;
+		if (visOwner != entity && scene->HasComponent<TransformComponent>(visOwner))
+			visPivotPos = glm::vec3(scene->GetComponent<TransformComponent>(visOwner).GetWorldMatrix()[3]);
+		float linearDist = glm::distance(camPos, visPivotPos);
+		return vis->Evaluate(linearDist, outFade);
 	}
-
 	return true;
 }
 
-static const SkeletonComponent* FindSkeletonInHierarchy(Scene* scene, entt::entity entity)
+bool IsMaterialTransparent(const GPUMaterial& gpuMat)
 {
-	auto& reg = scene->GetRegistry();
-
-	if (reg.all_of<SkeletonComponent>(entity))
-		return &reg.get<SkeletonComponent>(entity);
-
-	entt::entity current = entity;
-	while (reg.valid(current) && reg.all_of<SceneTreeComponent>(current))
+	if (gpuMat.data.transparencyMode == TransparencyMode::Alpha)
+		return true;
+	if (gpuMat.customShaderSet && gpuMat.customShaderSet->IsValid() && gpuMat.customShaderAsset)
 	{
-		const auto& tree = reg.get<SceneTreeComponent>(current);
-		if (tree.parent == entt::null || !reg.valid(tree.parent))
-			break;
-
-		current = tree.parent;
-		if (reg.all_of<SkeletonComponent>(current))
-			return &reg.get<SkeletonComponent>(current);
+		if (gpuMat.customShaderAsset->renderModes.hasBlendMode || gpuMat.customShaderAsset->renderModes.depthDrawDisabled)
+			return true;
 	}
-
-	return nullptr;
+	return false;
 }
 
-static const VisibilityRangeComponent* FindVisibilityRangeInHierarchy(Scene* scene, entt::entity entity, glm::vec3& inOutPivotPos)
-{
-	auto& reg = scene->GetRegistry();
-
-	if (reg.all_of<VisibilityRangeComponent>(entity))
-		return &reg.get<VisibilityRangeComponent>(entity);
-
-	entt::entity current = entity;
-	while (reg.valid(current) && reg.all_of<SceneTreeComponent>(current))
-	{
-		const auto& tree = reg.get<SceneTreeComponent>(current);
-		if (tree.parent == entt::null || !reg.valid(tree.parent))
-			break;
-
-		current = tree.parent;
-		if (reg.all_of<VisibilityRangeComponent>(current))
-		{
-			if (reg.all_of<TransformComponent>(current))
-				inOutPivotPos = glm::vec3(reg.get<TransformComponent>(current).GetWorldMatrix()[3]);
-
-			return &reg.get<VisibilityRangeComponent>(current);
-		}
-	}
-
-	return nullptr;
-}
+} // namespace
 
 void RenderLayer::OnRender()
 {
@@ -208,25 +165,18 @@ void RenderLayer::OnRender()
 
 void RenderLayer::CollectRenderCommands(Scene* scene)
 {
+	CollectStaticMeshes(scene);
+	CollectSkeletalMeshes(scene);
+	CollectParticles(scene);
+	CollectDecals(scene);
+	CollectTerrains(scene);
+}
+
+void RenderLayer::CollectStaticMeshes(Scene* scene)
+{
 	Camera* camera = m_Context.camera;
 	glm::vec3 camPos = camera->Position;
 	auto& resMgr = Renderer::GetResourceManager();
-
-	auto computeMaterialKey = [](const MaterialComponent& matComp, entt::entity entity) -> uint64_t {
-		if (!matComp.GetInstance().HasAnyOverride())
-		{
-			AssetUUID uuid = matComp.GetMaterialUUID();
-			if (!uuid.IsValid())
-				return 0ULL;
-			return std::hash<AssetUUID>{}(uuid) & 0x7FFFFFFFFFFFFFFFULL;
-		}
-		return (static_cast<uint64_t>(static_cast<uint32_t>(entity)) | (1ULL << 63));
-	};
-
-	auto quantizeDepth = [](float distSq) -> uint16_t {
-		float clamped = std::clamp(distSq * 0.25f, 0.0f, 65535.0f);
-		return static_cast<uint16_t>(clamped);
-	};
 
 	auto view = scene->GetRegistry().view<TransformComponent, MeshComponent, MeshRendererComponent, MaterialComponent>(entt::exclude<ParticleEmitterComponent>);
 	for (auto entity : view)
@@ -247,7 +197,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		TransformComponent& transform = scene->GetComponent<TransformComponent>(entity);
 		MaterialComponent& matComp = scene->GetComponent<MaterialComponent>(entity);
 
-		auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), computeMaterialKey(matComp, entity));
+		auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), ComputeMaterialKey(matComp, entity));
 		if (!gpuMat)
 			continue;
 
@@ -259,12 +209,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		cmd.mesh = meshRenderer.gpuMesh;
 		cmd.material = gpuMat;
 
-		bool isTransparent = (gpuMat->data.transparencyMode == TransparencyMode::Alpha);
-		if (gpuMat->customShaderSet && gpuMat->customShaderSet->IsValid() && gpuMat->customShaderAsset)
-		{
-			if (gpuMat->customShaderAsset->renderModes.hasBlendMode || gpuMat->customShaderAsset->renderModes.depthDrawDisabled)
-				isTransparent = true;
-		}
+		bool isTransparent = IsMaterialTransparent(*gpuMat);
 
 		glm::vec3 objPos = glm::vec3(cmd.worldMatrix[3]);
 		cmd.distanceToCamera = glm::length2(camPos - objPos);
@@ -315,7 +260,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			? static_cast<uint32_t>(gpuMat->customShaderSet->staticShader->ID)
 			: 0u;
 		uint32_t meshKey = static_cast<uint32_t>(cmd.mesh->VAO.getID());
-		cmd.sortKey = BuildRenderSortKey(shaderKey, gpuMat->sortId, meshKey, quantizeDepth(cmd.distanceToCamera));
+		cmd.sortKey = BuildRenderSortKey(shaderKey, gpuMat->sortId, meshKey, QuantizeDepth(cmd.distanceToCamera));
 
 		if (!isTransparent && meshRenderer.IsCastShadow())
 		{
@@ -339,19 +284,21 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		if (camera && cmd.worldAABB.IsValid() && !camera->Intersects(cmd.worldAABB))
 			continue;
 
-		glm::vec3 visPivotPos = objPos;
-		if (const auto* vis = FindVisibilityRangeInHierarchy(scene, entity, visPivotPos))
-		{
-			float linearDist = glm::distance(camPos, visPivotPos);
-			if (!EvaluateVisibilityRange(vis, linearDist, cmd.visibilityFade))
-				continue;
-		}
+		if (!CheckVisibilityRange(scene, entity, camPos, objPos, cmd.visibilityFade))
+			continue;
 
 		if (isTransparent)
 			m_RenderPipeline->m_RenderFrame.transparentCommands.push_back(cmd);
 		else
 			m_RenderPipeline->m_RenderFrame.opaqueCommands.push_back(cmd);
 	}
+}
+
+void RenderLayer::CollectSkeletalMeshes(Scene* scene)
+{
+	Camera* camera = m_Context.camera;
+	glm::vec3 camPos = camera->Position;
+	auto& resMgr = Renderer::GetResourceManager();
 
 	auto skeletalView = scene->GetRegistry().view<TransformComponent, SkeletalMeshComponent, SkeletalMeshRendererComponent, MaterialComponent>(entt::exclude<ParticleEmitterComponent>);
 	for (auto entity : skeletalView)
@@ -371,7 +318,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 
 		TransformComponent& transform = scene->GetComponent<TransformComponent>(entity);
 		MaterialComponent& matComp = scene->GetComponent<MaterialComponent>(entity);
-		const SkeletonComponent* skeletonComp = FindSkeletonInHierarchy(scene, entity);
+		const SkeletonComponent* skeletonComp = scene->FindComponentInHierarchy<SkeletonComponent>(entity);
 		if (!skeletonComp)
 			continue;
 
@@ -388,7 +335,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			}
 		}
 
-		auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), computeMaterialKey(matComp, entity));
+		auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), ComputeMaterialKey(matComp, entity));
 		if (!gpuMat)
 			continue;
 
@@ -403,12 +350,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		cmd.boneCount = static_cast<uint32_t>(skeletonComp->skinningPalette.size());
 		cmd.skeletonSortId = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(skeletonComp) >> 4);
 
-		bool isSkeletalTransparent = (gpuMat->data.transparencyMode == TransparencyMode::Alpha);
-		if (gpuMat->customShaderSet && gpuMat->customShaderSet->IsValid() && gpuMat->customShaderAsset)
-		{
-			if (gpuMat->customShaderAsset->renderModes.hasBlendMode || gpuMat->customShaderAsset->renderModes.depthDrawDisabled)
-				isSkeletalTransparent = true;
-		}
+		bool isSkeletalTransparent = IsMaterialTransparent(*gpuMat);
 
 		glm::vec3 objPos = glm::vec3(cmd.worldMatrix[3]);
 		cmd.distanceToCamera = glm::length2(camPos - objPos);
@@ -417,7 +359,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			? static_cast<uint32_t>(gpuMat->customShaderSet->skeletalShader->ID)
 			: 0u;
 		uint32_t meshKey = static_cast<uint32_t>(cmd.mesh->VAO.getID());
-		cmd.sortKey = BuildRenderSortKey(shaderKey, gpuMat->sortId, meshKey, quantizeDepth(cmd.distanceToCamera));
+		cmd.sortKey = BuildRenderSortKey(shaderKey, gpuMat->sortId, meshKey, QuantizeDepth(cmd.distanceToCamera));
 
 		if (!isSkeletalTransparent && skelRenderer.IsCastShadow())
 		{
@@ -429,19 +371,21 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 		if (camera && cmd.worldAABB.IsValid() && !camera->Intersects(cmd.worldAABB))
 			continue;
 
-		glm::vec3 visPivotPos = objPos;
-		if (const auto* vis = FindVisibilityRangeInHierarchy(scene, entity, visPivotPos))
-		{
-			float linearDist = glm::distance(camPos, visPivotPos);
-			if (!EvaluateVisibilityRange(vis, linearDist, cmd.visibilityFade))
-				continue;
-		}
+		if (!CheckVisibilityRange(scene, entity, camPos, objPos, cmd.visibilityFade))
+			continue;
 
 		if (isSkeletalTransparent)
 			m_RenderPipeline->m_RenderFrame.skeletalTransparentCommands.push_back(cmd);
 		else
 			m_RenderPipeline->m_RenderFrame.skeletalOpaqueCommands.push_back(cmd);
 	}
+}
+
+void RenderLayer::CollectParticles(Scene* scene)
+{
+	Camera* camera = m_Context.camera;
+	glm::vec3 camPos = camera->Position;
+	auto& resMgr = Renderer::GetResourceManager();
 
 	const auto& particleBatches = scene->GetParticleSystem().GetBatches();
 	for (const auto& batch : particleBatches)
@@ -465,7 +409,7 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			if (meshRendererComp.indexCount == 0 || !meshRendererComp.gpuMesh)
 				continue;
 
-			auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), computeMaterialKey(matComp, batch.entity));
+			auto gpuMat = resMgr.GetOrCompileMaterial(matComp.GetInstance(), ComputeMaterialKey(matComp, batch.entity));
 			if (!gpuMat)
 				continue;
 
@@ -490,6 +434,13 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 			return a.distanceToCamera > b.distanceToCamera;
 		}
 	);
+}
+
+void RenderLayer::CollectDecals(Scene* scene)
+{
+	Camera* camera = m_Context.camera;
+	glm::vec3 camPos = camera->Position;
+	auto& resMgr = Renderer::GetResourceManager();
 
 	auto decalView = scene->GetRegistry().view<TransformComponent, DecalComponent>();
 	for (auto entity : decalView)
@@ -553,6 +504,12 @@ void RenderLayer::CollectRenderCommands(Scene* scene)
 
 		m_RenderPipeline->m_RenderFrame.decalCommands.push_back(cmd);
 	}
+}
+
+void RenderLayer::CollectTerrains(Scene* scene)
+{
+	Camera* camera = m_Context.camera;
+	glm::vec3 camPos = camera->Position;
 
 	auto terrainView = scene->GetRegistry().view<TransformComponent, TerrainComponent>();
 	for (auto entity : terrainView)

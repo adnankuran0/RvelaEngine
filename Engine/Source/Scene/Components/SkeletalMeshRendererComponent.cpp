@@ -1,6 +1,6 @@
 #include "rvelapch.h"
 #include "SkeletalMeshRendererComponent.h"
-#include "Renderer/MeshCache.h"
+#include "Renderer/Renderer.h"
 
 using namespace rv;
 
@@ -14,7 +14,7 @@ void SkeletalMeshRendererComponent::RecreateFromMesh(Ref<SkeletalMeshAsset> mesh
         return;
     }
 
-    gpuMesh = MeshCache::Get().GetOrCreate(mesh);
+    gpuMesh = Renderer::GetResourceManager().GetOrUploadSkeletalMesh(mesh);
     if (gpuMesh)
     {
         indexCount = gpuMesh->indexCount;

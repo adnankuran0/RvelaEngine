@@ -12,6 +12,8 @@ using namespace rv;
 
 
 ScreenQuad Renderer::m_ScreenQuad;
+VertexArray Renderer::s_UnitCubeVAO;
+VertexBuffer Renderer::s_UnitCubeVBO;
 std::unique_ptr<GPUResourceManager> Renderer::s_ResourceManager;
 
 GPUResourceManager& Renderer::GetResourceManager()
@@ -19,15 +21,6 @@ GPUResourceManager& Renderer::GetResourceManager()
     if (!s_ResourceManager)
         s_ResourceManager = std::make_unique<GPUResourceManager>();
     return *s_ResourceManager;
-}
-
-Renderer::Renderer()
-{
-
-};
-
-Renderer::~Renderer()
-{
 }
 
 void Renderer::Init(GLFWwindow* window)
@@ -146,6 +139,8 @@ void Renderer::EndFrame()
 
 void Renderer::Shutdown()
 {
+    s_UnitCubeVAO.Destroy();
+    s_UnitCubeVBO.Destroy();
     TerrainCache::Get().Shutdown();
     ReflectionProbeManager::Get().Shutdown();
     if (s_ResourceManager)
@@ -158,5 +153,41 @@ void Renderer::Shutdown()
 void Renderer::DrawFullScreenQuad()
 {
     m_ScreenQuad.Draw();
+}
+
+void Renderer::DrawUnitCube()
+{
+    if (s_UnitCubeVAO.getID() == 0)
+    {
+        static constexpr float cubeVertices[] = {
+            -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
+             1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
+            -1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f, -1.0f,  1.0f,
+             1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f,  1.0f,
+            -1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f,
+            -1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f, -1.0f,  1.0f, -1.0f,
+             1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f,
+             1.0f, -1.0f,  1.0f,  1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f,
+            -1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f, -1.0f,
+             1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f,  1.0f,
+            -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f,
+             1.0f, -1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f, -1.0f,  1.0f
+        };
+
+        s_UnitCubeVAO.Init();
+        s_UnitCubeVAO.Bind();
+        s_UnitCubeVBO.Init(cubeVertices, sizeof(cubeVertices));
+        s_UnitCubeVBO.Bind();
+
+        BufferLayout layout;
+        layout.BindVertexBuffer(s_UnitCubeVBO.getID());
+        layout.Push<float>(3);
+        s_UnitCubeVAO.SetBufferLayout(layout);
+        s_UnitCubeVAO.Unbind();
+    }
+
+    s_UnitCubeVAO.Bind();
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+    s_UnitCubeVAO.Unbind();
 }
 

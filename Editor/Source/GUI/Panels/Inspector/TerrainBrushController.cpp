@@ -17,7 +17,7 @@
 #include "Commands/CommandHistory.h"
 #include "Commands/TerrainCommands.h"
 #include "Renderer/TerrainCache.h"
-#include "Renderer/EditorCamera.h"
+#include "Render/EditorCamera.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TransformComponent.h"
 #include <GLFW/glfw3.h>

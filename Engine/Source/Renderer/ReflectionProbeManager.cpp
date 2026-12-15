@@ -3,7 +3,7 @@
 #include "Scene/Scene.h"
 #include "Scene/Components.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
+#include "Renderer/Renderer.h"
 #include "Renderer/Skybox.h"
 #include "Scene/Environment.h"
 #include "Scene/Systems/LightSystem.h"
@@ -18,30 +18,6 @@ void ReflectionProbeManager::Init()
 {
     if (m_Initialized)
         return;
-
-    const GLfloat cubeVertices[] = {
-        -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
-         1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
-        -1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f, -1.0f,  1.0f,
-         1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f,  1.0f,
-        -1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f,
-        -1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f, -1.0f,  1.0f, -1.0f,
-         1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f,
-         1.0f, -1.0f,  1.0f,  1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f,
-        -1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f, -1.0f,
-         1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f,  1.0f,
-        -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f,
-         1.0f, -1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f, -1.0f,  1.0f
-    };
-
-    glGenVertexArrays(1, &m_UnitCubeVAO);
-    glGenBuffers(1, &m_UnitCubeVBO);
-    glBindVertexArray(m_UnitCubeVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_UnitCubeVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(cubeVertices), cubeVertices, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-    glBindVertexArray(0);
 
     glGenTextures(1, &m_CubeArrayTexture);
     glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, m_CubeArrayTexture);
@@ -88,20 +64,7 @@ void ReflectionProbeManager::Shutdown()
     if (m_CaptureRBO != 0) { glDeleteRenderbuffers(1, &m_CaptureRBO); m_CaptureRBO = 0; }
     if (m_CaptureCubeMap != 0) { glDeleteTextures(1, &m_CaptureCubeMap); m_CaptureCubeMap = 0; }
     if (m_CubeArrayTexture != 0) { glDeleteTextures(1, &m_CubeArrayTexture); m_CubeArrayTexture = 0; }
-    if (m_UnitCubeVAO != 0) { glDeleteVertexArrays(1, &m_UnitCubeVAO); m_UnitCubeVAO = 0; }
-    if (m_UnitCubeVBO != 0) { glDeleteBuffers(1, &m_UnitCubeVBO); m_UnitCubeVBO = 0; }
-
     m_Initialized = false;
-}
-
-void ReflectionProbeManager::RenderUnitCube()
-{
-    if (m_UnitCubeVAO != 0)
-    {
-        glBindVertexArray(m_UnitCubeVAO);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-        glBindVertexArray(0);
-    }
 }
 
 void ReflectionProbeManager::BakeProbe(Scene& scene, entt::entity entity, ReflectionProbeComponent& probe)
@@ -269,7 +232,7 @@ void ReflectionProbeManager::BakeProbe(Scene& scene, entt::entity entity, Reflec
                 captureShader.setBool("u_UseAlbedoMap", useAlb);
                 if (useAlb)
                 {
-                    glBindTextureUnit(0, TextureCache::Get().GetOrCreate(matComp.GetAlbedoTexture()).GetID());
+                    glBindTextureUnit(0, Renderer::GetResourceManager().GetOrUploadTexture(matComp.GetAlbedoTexture()).GetID());
                     matComp.GetSampler().Bind(0);
                 }
                 else
@@ -350,7 +313,7 @@ void ReflectionProbeManager::BakeProbe(Scene& scene, entt::entity entity, Reflec
             }
 
             glClear(GL_COLOR_BUFFER_BIT);
-            RenderUnitCube();
+            Renderer::DrawUnitCube();
         }
     }
 

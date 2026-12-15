@@ -1,7 +1,6 @@
 #include "rvelapch.h"
 #include "ParticlePass.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
 #include "Core/Log.h"
 #include "Asset/AssetManager.h"
 #include "Scene/Components.h"
@@ -117,6 +116,8 @@ void ParticlePass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
         cmd.mesh->Bind();
         glDrawElementsInstanced(GL_TRIANGLES, cmd.mesh->indexCount, GL_UNSIGNED_INT, 0, cmd.instanceCount);
+        frame.stats.RecordDraw(cmd.mesh->indexCount, cmd.instanceCount);
+        frame.stats.particleCount += cmd.instanceCount;
 
         frame.stateCache.BindSampler(0, 0);
     }

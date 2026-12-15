@@ -56,4 +56,29 @@ glm::vec3 QuatToEuler(const glm::quat& q)
     return glm::degrees(glm::eulerAngles(q));
 }
 
+float SmoothStep(float edge0, float edge1, float x)
+{
+    if (edge0 == edge1)
+        return x < edge0 ? 0.0f : 1.0f;
+    float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float HaltonSequence(uint32_t index, uint32_t base)
+{
+    if (base <= 1)
+        return 0.0f;
+
+    float f = 1.0f;
+    float r = 0.0f;
+    uint32_t i = index;
+    while (i > 0)
+    {
+        f /= static_cast<float>(base);
+        r += f * static_cast<float>(i % base);
+        i /= base;
+    }
+    return r;
+}
+
 }

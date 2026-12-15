@@ -6,7 +6,6 @@
 #include "Renderer/Camera.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
 #include "Asset/AssetManager.h"
 #include "Asset/Types/TextureAsset.h"
 #include "Scene/Environment.h"
@@ -262,7 +261,7 @@ void LensFlarePass::Execute(const RenderContext& ctx, RenderFrame& frame)
         auto texAsset = AssetManager::Get().GetAsset<TextureAsset>(env.LensFlare_DirtUUID);
         if (texAsset && texAsset->IsValid())
         {
-            auto& tex = TextureCache::Get().GetOrCreate(texAsset);
+            auto& tex = Renderer::GetResourceManager().GetOrUploadTexture(texAsset);
             dirtTexID = tex.GetID();
         }
         else

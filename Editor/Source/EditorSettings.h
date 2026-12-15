@@ -4,7 +4,7 @@
 #include <string>
 #include <unordered_map>
 #include "Renderer/Camera.h"
-#include "Renderer/EditorCamera.h"
+#include "Render/EditorCamera.h"
 #include "GUI/Viewport.h"
 
 namespace rv {

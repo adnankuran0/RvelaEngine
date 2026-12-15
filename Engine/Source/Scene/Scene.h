@@ -139,6 +139,23 @@ public:
     void SetParentKeepLocal(entt::entity child, entt::entity parent);
     void RemoveParent(entt::entity child);
     entt::entity GetParent(entt::entity entity) const;
+
+    template<typename Component>
+    const Component* FindComponentInHierarchy(entt::entity entity, entt::entity* outOwner = nullptr) const
+    {
+        entt::entity current = entity;
+        while (current != entt::null && m_Registry.valid(current))
+        {
+            if (m_Registry.all_of<Component>(current))
+            {
+                if (outOwner)
+                    *outOwner = current;
+                return &m_Registry.get<Component>(current);
+            }
+            current = GetParent(current);
+        }
+        return nullptr;
+    }
     const std::vector<entt::entity>& GetChildren(entt::entity entity) const;
     void MoveChildOrder(entt::entity source, entt::entity target, bool insertBefore);
     [[nodiscard]] std::vector<entt::entity> GetRootEntities() const noexcept;

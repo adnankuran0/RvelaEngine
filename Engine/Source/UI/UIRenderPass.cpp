@@ -6,7 +6,7 @@
 #include "Scene/Components.h"
 #include "Scene/Components/UIComponents.h"
 #include "Asset/AssetManager.h"
-#include "Renderer/TextureCache.h"
+#include "Renderer/Renderer.h"
 #include "Renderer/Shader.h"
 #include "Renderer/Camera.h"
 #include "Core/Engine.h"
@@ -55,7 +55,7 @@ uint32_t ResolveTextureID(const AssetUUID& uuid)
     if (!texAsset)
         return 0;
 
-    return TextureCache::Get().GetOrCreate(texAsset).GetID();
+    return Renderer::GetResourceManager().GetOrUploadTexture(texAsset).GetID();
 }
 
 void DrawRectBorder(const glm::vec4& screenRect, float rotation, const glm::vec2& rectCenter, float thickness, const glm::vec4& color)

@@ -15,7 +15,7 @@
 #include "EditorSelection.h"
 #include "Commands/CommandHistory.h"
 #include "Core/Log.h"
-#include "Renderer/EditorCamera.h"
+#include "Render/EditorCamera.h"
 #include "GUI/Panels/ThumbnailCache.h"
 #include "Core/Path.h"
 

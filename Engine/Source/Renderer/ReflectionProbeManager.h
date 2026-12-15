@@ -51,15 +51,10 @@ private:
     ReflectionProbeManager() = default;
     ~ReflectionProbeManager() = default;
 
-    void RenderUnitCube();
-
     GLuint m_CubeArrayTexture = 0;
     GLuint m_CaptureCubeMap = 0;
     GLuint m_CaptureFBO = 0;
     GLuint m_CaptureRBO = 0;
-
-    GLuint m_UnitCubeVAO = 0;
-    GLuint m_UnitCubeVBO = 0;
 
     uint32_t m_Resolution = 256;
     uint32_t m_MipLevels = 8;

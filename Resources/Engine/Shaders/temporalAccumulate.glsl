@@ -53,12 +53,17 @@ void main()
         return;
     }
 
+    float pixelSpeed = length(velocity / u_TexelSize);
+    float motionFactor = clamp(pixelSpeed * 0.12, 0.0, 1.0);
+
     float currDepth = texture(u_CurrDepthTex, TexCoords).r;
     vec4 prevDepths = textureGather(u_PrevDepthTex, prevUV, 0);
-    vec4 relDiffs = abs(vec4(currDepth) - prevDepths) / max(max(vec4(currDepth), prevDepths), vec4(0.1));
+    vec4 relDiffs = abs(vec4(currDepth) - prevDepths) / max(max(vec4(currDepth), prevDepths), vec4(0.25));
     float minRelDiff = min(min(relDiffs.x, relDiffs.y), min(relDiffs.z, relDiffs.w));
 
-    float disocclusion = 1.0 - smoothstep(u_DepthThreshold * 0.5, u_DepthThreshold * 1.25, minRelDiff);
+    // Relax depth rejection when stationary so TAA jitter on close/thin geometry (grass, foliage) does not reset history
+    float effDepthThreshold = u_DepthThreshold * mix(3.5, 1.0, motionFactor);
+    float disocclusion = 1.0 - smoothstep(effDepthThreshold * 0.6, effDepthThreshold * 2.0, minRelDiff);
     if (disocclusion <= 0.001)
     {
         FragColor = current;
@@ -90,9 +95,7 @@ void main()
     vec3 sigmaRGB = sqrt(max(m2RGB - m1RGB * m1RGB, vec3(0.0)));
     float sigmaA = sqrt(max(m2A - m1A * m1A, 0.0));
 
-    float pixelSpeed = length(velocity / u_TexelSize);
-    float motionFactor = clamp(pixelSpeed * 0.08, 0.0, 1.0);
-    float gamma = u_ClampGamma * mix(1.15, 0.85, motionFactor);
+    float gamma = u_ClampGamma * mix(2.5, 0.95, motionFactor);
 
     vec3 aabbMin = m1RGB - gamma * sigmaRGB;
     vec3 aabbMax = m1RGB + gamma * sigmaRGB;
@@ -106,15 +109,11 @@ void main()
     float clampedHistoryA = clamp(history.a, clampMinA, clampMaxA);
 
     vec3 currentYCoCg = RGBToYCoCg(ReinhardWeight(current.rgb));
-    float spikeDist = max(abs(currentYCoCg.x - m1RGB.x) - (2.0 * sigmaRGB.x + 0.02), 0.0);
-    vec3 filteredCurrentYCoCg = mix(currentYCoCg, m1RGB, clamp(spikeDist * 3.0, 0.0, 0.6));
+    float spikeDist = max(abs(currentYCoCg.x - m1RGB.x) - (1.8 * sigmaRGB.x + 0.02), 0.0);
+    vec3 filteredCurrentYCoCg = mix(currentYCoCg, m1RGB, clamp(spikeDist * 3.0, 0.0, 0.65));
 
-    float lumaDiff = abs(filteredCurrentYCoCg.x - clippedHistoryYCoCg.x);
-    float flickerBoost = smoothstep(0.02, 0.2, lumaDiff) * (1.0 - motionFactor);
-
-    float motionDamp = mix(1.0, 0.72, motionFactor);
-    float alpha = clamp(u_BlendFactor * disocclusion * motionDamp, 0.0, 0.96);
-    alpha = mix(alpha, min(0.95, alpha + 0.06), flickerBoost * disocclusion);
+    float baseAlpha = mix(max(u_BlendFactor, 0.94), u_BlendFactor * 0.58, motionFactor);
+    float alpha = clamp(baseAlpha * disocclusion, 0.0, 0.97);
 
     vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, alpha);
     vec3 resolvedRGB = InvReinhardWeight(YCoCgToRGB(resolvedYCoCg));

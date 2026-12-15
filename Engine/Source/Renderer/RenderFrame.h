@@ -8,6 +8,24 @@
 
 namespace rv {
 
+struct RenderStats
+{
+    uint32_t drawCalls = 0;
+    uint32_t triangles = 0;
+    uint32_t vertices = 0;
+    uint32_t meshCount = 0;
+    uint32_t skeletalMeshCount = 0;
+    uint32_t particleCount = 0;
+    uint32_t decalCount = 0;
+
+    void RecordDraw(uint32_t indexCount, uint32_t instanceCount = 1) noexcept
+    {
+        drawCalls++;
+        triangles += (indexCount / 3) * instanceCount;
+        vertices += indexCount * instanceCount;
+    }
+};
+
 struct RenderFrame
 {
 public:
@@ -25,6 +43,7 @@ public:
     RenderStateCache stateCache;
     InstanceBatchBuffer instanceBuffer;
     std::vector<GPUInstanceData> instanceScratch;
+    RenderStats stats;
 
     void SortCommands()
     {
@@ -68,6 +87,7 @@ private:
         decalCommands.clear();
         terrainCommands.clear();
         instanceScratch.clear();
+        stats = {};
         stateCache.Reset();
     }
 };

@@ -7,14 +7,14 @@
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
 #include "Asset/Types/TextureAsset.h"
-#include "Renderer/TextureCache.h"
+#include "Renderer/Renderer.h"
 #include "Renderer/Texture.h"
 #include <cmath>      
 
 using namespace rv;
 
 Skybox::Skybox()
-    : skyboxVAO(0), skyboxVBO(0), skyboxTexture(0), irradianceMap(0), prefilterMap(0), brdfLUTTexture(0), prefilterMaxMipLevels(5)
+    : skyboxTexture(0), irradianceMap(0), prefilterMap(0), brdfLUTTexture(0), prefilterMaxMipLevels(5)
 {
 }
 
@@ -22,26 +22,6 @@ Skybox::~Skybox()
 {
     ClearHDR();
     ClearDynamicSky();
-
-    if (skyboxVAO != 0) {
-        glDeleteVertexArrays(1, &skyboxVAO);
-        skyboxVAO = 0;
-    }
-
-    if (skyboxVBO != 0) {
-        glDeleteBuffers(1, &skyboxVBO);
-        skyboxVBO = 0;
-    }
-
-    if (quadVAO != 0) {
-        glDeleteVertexArrays(1, &quadVAO);
-        quadVAO = 0;
-    }
-
-    if (quadVBO != 0) {
-        glDeleteBuffers(1, &quadVBO);
-        quadVBO = 0;
-    }
 }
 
 void Skybox::ClearDynamicSky()
@@ -66,6 +46,7 @@ void Skybox::ClearDynamicSky()
         glDeleteRenderbuffers(1, &m_DynamicCaptureRBO);
         m_DynamicCaptureRBO = 0;
     }
+    m_DynamicSkyUBO.reset();
     m_DynamicIBLDirty = true;
 }
 
@@ -98,7 +79,6 @@ void Skybox::ClearHDR()
 void Skybox::Init(const std::vector<Path>& faces)
 {
     this->skyboxTexture = loadCubemap(faces);
-    setupSkybox();
 }
 
 void Skybox::InitHDR(const AssetUUID& uuid)
@@ -119,7 +99,7 @@ void Skybox::InitHDR(const AssetUUID& uuid)
 
     if (textureAsset)
     {
-        Texture& tex = TextureCache::Get().GetOrCreate(textureAsset);
+        Texture& tex = Renderer::GetResourceManager().GetOrUploadTexture(textureAsset);
         hdrTexture = tex.GetID();
         m_HDRUUID = uuid;
         if (!fsPath.empty())
@@ -152,8 +132,6 @@ void Skybox::InitHDR(const AssetUUID& uuid)
     }
 
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
-    setupSkybox();
-    SetupQuad();
 
     skyboxTexture = ConvertEquirectangularToCubemap(hdrTexture);
     GenerateIBLMaps();
@@ -204,8 +182,6 @@ void Skybox::InitHDR(const Path& hdrFilePath)
 
     m_Path = hdrFilePath;
     m_HDRUUID = AssetUUID::Invalid();
-    setupSkybox();
-    SetupQuad();
 
     skyboxTexture = ConvertEquirectangularToCubemap(hdrTexture);
     GenerateIBLMaps();
@@ -240,9 +216,7 @@ void Skybox::Render(const glm::mat4& projection, const glm::mat4& view, GLuint s
     glBindTexture(GL_TEXTURE_CUBE_MAP, skyboxTexture);
     shader.setInt("skybox", 0);
 
-    glBindVertexArray(skyboxVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 36);
-    glBindVertexArray(0);
+    Renderer::DrawUnitCube();
 
     glDepthFunc(GL_LESS);
     glEnable(GL_CULL_FACE);
@@ -302,8 +276,7 @@ GLuint Skybox::ConvertEquirectangularToCubemap(GLuint hdrTexture)
             GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, envCubemap, 0);
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glBindVertexArray(skyboxVAO);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        Renderer::DrawUnitCube();
     }
 
     glBindTexture(GL_TEXTURE_CUBE_MAP, envCubemap);
@@ -394,34 +367,6 @@ GLuint Skybox::loadCubemap(const std::vector<Path>& faces)
     return textureID;
 }
 
-void Skybox::setupSkybox()
-{
-    GLfloat skyboxVertices[] = {
-        -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
-            1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
-            -1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f, -1.0f,  1.0f,
-            1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f,  1.0f,
-            -1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f,
-            -1.0f, -1.0f,  1.0f, -1.0f,  1.0f,  1.0f, -1.0f,  1.0f, -1.0f,
-            1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f,
-            1.0f, -1.0f,  1.0f,  1.0f,  1.0f, -1.0f,  1.0f,  1.0f,  1.0f,
-            -1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f, -1.0f,
-            1.0f,  1.0f, -1.0f, -1.0f,  1.0f,  1.0f,  1.0f,  1.0f,  1.0f,
-            -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f,
-            1.0f, -1.0f, -1.0f,  1.0f, -1.0f,  1.0f, -1.0f, -1.0f,  1.0f
-    };
-
-    glGenVertexArrays(1, &skyboxVAO);
-    glGenBuffers(1, &skyboxVBO);
-
-    glBindVertexArray(skyboxVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, skyboxVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(skyboxVertices), &skyboxVertices, GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glBindVertexArray(0);
-}
-
 void Skybox::GenerateIrradianceMap()
 {
     glDisable(GL_CULL_FACE);
@@ -465,8 +410,7 @@ void Skybox::GenerateIrradianceMap()
         irradianceShader.setMat4("view", captureViews[i]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, irradianceMap, 0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glBindVertexArray(skyboxVAO);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        Renderer::DrawUnitCube();
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -544,8 +488,7 @@ void Skybox::GeneratePrefilterMap()
             }
 
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            glBindVertexArray(skyboxVAO);
-            glDrawArrays(GL_TRIANGLES, 0, 36);
+            Renderer::DrawUnitCube();
         }
     }
 
@@ -580,8 +523,7 @@ void Skybox::GenerateBRDFLUT()
     Shader& brdfShader = ShaderManager::Get("BRDF");
     brdfShader.use();
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glBindVertexArray(quadVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    Renderer::DrawFullScreenQuad();
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDeleteFramebuffers(1, &captureFBO);
@@ -603,60 +545,56 @@ void Skybox::SetupCaptureFBO(GLuint& captureFBO, GLuint& captureRBO, int size)
     }
 }
 
+struct alignas(16) DynamicSkyUBOData
+{
+    glm::vec4 sunDirPhase;
+    glm::vec4 moonDirStarRot;
+    glm::vec4 skyTintTime;
+    glm::vec4 horizonTintRayleigh;
+    glm::vec4 groundColorMie;
+    glm::vec4 nightTintMieAniso;
+    glm::vec4 sunColorDiskSize;
+    glm::vec4 moonColorDiskSize;
+    glm::vec4 atmosphereSunMoon;
+    glm::vec4 nightAndEarthshine;
+    glm::vec4 cumulusParams;
+    glm::vec4 cirrusAndScattering;
+    glm::vec4 windAndFlags;
+};
+
 void Skybox::BindDynamicSkyUniforms(Shader& shader, const DynamicSkySettings& settings,
                                     const DynamicSkyState& state, bool isIBLCapture)
 {
-    shader.setVec3("u_SunDir", state.sunDirection);
-    shader.setVec3("u_MoonDir", state.moonDirection);
-    shader.setFloat("u_MoonPhase", settings.moonPhase);
-    shader.setFloat("u_StarRotation", state.starRotation);
-    shader.setFloat("u_ElapsedTime", state.elapsedTime);
+    (void)shader;
 
-    shader.setFloat("u_RayleighStrength", settings.rayleighStrength);
-    shader.setFloat("u_MieStrength", settings.mieStrength);
-    shader.setFloat("u_MieAnisotropy", settings.mieAnisotropy);
-    shader.setFloat("u_Turbidity", settings.turbidity);
-    shader.setFloat("u_AtmosphereExposure", settings.atmosphereExposure);
-    shader.setVec3("u_SkyTint", settings.skyTint);
-    shader.setVec3("u_HorizonTint", settings.horizonTint);
-    shader.setVec3("u_GroundColor", settings.groundColor);
-    shader.setVec3("u_NightTint", settings.nightTint);
-
-    shader.setFloat("u_SunDiskSize", settings.sunDiskSize);
-    shader.setFloat("u_SunIntensity", settings.sunIntensity);
-    shader.setVec3("u_SunColor", settings.sunColor);
-    shader.setFloat("u_MoonDiskSize", settings.moonDiskSize);
-    shader.setFloat("u_MoonIntensity", settings.moonIntensity);
-    shader.setVec3("u_MoonColor", settings.moonColor);
-    shader.setFloat("u_MoonEarthshine", settings.moonEarthshine);
-
-    shader.setFloat("u_StarIntensity", settings.starIntensity);
-    shader.setFloat("u_StarTwinkleSpeed", settings.starTwinkleSpeed);
-    shader.setFloat("u_MilkyWayIntensity", settings.milkyWayIntensity);
+    if (!m_DynamicSkyUBO)
+        m_DynamicSkyUBO = std::make_unique<UniformBuffer>(sizeof(DynamicSkyUBOData), 4);
 
     int activeCloudMode = (settings.cloudMode == CloudMode::Procedural2D) ? 1 : 0;
-    shader.setInt("u_CloudMode", activeCloudMode);
-    shader.setFloat("u_CumulusCoverage", settings.cumulusCoverage);
-    shader.setFloat("u_CumulusDensity", settings.cumulusDensity);
-    shader.setFloat("u_CumulusScale", settings.cumulusScale);
-    shader.setFloat("u_CumulusSpeed", settings.cumulusSpeed);
-    shader.setFloat("u_CirrusCoverage", settings.cirrusCoverage);
-    shader.setFloat("u_CirrusScale", settings.cirrusScale);
-    shader.setFloat("u_CirrusSpeed", settings.cirrusSpeed);
-    shader.setVec2("u_WindDir", settings.windDirection);
-    shader.setFloat("u_CloudScattering", settings.cloudScattering);
 
-    shader.setInt("u_IsIBLCapture", isIBLCapture ? 1 : 0);
+    DynamicSkyUBOData uboData{};
+    uboData.sunDirPhase = glm::vec4(state.sunDirection, settings.moonPhase);
+    uboData.moonDirStarRot = glm::vec4(state.moonDirection, state.starRotation);
+    uboData.skyTintTime = glm::vec4(settings.skyTint, state.elapsedTime);
+    uboData.horizonTintRayleigh = glm::vec4(settings.horizonTint, settings.rayleighStrength);
+    uboData.groundColorMie = glm::vec4(settings.groundColor, settings.mieStrength);
+    uboData.nightTintMieAniso = glm::vec4(settings.nightTint, settings.mieAnisotropy);
+    uboData.sunColorDiskSize = glm::vec4(settings.sunColor, settings.sunDiskSize);
+    uboData.moonColorDiskSize = glm::vec4(settings.moonColor, settings.moonDiskSize);
+    uboData.atmosphereSunMoon = glm::vec4(settings.turbidity, settings.atmosphereExposure, settings.sunIntensity, settings.moonIntensity);
+    uboData.nightAndEarthshine = glm::vec4(settings.moonEarthshine, settings.starIntensity, settings.starTwinkleSpeed, settings.milkyWayIntensity);
+    uboData.cumulusParams = glm::vec4(settings.cumulusCoverage, settings.cumulusDensity, settings.cumulusScale, settings.cumulusSpeed);
+    uboData.cirrusAndScattering = glm::vec4(settings.cirrusCoverage, settings.cirrusScale, settings.cirrusSpeed, settings.cloudScattering);
+    uboData.windAndFlags = glm::vec4(settings.windDirection.x, settings.windDirection.y, static_cast<float>(activeCloudMode), isIBLCapture ? 1.0f : 0.0f);
+
+    m_DynamicSkyUBO->SetData(0, sizeof(DynamicSkyUBOData), &uboData);
+    m_DynamicSkyUBO->Bind();
 }
 
 void Skybox::EnsureDynamicSkyResources()
 {
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
-    if (skyboxVAO == 0)
-        setupSkybox();
-    if (quadVAO == 0)
-        SetupQuad();
     if (brdfLUTTexture == 0)
         GenerateBRDFLUT();
 
@@ -712,9 +650,6 @@ void Skybox::EnsureDynamicSkyResources()
 void Skybox::RenderDynamicSky(const glm::mat4& projection, const glm::mat4& view, GLuint screenFBO,
                               const DynamicSkySettings& settings, const DynamicSkyState& state)
 {
-    if (skyboxVAO == 0)
-        setupSkybox();
-
     Shader& shader = ShaderManager::Get("DynamicSky");
 
     glBindFramebuffer(GL_FRAMEBUFFER, screenFBO);
@@ -727,9 +662,7 @@ void Skybox::RenderDynamicSky(const glm::mat4& projection, const glm::mat4& view
     shader.setMat4("u_View", view);
     BindDynamicSkyUniforms(shader, settings, state, false);
 
-    glBindVertexArray(skyboxVAO);
-    glDrawArrays(GL_TRIANGLES, 0, 36);
-    glBindVertexArray(0);
+    Renderer::DrawUnitCube();
 
     glDepthFunc(GL_LESS);
     glEnable(GL_CULL_FACE);
@@ -791,13 +724,12 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
     skyShader.setMat4("u_Projection", captureProjection);
     BindDynamicSkyUniforms(skyShader, settings, state, true);
 
-    glBindVertexArray(skyboxVAO);
     for (unsigned int i = 0; i < 6; ++i)
     {
         skyShader.setMat4("u_View", captureViews[i]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicCubemap, 0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        Renderer::DrawUnitCube();
     }
 
     // Generate irradiance map
@@ -816,7 +748,7 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
         irradianceShader.setMat4("view", captureViews[i]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicIrradianceMap, 0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        Renderer::DrawUnitCube();
     }
 
     // Generate Prefilter map
@@ -843,11 +775,10 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
             prefilterShader.setMat4("view", captureViews[i]);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicPrefilterMap, mip);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            glDrawArrays(GL_TRIANGLES, 0, 36);
+            Renderer::DrawUnitCube();
         }
     }
 
-    glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -857,26 +788,4 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
     m_LastIBLSunDir = state.sunDirection;
     m_LastIBLMoonDir = state.moonDirection;
     m_IBLUpdateTimer = 0.0f;
-}
-
-void Skybox::SetupQuad()
-{
-    float quadVertices[] = {
-        -1.0f, -1.0f, 0.0f, 0.0f, 0.0f,
-            1.0f, -1.0f, 0.0f, 1.0f, 0.0f,
-        -1.0f,  1.0f, 0.0f, 0.0f, 1.0f,
-        -1.0f,  1.0f, 0.0f, 0.0f, 1.0f,
-            1.0f, -1.0f, 0.0f, 1.0f, 0.0f,
-            1.0f,  1.0f, 0.0f, 1.0f, 1.0f
-    };
-    glGenVertexArrays(1, &quadVAO);
-    glGenBuffers(1, &quadVBO);
-    glBindVertexArray(quadVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), quadVertices, GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindVertexArray(0);
 }

@@ -2,7 +2,6 @@
 #include "DecalPass.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/ShaderManager.h"
-#include "Renderer/TextureCache.h"
 #include "Renderer/Camera.h"
 #include "Renderer/ReflectionProbeManager.h"
 #include "Scene/Environment.h"
@@ -287,6 +286,8 @@ void DecalPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         }
         shader.setInt("u_BaseInstance", static_cast<int>(batch.offset));
         glDrawArraysInstanced(GL_TRIANGLES, 0, 36, static_cast<GLsizei>(batch.count));
+        frame.stats.RecordDraw(36, batch.count);
+        frame.stats.decalCount += batch.count;
     }
 
     glBindVertexArray(0);

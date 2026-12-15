@@ -235,6 +235,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                         reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))),
                         static_cast<GLsizei>(batch.instanceCount)
                     );
+                    frame.stats.RecordDraw(command.indexCount, batch.instanceCount);
                 }
 
                 defaultShader.setInt("u_UseInstancing", 0);
@@ -290,6 +291,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
                     glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
                         reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))));
+                    frame.stats.RecordDraw(command.indexCount);
                 }
             }
 
@@ -403,6 +405,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             }
 
             glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
+            frame.stats.RecordDraw(command.mesh->indexCount);
         }
 
         for (uint32_t s = 0; s < 6; ++s)
@@ -582,10 +585,16 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 }
 
                 if constexpr (kSkeletal)
+                {
                     glDrawElements(GL_TRIANGLES, command.mesh->indexCount, GL_UNSIGNED_INT, 0);
+                    frame.stats.RecordDraw(command.mesh->indexCount);
+                }
                 else
+                {
                     glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
                         reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))));
+                    frame.stats.RecordDraw(command.indexCount);
+                }
             }
 
             state.BindSampler(0, 0);

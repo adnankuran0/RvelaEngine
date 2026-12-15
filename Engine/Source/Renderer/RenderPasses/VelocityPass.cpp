@@ -140,7 +140,7 @@ void VelocityPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     frame.registry.Register(RenderTargetID::VelocityTexture, { RenderResourceType::Texture, writeFBO.GetColorAttachment(0) });
     frame.registry.Register(RenderTargetID::CurrLinearDepthTexture, { RenderResourceType::Texture, writeFBO.GetColorAttachment(1) });
-    frame.registry.Register(RenderTargetID::PrevLinearDepthTexture, { RenderResourceType::Texture, m_PrevDepthValid ? readFBO.GetColorAttachment(1) : 0 });
+    frame.registry.Register(RenderTargetID::PrevLinearDepthTexture, { RenderResourceType::Texture, (m_PrevDepthValid && prevValid) ? readFBO.GetColorAttachment(1) : 0 });
 
     m_PrevDepthValid = true;
     m_WriteIndex = readIndex;

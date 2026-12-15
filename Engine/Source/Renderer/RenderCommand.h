@@ -122,7 +122,4 @@ struct RenderCommand
     }
 };
 
-using DrawItem = RenderCommand;
-using SkeletalDrawItem = SkeletalRenderCommand;
-
 }

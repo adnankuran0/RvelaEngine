@@ -170,7 +170,7 @@ void rv::RuntimeBlitLayer::OnRender()
 		UpdateViewportAndMouse();
 	}
 
-	GLuint finalFBO = m_Engine->GetRenderLayer().GetFinalFramebuffer();
+	GLuint finalFBO = m_Engine->GetRenderLayer().GetRenderPipeline().GetFinalFramebuffer();
 
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 	glViewport(0, 0, m_Metrics.winWidth, m_Metrics.winHeight);

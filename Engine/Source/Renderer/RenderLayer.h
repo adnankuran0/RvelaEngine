@@ -18,24 +18,11 @@ public:
 
 	void OnRender() override;
 
-	GLuint GetEntityBuffer() { return m_RenderPipeline->GetEntityBuffer(); }
-	[[nodiscard]] inline GLuint GetFinalTexture() noexcept { return m_RenderPipeline->GetFinalTexture(); }
-	[[nodiscard]] inline GLuint GetFinalFramebuffer() { return m_RenderPipeline->GetFinalFramebuffer(); }
 	RenderContext& GetRenderContext() { return m_Context; }
 	RenderPipeline& GetRenderPipeline() { return *m_RenderPipeline; }
-	RenderPassHandle PushRenderPass(std::unique_ptr<RenderPass> pass) { return m_RenderPipeline->PushRenderPass(std::move(pass)); }
-	RenderPass* GetRenderPass(RenderPassHandle id) { return m_RenderPipeline->GetRenderPass(id); };
-	[[nodiscard]] const RenderStats& GetRenderStats() const noexcept { return m_RenderPipeline->GetStats(); }
 
 	[[nodiscard]] bool GetWireframe() const noexcept { return m_Wireframe; }
 	void SetWireframe(bool enabled) noexcept { m_Wireframe = enabled; }
-
-	void SetDebugBufferMode(DebugBufferMode mode) noexcept { m_RenderPipeline->SetDebugBufferMode(mode); }
-	[[nodiscard]] DebugBufferMode GetDebugBufferMode() const noexcept { return m_RenderPipeline->GetDebugBufferMode(); }
-	void SetDebugBufferLayer(int layer) noexcept { m_RenderPipeline->SetDebugBufferLayer(layer); }
-	[[nodiscard]] int GetDebugBufferLayer() const noexcept { return m_RenderPipeline->GetDebugBufferLayer(); }
-	void SetDebugBufferFace(int face) noexcept { m_RenderPipeline->SetDebugBufferFace(face); }
-	[[nodiscard]] int GetDebugBufferFace() const noexcept { return m_RenderPipeline->GetDebugBufferFace(); }
 
 	void SetTargetResolution(uint32_t width, uint32_t height) { m_TargetWidth = width; m_TargetHeight = height; }
 	[[nodiscard]] uint32_t GetTargetWidth() const noexcept { return m_TargetWidth; }
@@ -49,6 +36,11 @@ private:
 	uint32_t m_TargetWidth = 0;
 	uint32_t m_TargetHeight = 0;
 	void CollectRenderCommands(Scene* scene);
+	void CollectStaticMeshes(Scene* scene);
+	void CollectSkeletalMeshes(Scene* scene);
+	void CollectParticles(Scene* scene);
+	void CollectDecals(Scene* scene);
+	void CollectTerrains(Scene* scene);
 
 };
 
