@@ -9,7 +9,7 @@
 #include "Core/Log.h"
 #include <fstream>
 #include <algorithm>
-#include "meshoptimizer/meshoptimizer.h"
+#include "meshoptimizer.h"
 
 using namespace rv;
 

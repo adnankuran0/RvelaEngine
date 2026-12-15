@@ -22,6 +22,10 @@ workspace "Rvela"
 
 OutputDir = "%{cfg.system}-%{cfg.architecture}/%{cfg.buildcfg}"
 
+group "Dependencies"
+    include "Vendor/Build-Dependencies.lua"
+group ""
+
 include "Editor/Build-Editor.lua"
 include "Engine/Build-Engine.lua"
 include "Runtime/Build-Runtime.lua"

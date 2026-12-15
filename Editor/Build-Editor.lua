@@ -6,7 +6,7 @@ project "RvelaEditor"
    staticruntime "off"
    warnings "Off"
 
-   files { "Source/**.h", "Source/**.cpp","../Vendor/ImGui/*.cpp","../Vendor/ImGui/*.c", "../Vendor/GLAD/src/**.c", }
+   files { "Source/**.h", "Source/**.cpp" }
 
    pchheader "editorpch.h"
    pchsource "Source/editorpch.cpp"
@@ -36,9 +36,9 @@ project "RvelaEditor"
       "../Vendor/nlohmann",
       "../Vendor/robin_map/include",
       "../Vendor/lua/include",
-      "../Vendor/Jolt/include",
-      "../Vendor/DirectXTex/include",
-      "../Vendor/meshoptimizer/include",
+      "../Vendor/Jolt",
+      "../Vendor/DirectXTex",
+      "../Vendor/meshoptimizer/src",
       "../Vendor/recastnavigation/Recast/Include",
       "../Vendor/recastnavigation/Detour/Include",
       "../Vendor/recastnavigation/DetourCrowd/Include",
@@ -48,10 +48,7 @@ project "RvelaEditor"
    {
       "../Vendor/GLFW/lib",
       "../Vendor/lua/lib",
-      "../Vendor/Jolt/lib",
       "../Vendor/Assimp/lib",
-      "../Vendor/DirectXTex/lib",
-      "../Vendor/meshoptimizer/lib",
 
    }
 
@@ -63,6 +60,9 @@ project "RvelaEditor"
         "assimp-vc143-mt",
         "DirectXTex",
         "meshoptimizer",
+        "GLAD",
+        "ImGui",
+        "Jolt",
    }
 
    targetdir ("../Binaries/" .. OutputDir .. "/%{prj.name}")
@@ -78,30 +78,18 @@ project "RvelaEditor"
 
    filter "configurations:Debug"
        defines { "DEBUG"}
-       links { "JoltDebug" }
        runtime "Debug"
        symbols "On"
 
    filter "configurations:Release"
        defines { "RELEASE","NDEBUG"  }
        runtime "Release"
-       links { "Jolt" }
        optimize "On"
        symbols "On"
        linkoptions { "/NODEFAULTLIB:LIBCMT" }
 
    filter "configurations:Dist"
        defines { "DIST", "NDEBUG" }
-       links { "Jolt" }
        runtime "Release"
        optimize "On"
        symbols "Off"
-
-    filter "files:../Vendor/GLAD/src/gl.c"
-        enablepch "Off"
-
-    filter "files:../Vendor/ImGui/**.cpp"
-        enablepch "Off"
-
-    filter "files:../Vendor/ImGui/**.c"
-        enablepch "Off"

@@ -17,12 +17,7 @@ project "RvelaEngine"
 
    files {
       "Source/**.h",
-      "Source/**.cpp",
-      "../Vendor/GLAD/src/**.c",
-      "../Vendor/miniz/miniz.c",
-      "../Vendor/recastnavigation/Recast/Source/**.cpp",
-      "../Vendor/recastnavigation/Detour/Source/**.cpp",
-      "../Vendor/recastnavigation/DetourCrowd/Source/**.cpp"
+      "Source/**.cpp"
    }
 
    pchheader "rvelapch.h"
@@ -45,8 +40,8 @@ project "RvelaEngine"
       "../Vendor/robin_map/include",
       "../Vendor/sol",
       "../Vendor/lua/include",
-      "../Vendor/Jolt/include",
-      "../Vendor/meshoptimizer/include",
+      "../Vendor/Jolt",
+      "../Vendor/meshoptimizer/src",
       "../Vendor/recastnavigation/Recast/Include",
       "../Vendor/recastnavigation/Detour/Include",
       "../Vendor/recastnavigation/DetourCrowd/Include",
@@ -58,8 +53,6 @@ project "RvelaEngine"
       "../Vendor/GLFW/lib",
 
       "../Vendor/lua/lib",
-      "../Vendor/Jolt/lib",
-      "../Vendor/meshoptimizer/lib",
 
    }
 
@@ -70,7 +63,10 @@ project "RvelaEngine"
 
       "lua54",
       "meshoptimizer",
-      
+      "GLAD",
+      "miniz",
+      "RecastNavigation",
+      "Jolt",
    }
 
    targetdir ("../Binaries/" .. OutputDir .. "/%{prj.name}")
@@ -83,29 +79,17 @@ project "RvelaEngine"
 
    filter "configurations:Debug"
        defines { "DEBUG" }
-       links { "JoltDebug" }
        runtime "Debug"
        symbols "On"
 
    filter "configurations:Release"
        defines { "RELEASE", "NDEBUG"}
-       links { "Jolt" }
        runtime "Release"
        optimize "On"
        symbols "On"
 
    filter "configurations:Dist"
        defines { "DIST", "NDEBUG" }
-       links { "Jolt" }
        runtime "Release"
        optimize "On"
        symbols "Off"
-
-   filter "files:../Vendor/GLAD/src/gl.c"
-       enablepch "Off"
-
-   filter "files:../Vendor/miniz/miniz.c"
-       enablepch "Off"
-
-   filter "files:../Vendor/recastnavigation/**.cpp"
-       enablepch "Off"

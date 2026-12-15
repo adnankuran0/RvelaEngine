@@ -6,7 +6,7 @@ project "RvelaRuntime"
    staticruntime "off"
    warnings "Off"
 
-   files { "Source/**.h", "Source/**.cpp", "Source/**.rc", "../Vendor/GLAD/src/**.c", }
+   files { "Source/**.h", "Source/**.cpp", "Source/**.rc" }
 
    defines
    {
@@ -30,7 +30,7 @@ project "RvelaRuntime"
       "../Vendor/nlohmann",
       "../Vendor/robin_map/include",
       "../Vendor/lua/include",
-      "../Vendor/Jolt/include",
+      "../Vendor/Jolt",
       "../Vendor/recastnavigation/Recast/Include",
       "../Vendor/recastnavigation/Detour/Include",
       "../Vendor/recastnavigation/DetourCrowd/Include",
@@ -40,7 +40,6 @@ project "RvelaRuntime"
    {
       "../Vendor/GLFW/lib",
       "../Vendor/lua/lib",
-      "../Vendor/Jolt/lib",
 
    }
 
@@ -49,6 +48,8 @@ project "RvelaRuntime"
       "RvelaEngine",
         "glfw3",
         "lua54",
+        "GLAD",
+        "Jolt",
    }
 
    targetdir ("../Binaries/" .. OutputDir .. "/%{prj.name}")
@@ -61,7 +62,6 @@ project "RvelaRuntime"
 
    filter "configurations:Debug"
        defines { "DEBUG"}
-       links { "JoltDebug" }
        runtime "Debug"
        symbols "On"
 
@@ -70,7 +70,6 @@ project "RvelaRuntime"
        entrypoint "mainCRTStartup"
        defines { "RELEASE","NDEBUG"  }
        runtime "Release"
-       links { "Jolt" }
        optimize "On"
        symbols "On"
        linkoptions { "/NODEFAULTLIB:LIBCMT" }
@@ -79,10 +78,6 @@ project "RvelaRuntime"
        kind "WindowedApp"
        entrypoint "mainCRTStartup"
        defines { "DIST", "NDEBUG" }
-       links { "Jolt" }
        runtime "Release"
        optimize "On"
        symbols "Off"
-
-    filter "files:../Vendor/GLAD/src/gl.c"
-        enablepch "Off"
