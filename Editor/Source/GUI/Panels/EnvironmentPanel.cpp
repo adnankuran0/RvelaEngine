@@ -469,6 +469,31 @@ void EnvironmentPanel::Draw(Engine* engine)
             ImGui::TreePop();
         }
 
+        if (ImGui::TreeNode("Depth of Field"))
+        {
+            ImGui::Checkbox("Enable Depth of Field##PostProcess", &env.DoF);
+            if (env.DoF)
+            {
+                ImGui::Checkbox("Auto Focus##DoF", &env.DoF_AutoFocus);
+                if (env.DoF_AutoFocus)
+                {
+                    ImGui::SliderFloat("Auto Focus Speed##DoF", &env.DoF_AutoFocusSpeed, 0.5f, 20.0f, "%.1f");
+                }
+
+                if (env.DoF_AutoFocus)
+                    ImGui::BeginDisabled();
+                ImGui::DragFloat("Focus Distance##DoF", &env.DoF_FocusDistance, 0.1f, 0.1f, 500.0f, "%.2f m");
+                if (env.DoF_AutoFocus)
+                    ImGui::EndDisabled();
+
+                ImGui::DragFloat("Focus Range##DoF", &env.DoF_FocusRange, 0.1f, 0.0f, 100.0f, "%.2f m");
+                ImGui::DragFloat("Near Transition##DoF", &env.DoF_NearTransition, 0.1f, 0.05f, 50.0f, "%.2f m");
+                ImGui::DragFloat("Far Transition##DoF", &env.DoF_FarTransition, 0.1f, 0.05f, 200.0f, "%.2f m");
+                ImGui::SliderFloat("Max Blur Radius##DoF", &env.DoF_MaxBlurRadius, 0.0f, 24.0f, "%.1f px");
+            }
+            ImGui::TreePop();
+        }
+
         if (ImGui::TreeNode("Bloom"))
         {
             ImGui::Checkbox("Enable Bloom##PostProcess", &env.Bloom);

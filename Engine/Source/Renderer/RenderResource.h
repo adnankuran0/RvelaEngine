@@ -50,6 +50,7 @@ enum class RenderTargetID : uint16_t
     CurrLinearDepthTexture,
     PrevLinearDepthTexture,
     TAATexture,
+    DoFTexture,
     BrightTexture,
     BloomTexture,
     LensFlareTexture,

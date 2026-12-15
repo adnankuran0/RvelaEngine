@@ -91,6 +91,15 @@ public:
 	int MotionBlur_Samples = 16;
 	float MotionBlur_MaxVelocity = 0.08f;
 
+	bool DoF = false;
+	float DoF_FocusDistance = 10.0f;
+	float DoF_FocusRange = 4.0f;
+	float DoF_NearTransition = 3.0f;
+	float DoF_FarTransition = 8.0f;
+	float DoF_MaxBlurRadius = 8.0f;
+	bool DoF_AutoFocus = false;
+	float DoF_AutoFocusSpeed = 5.0f;
+
 	TonemapMode PostProcess_TonemapMode = TonemapMode::ACES;
 	float PostProcess_Gamma = 2.2f;
 	bool PostProcess_Dithering = true;

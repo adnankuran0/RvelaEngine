@@ -77,6 +77,15 @@ json Environment::Serialize()
     j["MotionBlur_Samples"] = MotionBlur_Samples;
     j["MotionBlur_MaxVelocity"] = MotionBlur_MaxVelocity;
 
+    j["DoF"] = DoF;
+    j["DoF_FocusDistance"] = DoF_FocusDistance;
+    j["DoF_FocusRange"] = DoF_FocusRange;
+    j["DoF_NearTransition"] = DoF_NearTransition;
+    j["DoF_FarTransition"] = DoF_FarTransition;
+    j["DoF_MaxBlurRadius"] = DoF_MaxBlurRadius;
+    j["DoF_AutoFocus"] = DoF_AutoFocus;
+    j["DoF_AutoFocusSpeed"] = DoF_AutoFocusSpeed;
+
     j["PostProcess_TonemapMode"] = static_cast<int>(PostProcess_TonemapMode);
     j["PostProcess_Gamma"] = PostProcess_Gamma;
     j["PostProcess_Dithering"] = PostProcess_Dithering;
@@ -297,6 +306,23 @@ void Environment::Deserialize(const json& j)
 
     if (j.contains("MotionBlur_MaxVelocity"))
         MotionBlur_MaxVelocity = j["MotionBlur_MaxVelocity"];
+
+    if (j.contains("DoF"))
+        DoF = j["DoF"];
+    if (j.contains("DoF_FocusDistance"))
+        DoF_FocusDistance = j["DoF_FocusDistance"];
+    if (j.contains("DoF_FocusRange"))
+        DoF_FocusRange = j["DoF_FocusRange"];
+    if (j.contains("DoF_NearTransition"))
+        DoF_NearTransition = j["DoF_NearTransition"];
+    if (j.contains("DoF_FarTransition"))
+        DoF_FarTransition = j["DoF_FarTransition"];
+    if (j.contains("DoF_MaxBlurRadius"))
+        DoF_MaxBlurRadius = j["DoF_MaxBlurRadius"];
+    if (j.contains("DoF_AutoFocus"))
+        DoF_AutoFocus = j["DoF_AutoFocus"];
+    if (j.contains("DoF_AutoFocusSpeed"))
+        DoF_AutoFocusSpeed = j["DoF_AutoFocusSpeed"];
 
     if (j.contains("PostProcess_TonemapMode"))
     {

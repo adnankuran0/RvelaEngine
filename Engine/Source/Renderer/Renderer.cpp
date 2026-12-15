@@ -62,6 +62,12 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("MotionBlur", ENGINE_PATH("Shaders\\motionBlur.glsl")));
     ShaderManager::Add(Shader("Velocity", ENGINE_PATH("Shaders\\velocity.glsl")));
     ShaderManager::Add(Shader("TAA", ENGINE_PATH("Shaders\\taa.glsl")));
+    ShaderManager::Add(Shader("DoFAutoFocus", ENGINE_PATH("Shaders\\dofAutoFocus.glsl")));
+    ShaderManager::Add(Shader("DoFCoC", ENGINE_PATH("Shaders\\dofCoC.glsl")));
+    ShaderManager::Add(Shader("DoFDownsample", ENGINE_PATH("Shaders\\dofDownsample.glsl")));
+    ShaderManager::Add(Shader("DoFNearDilation", ENGINE_PATH("Shaders\\dofNearDilation.glsl")));
+    ShaderManager::Add(Shader("DoFBokeh", ENGINE_PATH("Shaders\\dofBokeh.glsl")));
+    ShaderManager::Add(Shader("DoFComposite", ENGINE_PATH("Shaders\\dofComposite.glsl")));
     ShaderManager::Add(Shader("DistanceFog", ENGINE_PATH("Shaders\\distanceFog.glsl")));
     ShaderManager::Add(Shader("TemporalAccumulate", ENGINE_PATH("Shaders\\temporalAccumulate.glsl")));
     ShaderManager::Add(Shader("LensFlareOcclusion", ENGINE_PATH("Shaders\\lensFlareOcclusion.glsl")));

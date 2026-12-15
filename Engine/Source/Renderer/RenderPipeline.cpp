@@ -28,6 +28,7 @@
 #include "Renderer/RenderPasses/TransparentPass.h"
 #include "Renderer/RenderPasses/VolumetricFogPass.h"
 #include "Renderer/RenderPasses/TAAPass.h"
+#include "Renderer/RenderPasses/DoFPass.h"
 #include "Renderer/RenderPasses/ParticlePass.h"
 #include "Renderer/RenderPasses/DecalPass.h"
 #include "Renderer/RenderPasses/DebugBufferPass.h"
@@ -59,6 +60,7 @@ RenderPipeline::RenderPipeline()
 	PushRenderPass(std::make_unique<TransparentPass>());
 	PushRenderPass(std::make_unique<VolumetricFogPass>());
 	PushRenderPass(std::make_unique<TAAPass>());
+	PushRenderPass(std::make_unique<DoFPass>());
 	PushRenderPass(std::make_unique<BrightPass>());
 	PushRenderPass(std::make_unique<BloomPass>());
 	PushRenderPass(std::make_unique<LensFlarePass>());

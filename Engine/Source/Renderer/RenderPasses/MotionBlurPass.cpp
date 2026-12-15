@@ -38,9 +38,10 @@ void MotionBlurPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     if (!ctx.camera)
         return;
 
+    auto* dofRes = frame.registry.Get(RenderTargetID::DoFTexture);
     auto* taaRes = frame.registry.Get(RenderTargetID::TAATexture);
     auto* screenRes = frame.registry.Get(RenderTargetID::ScreenTexture);
-    GLuint i_ScreenTexture = (taaRes && taaRes->id != 0) ? taaRes->id : ((screenRes && screenRes->id != 0) ? screenRes->id : 0);
+    GLuint i_ScreenTexture = (dofRes && dofRes->id != 0) ? dofRes->id : ((taaRes && taaRes->id != 0) ? taaRes->id : ((screenRes && screenRes->id != 0) ? screenRes->id : 0));
     if (i_ScreenTexture == 0)
         return;
 
