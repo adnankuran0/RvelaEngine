@@ -13,5 +13,4 @@ Makefile
 # Exclude
 !Vendor/Binaries
 *.txt
-Vendor/recastnavigation/
 AGENTS.md
