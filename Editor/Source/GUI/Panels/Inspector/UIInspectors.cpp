@@ -245,12 +245,6 @@ void UIInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				ImGui::DragFloat("##BtnBorderSize", &btn.borderSize, 0.5f, 1.0f, 64.0f);
 			}
 
-			UI::PropertyLabel("Lua Callback");
-			char buf[128];
-			strncpy(buf, btn.luaCallback.c_str(), sizeof(buf));
-			if (ImGui::InputText("##LuaCB", buf, sizeof(buf)))
-				btn.luaCallback = buf;
-
 			UI::EndPropertyTable();
 		}
 	});
@@ -276,12 +270,6 @@ void UIInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 			UI::PropertyLabel("Handle Color");
 			ImGui::ColorEdit4("##HandleCol", &slider.handleColor.r);
-
-			UI::PropertyLabel("Lua Callback");
-			char buf[128];
-			strncpy(buf, slider.luaCallback.c_str(), sizeof(buf));
-			if (ImGui::InputText("##LuaCB", buf, sizeof(buf)))
-				slider.luaCallback = buf;
 
 			UI::EndPropertyTable();
 		}
@@ -367,12 +355,6 @@ void UIInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 			UI::PropertyLabel("Text Color");
 			ImGui::ColorEdit4("##TextCol", &cb.textColor.r);
-
-			UI::PropertyLabel("Lua Callback");
-			char buf[128];
-			strncpy(buf, cb.luaCallback.c_str(), sizeof(buf));
-			if (ImGui::InputText("##LuaCB", buf, sizeof(buf)))
-				cb.luaCallback = buf;
 
 			UI::EndPropertyTable();
 		}
@@ -522,18 +504,6 @@ void UIInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			UI::PropertyLabel("Font Size");
 			ImGui::DragFloat("##InputFontSz", &input.fontSize, 0.5f, 8.0f, 64.0f);
 
-			UI::PropertyLabel("Lua Change Callback");
-			char buf[128];
-			strncpy(buf, input.luaCallback.c_str(), sizeof(buf));
-			if (ImGui::InputText("##InputLuaCB", buf, sizeof(buf)))
-				input.luaCallback = buf;
-
-			UI::PropertyLabel("Lua Submit Callback");
-			char bufSub[128];
-			strncpy(bufSub, input.luaSubmitCallback.c_str(), sizeof(bufSub));
-			if (ImGui::InputText("##InputLuaSubCB", bufSub, sizeof(bufSub)))
-				input.luaSubmitCallback = bufSub;
-
 			UI::EndPropertyTable();
 		}
 	});
@@ -577,12 +547,6 @@ void UIInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				UI::PropertyLabel("Corner Radius");
 				ImGui::DragFloat("##ScrollBarRadius", &scroll.cornerRadius, 0.5f, 0.0f, 20.0f);
 			}
-
-			UI::PropertyLabel("Lua Callback");
-			char buf[128];
-			strncpy(buf, scroll.luaCallback.c_str(), sizeof(buf));
-			if (ImGui::InputText("##ScrollLuaCB", buf, sizeof(buf)))
-				scroll.luaCallback = buf;
 
 			UI::EndPropertyTable();
 		}
@@ -657,12 +621,6 @@ void UIInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					break;
 				}
 			}
-
-			UI::PropertyLabel("Lua Callback");
-			char buf[128];
-			strncpy(buf, tabs.luaCallback.c_str(), sizeof(buf));
-			if (ImGui::InputText("##TabsLuaCB", buf, sizeof(buf)))
-				tabs.luaCallback = buf;
 
 			UI::EndPropertyTable();
 		}

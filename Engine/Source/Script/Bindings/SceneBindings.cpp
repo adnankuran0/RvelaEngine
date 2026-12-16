@@ -28,7 +28,7 @@ inline std::vector<sol::object> GetCleanArgs(sol::variadic_args va)
 {
     std::vector<sol::object> list;
     for (auto obj : va) list.push_back(obj);
-    if (!list.empty() && list[0].is<sol::table>())
+    if (!list.empty() && list[0].get_type() == sol::type::table)
     {
         list.erase(list.begin());
     }

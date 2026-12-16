@@ -141,7 +141,6 @@ void LuaBindings::RegisterUIComponents(sol::state& lua)
         "pressedTextureUUID", BindProp(&UIButtonComponent::pressedTextureUUID, AssetUUID::Invalid()),
         "disabledTextureUUID", BindProp(&UIButtonComponent::disabledTextureUUID, AssetUUID::Invalid()),
         "cornerRadius", BindProp(&UIButtonComponent::cornerRadius, 0.0f),
-        "luaCallback", BindProp(&UIButtonComponent::luaCallback, std::string()),
         "OnClick", BindEvent(&UIButtonComponent::onClick, "OnClick")
     );
 
@@ -150,7 +149,6 @@ void LuaBindings::RegisterUIComponents(sol::state& lua)
         "value", BindProp(&UISliderComponent::value, 0.0f),
         "minValue", BindProp(&UISliderComponent::minValue, 0.0f),
         "maxValue", BindProp(&UISliderComponent::maxValue, 1.0f),
-        "luaCallback", BindProp(&UISliderComponent::luaCallback, std::string()),
         "OnValueChanged", BindEvent(&UISliderComponent::onValueChanged, "OnValueChanged")
     );
 
@@ -171,7 +169,6 @@ void LuaBindings::RegisterUIComponents(sol::state& lua)
         "interactable", BindProp(&UICheckboxComponent::interactable, true),
         "label", BindProp(&UICheckboxComponent::label, std::string()),
         "fontSize", BindProp(&UICheckboxComponent::fontSize, 18.0f),
-        "luaCallback", BindProp(&UICheckboxComponent::luaCallback, std::string()),
         "OnValueChanged", BindEvent(&UICheckboxComponent::onValueChanged, "Checkbox OnValueChanged")
     );
 
@@ -202,8 +199,6 @@ void LuaBindings::RegisterUIComponents(sol::state& lua)
         "isPassword", BindProp(&UITextInputComponent::isPassword, false),
         "interactable", BindProp(&UITextInputComponent::interactable, true),
         "isFocused", BindProp(&UITextInputComponent::isFocused, false),
-        "luaCallback", BindProp(&UITextInputComponent::luaCallback, std::string()),
-        "luaSubmitCallback", BindProp(&UITextInputComponent::luaSubmitCallback, std::string()),
         "OnValueChanged", BindEvent(&UITextInputComponent::onValueChanged, "TextInput OnValueChanged"),
         "OnSubmit", BindEvent(&UITextInputComponent::onSubmit, "TextInput OnSubmit")
     );

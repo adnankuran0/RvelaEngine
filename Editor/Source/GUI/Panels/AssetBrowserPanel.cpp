@@ -100,6 +100,8 @@ void ResetState(AssetBrowserState& state, const std::filesystem::path& rootDirec
     state.renamingPath.clear();
     state.renameBuffer[0] = '\0';
     state.renameExtension.clear();
+    state.clipboardPaths.clear();
+    state.clipboardIsCut = false;
     state.searchBuffer[0] = '\0';
     state.lastSearchQuery.clear();
     state.cachedItems.clear();

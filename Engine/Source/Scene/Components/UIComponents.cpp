@@ -213,7 +213,6 @@ json UIButtonComponent::Serialize() const
     j["isOutline"] = isOutline;
     j["outlineSize"] = outlineSize;
     j["outlineColor"] = WriteVec4(outlineColor);
-    j["luaCallback"] = luaCallback;
     return j;
 }
 
@@ -241,7 +240,6 @@ void UIButtonComponent::Deserialize(const json& j)
     ReadValue(j, "isOutline", isOutline);
     ReadValue(j, "outlineSize", outlineSize);
     ReadVec4(j, "outlineColor", outlineColor);
-    ReadValue(j, "luaCallback", luaCallback);
 }
 
 json UISliderComponent::Serialize() const
@@ -254,7 +252,6 @@ json UISliderComponent::Serialize() const
     j["backgroundColor"] = WriteVec4(backgroundColor);
     j["fillColor"] = WriteVec4(fillColor);
     j["handleColor"] = WriteVec4(handleColor);
-    j["luaCallback"] = luaCallback;
     return j;
 }
 
@@ -267,7 +264,6 @@ void UISliderComponent::Deserialize(const json& j)
     ReadVec4(j, "backgroundColor", backgroundColor);
     ReadVec4(j, "fillColor", fillColor);
     ReadVec4(j, "handleColor", handleColor);
-    ReadValue(j, "luaCallback", luaCallback);
 }
 
 json UIProgressBarComponent::Serialize() const
@@ -319,7 +315,6 @@ json UICheckboxComponent::Serialize() const
     j["boxColor"] = WriteVec4(boxColor);
     j["checkmarkColor"] = WriteVec4(checkmarkColor);
     j["textColor"] = WriteVec4(textColor);
-    j["luaCallback"] = luaCallback;
     return j;
 }
 
@@ -333,7 +328,6 @@ void UICheckboxComponent::Deserialize(const json& j)
     ReadVec4(j, "boxColor", boxColor);
     ReadVec4(j, "checkmarkColor", checkmarkColor);
     ReadVec4(j, "textColor", textColor);
-    ReadValue(j, "luaCallback", luaCallback);
 }
 
 json UIPanelComponent::Serialize() const
@@ -418,9 +412,6 @@ json UITextInputComponent::Serialize() const
     j["cursorColor"] = WriteVec4(cursorColor);
     j["fontSize"] = fontSize;
     j["textPadding"] = WriteVec2(textPadding);
-
-    j["luaCallback"] = luaCallback;
-    j["luaSubmitCallback"] = luaSubmitCallback;
     return j;
 }
 
@@ -443,9 +434,6 @@ void UITextInputComponent::Deserialize(const json& j)
     ReadVec4(j, "cursorColor", cursorColor);
     ReadValue(j, "fontSize", fontSize);
     ReadVec2(j, "textPadding", textPadding);
-
-    ReadValue(j, "luaCallback", luaCallback);
-    ReadValue(j, "luaSubmitCallback", luaSubmitCallback);
 }
 
 json UIScrollRectComponent::Serialize() const
@@ -463,8 +451,6 @@ json UIScrollRectComponent::Serialize() const
     j["thumbColor"] = WriteVec4(thumbColor);
     j["thumbHoverColor"] = WriteVec4(thumbHoverColor);
     j["cornerRadius"] = cornerRadius;
-
-    j["luaCallback"] = luaCallback;
     return j;
 }
 
@@ -482,8 +468,6 @@ void UIScrollRectComponent::Deserialize(const json& j)
     ReadVec4(j, "thumbColor", thumbColor);
     ReadVec4(j, "thumbHoverColor", thumbHoverColor);
     ReadValue(j, "cornerRadius", cornerRadius);
-
-    ReadValue(j, "luaCallback", luaCallback);
 }
 
 json UITabContainerComponent::Serialize() const
@@ -503,8 +487,6 @@ json UITabContainerComponent::Serialize() const
 
     j["contentBackgroundColor"] = WriteVec4(contentBackgroundColor);
     j["contentCornerRadius"] = contentCornerRadius;
-
-    j["luaCallback"] = luaCallback;
     return j;
 }
 
@@ -524,8 +506,6 @@ void UITabContainerComponent::Deserialize(const json& j)
 
     ReadVec4(j, "contentBackgroundColor", contentBackgroundColor);
     ReadValue(j, "contentCornerRadius", contentCornerRadius);
-
-    ReadValue(j, "luaCallback", luaCallback);
 }
 
 }

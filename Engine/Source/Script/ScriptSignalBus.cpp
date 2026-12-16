@@ -7,6 +7,7 @@
 #include "Scene/Components/TerrainColliderComponent.h"
 #include "Scene/Components/AnimatorComponent.h"
 #include "Scene/Components/AudioEmitterComponent.h"
+#include "Scene/Components/UIComponents.h"
 #include <algorithm>
 #include <array>
 
@@ -29,6 +30,30 @@ namespace
 
 	constexpr std::array<const char*, 3> kLifecycleBuiltinSignals = {
 		"Enabled", "Disabled", "Destroying"
+	};
+
+	constexpr std::array<const char*, 5> kUIButtonBuiltinSignals = {
+		"Clicked", "HoverEnter", "HoverExit", "Pressed", "Released"
+	};
+
+	constexpr std::array<const char*, 1> kUISliderBuiltinSignals = {
+		"ValueChanged"
+	};
+
+	constexpr std::array<const char*, 1> kUICheckboxBuiltinSignals = {
+		"Toggled"
+	};
+
+	constexpr std::array<const char*, 2> kUITextInputBuiltinSignals = {
+		"TextChanged", "Submitted"
+	};
+
+	constexpr std::array<const char*, 1> kUIScrollRectBuiltinSignals = {
+		"ScrollChanged"
+	};
+
+	constexpr std::array<const char*, 1> kUITabContainerBuiltinSignals = {
+		"TabChanged"
 	};
 
 	bool HasPhysicsComponent(const entt::registry& reg, entt::entity entity)
@@ -67,6 +92,42 @@ std::vector<std::string> ScriptSignalBus::GetBuiltinSignalsForEntity(const Scene
 	if (reg.any_of<AudioEmitterComponent>(entity))
 	{
 		for (const char* name : kAudioBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<UIButtonComponent>(entity))
+	{
+		for (const char* name : kUIButtonBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<UISliderComponent>(entity))
+	{
+		for (const char* name : kUISliderBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<UICheckboxComponent>(entity))
+	{
+		for (const char* name : kUICheckboxBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<UITextInputComponent>(entity))
+	{
+		for (const char* name : kUITextInputBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<UIScrollRectComponent>(entity))
+	{
+		for (const char* name : kUIScrollRectBuiltinSignals)
+			signals.emplace_back(name);
+	}
+
+	if (reg.any_of<UITabContainerComponent>(entity))
+	{
+		for (const char* name : kUITabContainerBuiltinSignals)
 			signals.emplace_back(name);
 	}
 
@@ -109,6 +170,60 @@ bool ScriptSignalBus::HasBuiltinSignal(const Scene& scene, entt::entity entity, 
 	if (reg.any_of<AudioEmitterComponent>(entity))
 	{
 		for (const char* name : kAudioBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<UIButtonComponent>(entity))
+	{
+		for (const char* name : kUIButtonBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<UISliderComponent>(entity))
+	{
+		for (const char* name : kUISliderBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<UICheckboxComponent>(entity))
+	{
+		for (const char* name : kUICheckboxBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<UITextInputComponent>(entity))
+	{
+		for (const char* name : kUITextInputBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<UIScrollRectComponent>(entity))
+	{
+		for (const char* name : kUIScrollRectBuiltinSignals)
+		{
+			if (signalName == name)
+				return true;
+		}
+	}
+
+	if (reg.any_of<UITabContainerComponent>(entity))
+	{
+		for (const char* name : kUITabContainerBuiltinSignals)
 		{
 			if (signalName == name)
 				return true;

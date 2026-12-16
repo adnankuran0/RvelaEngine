@@ -874,6 +874,21 @@ void RenderGridContent(
         if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !state.selectedPaths.empty() && !state.renamingActive)
             DeleteSelectedPathsWithMeta(state);
 
+        if (!state.renamingActive && !io.WantTextInput)
+        {
+            if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C))
+                CopySelectedAssetsToClipboard(state, false);
+
+            if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_X))
+                CopySelectedAssetsToClipboard(state, true);
+
+            if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V))
+                PasteClipboardAssets(state, state.currentDirectory);
+
+            if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D))
+                DuplicateSelectedAssets(state);
+        }
+
         if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && !state.renamingActive)
             NavigateBack(state);
 

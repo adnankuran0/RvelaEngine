@@ -89,6 +89,9 @@ struct AssetBrowserState
     std::filesystem::path renamingPath;
     char renameBuffer[256] = "";
     std::string renameExtension;
+
+    std::vector<std::filesystem::path> clipboardPaths;
+    bool clipboardIsCut = false;
 };
 
 namespace AssetBrowserInternal {
@@ -116,6 +119,9 @@ void UpdateBreadcrumbs(AssetBrowserState& state, const std::filesystem::path& ro
 void DrawReimportWindow(AssetBrowserState& state, AssetImportPipeline& importPipeline);
 void DeleteSelectedPathsWithMeta(AssetBrowserState& state);
 void DeletePathWithMeta(AssetBrowserState& state, const std::filesystem::path& path);
+void CopySelectedAssetsToClipboard(AssetBrowserState& state, bool isCut = false);
+void PasteClipboardAssets(AssetBrowserState& state, const std::filesystem::path& targetDir);
+void DuplicateSelectedAssets(AssetBrowserState& state);
 bool MoveAssetToDirectory(AssetBrowserState& state, const std::filesystem::path& sourcePath, const std::filesystem::path& targetDir);
 bool SaveEntityAsPrefabInDirectory(AssetBrowserState& state, Engine* engine, entt::entity entity, const std::filesystem::path& targetDir);
 void BeginRenameForNew(AssetBrowserState& state, const std::filesystem::path& path);

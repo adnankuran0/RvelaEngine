@@ -15,51 +15,6 @@ namespace rv {
 
 namespace {
 
-template<typename Invoker>
-bool FindAndInvokeScriptCallback(Scene* scene, entt::entity entity, const std::string& callbackName, Invoker&& invoker)
-{
-    if (callbackName.empty() || !scene)
-        return false;
-
-    auto tryInvoke = [&](entt::entity targetScriptEntity) -> bool {
-        sol::table luaInst = scene->GetScriptSystem().GetScriptInstance(targetScriptEntity);
-        if (!luaInst.valid())
-            return false;
-
-        sol::protected_function func = luaInst[callbackName];
-        if (!func.valid())
-            return false;
-
-        sol::protected_function_result result = invoker(luaInst, func);
-        if (!result.valid())
-        {
-            sol::error err = result;
-            LOG_ERROR("Lua UI callback error [{}] on entity {}: {}", callbackName, static_cast<uint32_t>(entity), err.what());
-        }
-        return true;
-    };
-
-    if (scene->HasComponent<ScriptComponent>(entity) && tryInvoke(entity))
-        return true;
-
-    entt::entity parent = scene->GetParent(entity);
-    while (parent != entt::null)
-    {
-        if (scene->HasComponent<ScriptComponent>(parent) && tryInvoke(parent))
-            return true;
-        parent = scene->GetParent(parent);
-    }
-
-    auto view = scene->GetRegistry().view<ScriptComponent>();
-    for (auto scriptEntity : view)
-    {
-        if (scriptEntity != entity && tryInvoke(scriptEntity))
-            return true;
-    }
-
-    return false;
-}
-
 bool IsEntityOrDescendant(Scene* scene, entt::entity ancestor, entt::entity candidate)
 {
     entt::entity current = candidate;
@@ -209,19 +164,30 @@ void UpdateButtons(Scene* scene, entt::entity hitEntity, bool mousePressed, bool
             continue;
         }
 
+        const bool wasHovered = button.isHovered;
+        const bool wasPressed = button.isPressed;
         const bool hovered = (entity == hitEntity);
         button.isHovered = hovered;
+
+        if (!wasHovered && hovered)
+            scene->GetScriptSystem().EmitBuiltinSignal(entity, "HoverEnter");
+        else if (wasHovered && !hovered)
+            scene->GetScriptSystem().EmitBuiltinSignal(entity, "HoverExit");
 
         if (hovered && mousePressed)
         {
             button.isPressed = true;
             if (button.onClick) button.onClick();
-            if (!button.luaCallback.empty())
-                UIInteraction::DispatchLuaCallback(scene, entity, button.luaCallback);
+            scene->GetScriptSystem().EmitBuiltinSignal(entity, "Pressed");
+            scene->GetScriptSystem().EmitBuiltinSignal(entity, "Clicked");
         }
         else if (mouseReleased || !mouseHeld)
         {
-            button.isPressed = false;
+            if (wasPressed)
+            {
+                button.isPressed = false;
+                scene->GetScriptSystem().EmitBuiltinSignal(entity, "Released");
+            }
         }
     }
 }
@@ -257,8 +223,8 @@ void UpdateSliders(Scene* scene, entt::entity hitEntity, const glm::vec2& uiMous
                 {
                     slider.value = newValue;
                     if (slider.onValueChanged) slider.onValueChanged(slider.value);
-                    if (!slider.luaCallback.empty())
-                        UIInteraction::DispatchLuaCallback(scene, entity, slider.luaCallback, slider.value);
+                    auto& scriptSys = scene->GetScriptSystem();
+                    scriptSys.EmitBuiltinSignal(entity, "ValueChanged", { sol::make_object(scriptSys.GetLuaState(), slider.value) });
                 }
             }
         }
@@ -284,8 +250,8 @@ void UpdateCheckboxes(Scene* scene, entt::entity hitEntity, bool mousePressed)
         {
             cb.isChecked = !cb.isChecked;
             if (cb.onValueChanged) cb.onValueChanged(cb.isChecked);
-            if (!cb.luaCallback.empty())
-                UIInteraction::DispatchLuaCallback(scene, entity, cb.luaCallback, cb.isChecked ? 1.0f : 0.0f);
+            auto& scriptSys = scene->GetScriptSystem();
+            scriptSys.EmitBuiltinSignal(entity, "Toggled", { sol::make_object(scriptSys.GetLuaState(), cb.isChecked) });
         }
     }
 }
@@ -384,15 +350,15 @@ void HandleFocusedTextInput(Scene* scene, entt::entity entity, UITextInputCompon
     if (textChanged)
     {
         if (input.onValueChanged) input.onValueChanged(input.text);
-        if (!input.luaCallback.empty())
-            UIInteraction::DispatchLuaCallbackString(scene, entity, input.luaCallback, input.text);
+        auto& scriptSys = scene->GetScriptSystem();
+        scriptSys.EmitBuiltinSignal(entity, "TextChanged", { sol::make_object(scriptSys.GetLuaState(), input.text) });
     }
 
     if (enterPressed)
     {
         if (input.onSubmit) input.onSubmit(input.text);
-        if (!input.luaSubmitCallback.empty())
-            UIInteraction::DispatchLuaCallbackString(scene, entity, input.luaSubmitCallback, input.text);
+        auto& scriptSys = scene->GetScriptSystem();
+        scriptSys.EmitBuiltinSignal(entity, "Submitted", { sol::make_object(scriptSys.GetLuaState(), input.text) });
     }
 }
 
@@ -469,10 +435,14 @@ void UpdateScrollRects(Scene* scene, entt::entity hitEntity, const glm::vec2& ui
         if (hoveredOrChild && scroll.vertical && std::abs(mouseScroll) > 0.001f)
         {
             const float maxScrollY = std::max(1.0f, scroll.contentSize.y - viewH);
+            const float oldY = scroll.scrollPosition.y;
             scroll.scrollPosition.y = std::clamp(scroll.scrollPosition.y - (mouseScroll * scroll.scrollSpeed) / maxScrollY, 0.0f, 1.0f);
-            if (scroll.onScroll) scroll.onScroll(scroll.scrollPosition);
-            if (!scroll.luaCallback.empty())
-                UIInteraction::DispatchLuaCallback(scene, entity, scroll.luaCallback, scroll.scrollPosition.y);
+            if (scroll.scrollPosition.y != oldY)
+            {
+                if (scroll.onScroll) scroll.onScroll(scroll.scrollPosition);
+                auto& scriptSys = scene->GetScriptSystem();
+                scriptSys.EmitBuiltinSignal(entity, "ScrollChanged", { sol::make_object(scriptSys.GetLuaState(), scroll.scrollPosition.y) });
+            }
         }
 
         if (scroll.isThumbHovered && mousePressed)
@@ -492,10 +462,14 @@ void UpdateScrollRects(Scene* scene, entt::entity hitEntity, const glm::vec2& ui
             if (maxTravel > 0.0f)
             {
                 const float deltaY = uiMousePos.y - scroll.dragStartMouseY;
+                const float oldY = scroll.scrollPosition.y;
                 scroll.scrollPosition.y = std::clamp(scroll.dragStartScrollY - (deltaY / maxTravel), 0.0f, 1.0f);
-                if (scroll.onScroll) scroll.onScroll(scroll.scrollPosition);
-                if (!scroll.luaCallback.empty())
-                    UIInteraction::DispatchLuaCallback(scene, entity, scroll.luaCallback, scroll.scrollPosition.y);
+                if (scroll.scrollPosition.y != oldY)
+                {
+                    if (scroll.onScroll) scroll.onScroll(scroll.scrollPosition);
+                    auto& scriptSys = scene->GetScriptSystem();
+                    scriptSys.EmitBuiltinSignal(entity, "ScrollChanged", { sol::make_object(scriptSys.GetLuaState(), scroll.scrollPosition.y) });
+                }
             }
         }
     }
@@ -533,8 +507,8 @@ void UpdateTabContainers(Scene* scene, entt::entity hitEntity, const glm::vec2& 
                 {
                     tabs.activeTabIndex = i;
                     if (tabs.onTabChanged) tabs.onTabChanged(i);
-                    if (!tabs.luaCallback.empty())
-                        UIInteraction::DispatchLuaCallback(scene, entity, tabs.luaCallback, static_cast<float>(i));
+                    auto& scriptSys = scene->GetScriptSystem();
+                    scriptSys.EmitBuiltinSignal(entity, "TabChanged", { sol::make_object(scriptSys.GetLuaState(), i) });
                 }
                 break;
             }
@@ -567,35 +541,6 @@ void UIInteraction::UpdateInteractions(Scene* scene, float dt, const glm::vec2& 
     UpdateTabContainers(scene, hitEntity, uiMousePos, mousePressed);
 
     Input::SetMouseOverUI(hitEntity != entt::null);
-}
-
-void UIInteraction::DispatchLuaCallbackString(Scene* scene, entt::entity entity, const std::string& callbackName, const std::string& param)
-{
-    const bool invoked = FindAndInvokeScriptCallback(scene, entity, callbackName, [&](sol::table& luaInst, sol::protected_function& func) {
-        return func(luaInst, param, Entity(entity, scene));
-    });
-
-    if (!invoked && !callbackName.empty() && scene)
-        LOG_WARN("UI Callback '{}' was triggered on entity {}, but no script function was found!", callbackName, static_cast<uint32_t>(entity));
-}
-
-void UIInteraction::DispatchLuaCallback(Scene* scene, entt::entity entity, const std::string& callbackName, float param)
-{
-    if (callbackName.empty() || !scene) return;
-
-    const bool isSlider = scene->HasComponent<UISliderComponent>(entity);
-    const bool isCheckbox = scene->HasComponent<UICheckboxComponent>(entity);
-
-    const bool invoked = FindAndInvokeScriptCallback(scene, entity, callbackName, [&](sol::table& luaInst, sol::protected_function& func) {
-        if (isSlider)
-            return func(luaInst, param, Entity(entity, scene));
-        if (isCheckbox)
-            return func(luaInst, param > 0.5f, Entity(entity, scene));
-        return func(luaInst, Entity(entity, scene));
-    });
-
-    if (!invoked)
-        LOG_WARN("UI Callback '{}' was triggered on entity {}, but no script function was found!", callbackName, static_cast<uint32_t>(entity));
 }
 
 }

@@ -537,7 +537,32 @@ bool TextureImporter::Import(
     TextureCacheHeader header{};
     TextureFormat format = TextureFormat::Unknown;
 
-    if (!settings.compress || settings.compressionFormat == TextureCompressionFormat::Uncompressed)
+    bool useCompressed = settings.compress && settings.compressionFormat != TextureCompressionFormat::Uncompressed;
+    if (useCompressed)
+    {
+        switch (settings.compressionFormat)
+        {
+        case TextureCompressionFormat::BC1: format = TextureFormat::BC1; break;
+        case TextureCompressionFormat::BC3: format = TextureFormat::BC3; break;
+        case TextureCompressionFormat::BC4: format = TextureFormat::BC4; break;
+        case TextureCompressionFormat::BC5: format = TextureFormat::BC5; break;
+        case TextureCompressionFormat::Auto:
+        default:
+            if (isSingleChannel) format = TextureFormat::BC4;
+            else if (isNormal) format = TextureFormat::BC5;
+            else if (hasAlpha) format = TextureFormat::BC3;
+            else format = TextureFormat::BC1;
+            break;
+        }
+        finalData = CompressMips(mips, channels, format, isSRGB);
+        if (finalData.empty())
+        {
+            LOG_WARN("Texture compression failed for '{}' ({}x{}), falling back to uncompressed format", filename, w, h);
+            useCompressed = false;
+        }
+    }
+
+    if (!useCompressed)
     {
         switch (channels)
         {
@@ -569,24 +594,6 @@ bool TextureImporter::Import(
                 finalData.insert(finalData.end(), mip.data.begin(), mip.data.end());
             }
         }
-    }
-    else
-    {
-        switch (settings.compressionFormat)
-        {
-        case TextureCompressionFormat::BC1: format = TextureFormat::BC1; break;
-        case TextureCompressionFormat::BC3: format = TextureFormat::BC3; break;
-        case TextureCompressionFormat::BC4: format = TextureFormat::BC4; break;
-        case TextureCompressionFormat::BC5: format = TextureFormat::BC5; break;
-        case TextureCompressionFormat::Auto:
-        default:
-            if (isSingleChannel) format = TextureFormat::BC4;
-            else if (isNormal) format = TextureFormat::BC5;
-            else if (hasAlpha) format = TextureFormat::BC3;
-            else format = TextureFormat::BC1;
-            break;
-        }
-        finalData = CompressMips(mips, channels, format, isSRGB);
     }
 
     header.width = static_cast<uint32_t>(w);

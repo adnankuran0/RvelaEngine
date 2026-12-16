@@ -145,9 +145,17 @@ void Texture::GenerateFromMemory(const uint8_t* data, int width, int height, Tex
 
 void Texture::GenerateFromAsset(Ref<TextureAsset> asset)
 {
+    if (!asset || !asset->IsValid())
+    {
+        LOG_ERROR("Texture::GenerateFromAsset called with invalid or empty TextureAsset");
+        return;
+    }
+
     Bind();
 
-    const uint8_t* ptr = asset->GetPixels().data();
+    const auto pixels = asset->GetPixels();
+    const uint8_t* ptr = pixels.data();
+    const uint8_t* endPtr = ptr + pixels.size();
     uint32_t mipW = asset->GetWidth();
     uint32_t mipH = asset->GetHeight();
 
@@ -243,6 +251,12 @@ void Texture::GenerateFromAsset(Ref<TextureAsset> asset)
                 std::max(1u, (mipH + 3) / 4) *
                 blockSize;
 
+            if (ptr + mipSize > endPtr)
+            {
+                LOG_ERROR("Texture::GenerateFromAsset: Compressed mip {} exceeds pixel buffer size", i);
+                break;
+            }
+
             glCompressedTexImage2D(GL_TEXTURE_2D, i, internalFormat,
                 mipW, mipH, 0,
                 (GLsizei)mipSize, ptr);
@@ -250,10 +264,17 @@ void Texture::GenerateFromAsset(Ref<TextureAsset> asset)
         }
         else
         {
+            size_t mipSize = static_cast<size_t>(mipW) * mipH * bytesPerPixel;
+            if (ptr + mipSize > endPtr)
+            {
+                LOG_ERROR("Texture::GenerateFromAsset: Mip {} exceeds pixel buffer size", i);
+                break;
+            }
+
             glTexImage2D(GL_TEXTURE_2D, i, internalFormat,
                 mipW, mipH, 0,
                 dataFormat, dataType, ptr);
-            ptr += mipW * mipH * bytesPerPixel;
+            ptr += mipSize;
         }
 
         mipW = std::max(1u, mipW / 2);

@@ -38,9 +38,9 @@ Ref<Asset> TextureLoader::LoadFromMemory(const uint8_t* data, size_t size, const
         return nullptr;
     }
 
-    if (sizeof(header) + header.dataSize > size)
+    if (header.dataSize == 0 || sizeof(header) + header.dataSize > size)
     {
-        LOG_ERROR("TextureLoader::LoadFromMemory: Incomplete data in buffer");
+        LOG_ERROR("TextureLoader::LoadFromMemory: Invalid or incomplete data in buffer");
         return nullptr;
     }
 

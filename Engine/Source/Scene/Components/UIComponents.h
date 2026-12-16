@@ -164,7 +164,6 @@ struct UIButtonComponent
     bool isHovered = false;
     bool isPressed = false;
 
-    std::string luaCallback;
     std::function<void()> onClick;
 
     json Serialize() const;
@@ -183,7 +182,6 @@ struct UISliderComponent
     glm::vec4 handleColor = { 0.90f, 0.90f, 0.90f, 1.0f };
 
     bool isDragging = false;
-    std::string luaCallback;
     std::function<void(float)> onValueChanged;
 
     json Serialize() const;
@@ -225,7 +223,6 @@ struct UICheckboxComponent
     glm::vec4 checkmarkColor = { 0.20f, 0.60f, 0.90f, 1.0f };
     glm::vec4 textColor = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-    std::string luaCallback;
     std::function<void(bool)> onValueChanged;
 
     json Serialize() const;
@@ -299,8 +296,6 @@ struct UITextInputComponent
     float cursorBlinkTimer = 0.0f;
     bool cursorVisible = true;
 
-    std::string luaCallback;
-    std::string luaSubmitCallback;
     std::function<void(const std::string&)> onValueChanged;
     std::function<void(const std::string&)> onSubmit;
 
@@ -330,7 +325,6 @@ struct UIScrollRectComponent
     float dragStartScrollY = 0.0f;
     bool isThumbHovered = false;
 
-    std::string luaCallback;
     std::function<void(const glm::vec2&)> onScroll;
 
     json Serialize() const;
@@ -356,7 +350,6 @@ struct UITabContainerComponent
 
     int hoveredTabIndex = -1;
 
-    std::string luaCallback;
     std::function<void(int)> onTabChanged;
 
     json Serialize() const;

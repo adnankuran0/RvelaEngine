@@ -437,6 +437,237 @@ bool MoveAssetToDirectory(AssetBrowserState& state, const std::filesystem::path&
     return anyMoved;
 }
 
+static std::vector<std::filesystem::path> CollectActionableSelectedPaths(const AssetBrowserState& state)
+{
+    std::vector<std::filesystem::path> paths = state.selectedPaths;
+    if (paths.empty() && !state.selectedItemPath.empty())
+        paths.push_back(state.selectedItemPath);
+
+    paths.erase(
+        std::remove_if(paths.begin(), paths.end(), [](const std::filesystem::path& p) {
+            return p.empty() || p.string().find('#') != std::string::npos;
+        }),
+        paths.end());
+
+    return paths;
+}
+
+static void FinalizeAssetBrowserMutation(
+    AssetBrowserState& state,
+    const std::vector<std::filesystem::path>& newSelection,
+    bool createMetaForFiles)
+{
+    auto& reg = AssetManager::Get().GetRegistry();
+    std::error_code ec;
+
+    if (createMetaForFiles)
+    {
+        for (const auto& p : newSelection)
+        {
+            if (!std::filesystem::is_directory(p, ec))
+                reg.GetOrCreateMeta(p);
+        }
+    }
+
+    reg.Scan(reg.GetAssetDir());
+    EditorUtils::ClearAssetFileNameCache();
+
+    if (!newSelection.empty())
+    {
+        state.selectedPaths = newSelection;
+        state.selectedItemPath = newSelection.back();
+        state.selectedIsDir = std::filesystem::is_directory(state.selectedItemPath, ec);
+        state.selectedFileSize = state.selectedIsDir ? 0 : std::filesystem::file_size(state.selectedItemPath, ec);
+    }
+
+    state.needsRefresh = true;
+    state.directoryTreeDirty = true;
+}
+
+static bool CopyAssetToDirectory(
+    const std::filesystem::path& sourcePath,
+    const std::filesystem::path& targetDir,
+    std::filesystem::path& outDestPath)
+{
+    if (sourcePath.empty() || targetDir.empty())
+        return false;
+
+    if (sourcePath.string().find('#') != std::string::npos)
+        return false;
+
+    std::error_code ec;
+    if (!std::filesystem::exists(sourcePath, ec) || !std::filesystem::is_directory(targetDir, ec))
+        return false;
+
+    if (std::filesystem::is_directory(sourcePath, ec))
+    {
+        if (ArePathsEqual(targetDir, sourcePath) || IsSubpathOf(targetDir, sourcePath))
+        {
+            LOG_WARN("Cannot copy folder into itself or its own subfolder: {}", targetDir.string());
+            return false;
+        }
+
+        std::filesystem::path destPath = MakeUniquePath(targetDir, sourcePath.filename().string(), "");
+        if (!std::filesystem::create_directories(destPath, ec) && ec)
+        {
+            LOG_ERROR("Copy folder failed for '{}' to '{}': {}", sourcePath.string(), destPath.string(), ec.message());
+            return false;
+        }
+
+        for (auto it = std::filesystem::recursive_directory_iterator(sourcePath, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator();
+             it.increment(ec))
+        {
+            const bool entryIsDir = it->is_directory(ec);
+            const auto& entryPath = it->path();
+
+            if (IsEditorSupportEntry(entryPath, entryIsDir))
+            {
+                if (entryIsDir)
+                    it.disable_recursion_pending();
+                continue;
+            }
+
+            if (!entryIsDir && entryPath.extension() == ".rmeta")
+                continue;
+
+            auto rel = std::filesystem::relative(entryPath, sourcePath, ec);
+            if (ec || rel.empty())
+                continue;
+
+            std::filesystem::path targetEntry = destPath / rel;
+            if (entryIsDir)
+            {
+                std::filesystem::create_directories(targetEntry, ec);
+            }
+            else
+            {
+                if (!targetEntry.parent_path().empty())
+                    std::filesystem::create_directories(targetEntry.parent_path(), ec);
+                std::filesystem::copy_file(entryPath, targetEntry, std::filesystem::copy_options::overwrite_existing, ec);
+            }
+
+            if (ec)
+            {
+                LOG_ERROR("Copy failed for '{}' to '{}': {}", entryPath.string(), targetEntry.string(), ec.message());
+                return false;
+            }
+        }
+
+        if (ec)
+        {
+            LOG_ERROR("Copy failed while iterating '{}': {}", sourcePath.string(), ec.message());
+            return false;
+        }
+
+        outDestPath = destPath;
+        return true;
+    }
+
+    std::filesystem::path destPath = MakeUniquePath(targetDir, sourcePath.stem().string(), sourcePath.extension().string());
+    std::filesystem::copy_file(sourcePath, destPath, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        LOG_ERROR("Copy failed for '{}' to '{}': {}", sourcePath.string(), destPath.string(), ec.message());
+        return false;
+    }
+
+    outDestPath = destPath;
+    return true;
+}
+
+void CopySelectedAssetsToClipboard(AssetBrowserState& state, bool isCut)
+{
+    auto paths = CollectActionableSelectedPaths(state);
+    if (paths.empty())
+        return;
+
+    state.clipboardPaths = std::move(paths);
+    state.clipboardIsCut = isCut;
+
+    if (state.clipboardPaths.size() == 1)
+    {
+        EditorToast::Info(std::string(isCut ? "Cut " : "Copied ") + state.clipboardPaths[0].filename().string());
+    }
+    else
+    {
+        EditorToast::Info(std::string(isCut ? "Cut " : "Copied ") + std::to_string(state.clipboardPaths.size()) + " items");
+    }
+}
+
+void PasteClipboardAssets(AssetBrowserState& state, const std::filesystem::path& targetDir)
+{
+    if (state.clipboardPaths.empty() || targetDir.empty() || IsModelFile(targetDir))
+        return;
+
+    if (state.clipboardIsCut)
+    {
+        bool anyMoved = false;
+        for (const auto& p : state.clipboardPaths)
+        {
+            if (MoveSingleAsset(state, p, targetDir))
+                anyMoved = true;
+        }
+
+        if (anyMoved)
+        {
+            size_t count = state.clipboardPaths.size();
+            FinalizeAssetBrowserMutation(state, {}, false);
+            state.clipboardPaths.clear();
+            state.clipboardIsCut = false;
+            EditorToast::Info("Moved " + std::to_string(count) + " item(s)");
+        }
+        return;
+    }
+
+    std::vector<std::filesystem::path> pastedPaths;
+    pastedPaths.reserve(state.clipboardPaths.size());
+    for (const auto& p : state.clipboardPaths)
+    {
+        std::filesystem::path destPath;
+        if (CopyAssetToDirectory(p, targetDir, destPath))
+            pastedPaths.push_back(std::move(destPath));
+    }
+
+    if (!pastedPaths.empty())
+    {
+        FinalizeAssetBrowserMutation(state, pastedPaths, true);
+        if (pastedPaths.size() == 1)
+            EditorToast::Info("Pasted " + pastedPaths[0].filename().string());
+        else
+            EditorToast::Info("Pasted " + std::to_string(pastedPaths.size()) + " items");
+    }
+}
+
+void DuplicateSelectedAssets(AssetBrowserState& state)
+{
+    auto paths = CollectActionableSelectedPaths(state);
+    if (paths.empty())
+        return;
+
+    std::vector<std::filesystem::path> duplicatedPaths;
+    duplicatedPaths.reserve(paths.size());
+    for (const auto& p : paths)
+    {
+        std::filesystem::path parentDir = p.parent_path();
+        if (parentDir.empty())
+            continue;
+
+        std::filesystem::path destPath;
+        if (CopyAssetToDirectory(p, parentDir, destPath))
+            duplicatedPaths.push_back(std::move(destPath));
+    }
+
+    if (!duplicatedPaths.empty())
+    {
+        FinalizeAssetBrowserMutation(state, duplicatedPaths, true);
+        if (duplicatedPaths.size() == 1)
+            EditorToast::Info("Duplicated " + duplicatedPaths[0].filename().string());
+        else
+            EditorToast::Info("Duplicated " + std::to_string(duplicatedPaths.size()) + " items");
+    }
+}
+
 static void HandleReimport(AssetBrowserState& state, const std::filesystem::path& path, AssetImportPipeline& importPipeline)
 {
     state.reimportState.open = true;
@@ -776,6 +1007,14 @@ void DrawBackgroundContextMenu(AssetBrowserState& state, Engine* engine, const s
 
         ImGui::Separator();
 
+        const bool canPaste = !state.clipboardPaths.empty() && !IsModelFile(currentDir);
+        if (!canPaste) ImGui::BeginDisabled();
+        if (ImGui::MenuItem("Paste", "Ctrl+V"))
+            PasteClipboardAssets(state, currentDir);
+        if (!canPaste) ImGui::EndDisabled();
+
+        ImGui::Separator();
+
         if (ImGui::MenuItem("Refresh"))
         {
             auto& reg = AssetManager::Get().GetRegistry();
@@ -862,6 +1101,25 @@ void DrawItemContextMenu(AssetBrowserState& state, const std::filesystem::path& 
             if (ImGui::MenuItem("Rename", "F2"))
             {
                 BeginRenameForNew(state, itemPath);
+            }
+        }
+
+        const bool isSubAsset = (itemPath.string().find('#') != std::string::npos);
+        if (!isSubAsset)
+        {
+            if (ImGui::MenuItem("Copy", "Ctrl+C"))
+                CopySelectedAssetsToClipboard(state, false);
+
+            if (ImGui::MenuItem("Cut", "Ctrl+X"))
+                CopySelectedAssetsToClipboard(state, true);
+
+            if (ImGui::MenuItem("Duplicate", "Ctrl+D"))
+                DuplicateSelectedAssets(state);
+
+            if (state.selectedPaths.size() <= 1 && std::filesystem::is_directory(itemPath) && !state.clipboardPaths.empty())
+            {
+                if (ImGui::MenuItem("Paste Into"))
+                    PasteClipboardAssets(state, itemPath);
             }
         }
 
