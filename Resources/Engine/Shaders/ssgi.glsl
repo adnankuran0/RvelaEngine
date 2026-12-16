@@ -34,19 +34,8 @@ uniform float u_Intensity = 1.0;
 uniform int u_Steps = 16;
 uniform float u_Thickness = 0.5;
 uniform float u_TemporalNoiseOffset = 0.0;
-
-void CreateOrthonormalBasis(vec3 n, out vec3 t, out vec3 b)
-{
-    t = normalize(cross(n, abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
-    b = cross(n, t);
-}
-
-vec3 CosineSampleHemisphere(float u1, float u2)
-{
-    float r = sqrt(u1);
-    float phi = TWO_PI * u2;
-    return vec3(r * cos(phi), r * sin(phi), sqrt(max(0.0, 1.0 - u1)));
-}
+uniform vec2 u_ScreenSize = vec2(1920.0, 1080.0);
+uniform float u_MaxMip = 5.0;
 
 void main()
 {
@@ -67,75 +56,92 @@ void main()
 
     vec3 viewPos = ReconstructViewPos(uv, depth, invProjection);
     vec3 viewNormal = normalize(rawNormal);
+    vec3 originPos = viewPos + viewNormal * 0.02;
+    vec3 viewDir = normalize(-originPos);
 
-    vec3 tangent, bitangent;
-    CreateOrthonormalBasis(viewNormal, tangent, bitangent);
+    float invRadius = 1.0 / max(u_Radius, 0.001);
+    float screenRadiusPx = clamp(
+        (u_Radius * projection[1][1] * 0.5 * u_ScreenSize.y) / max(-viewPos.z, 0.1),
+        8.0,
+        u_ScreenSize.y * 0.45
+    );
 
     float ign = fract(GetDitherThreshold(gl_FragCoord.xy) + u_TemporalNoiseOffset);
 
+    const int NUM_SLICES = 2;
+    int stepsPerDir = clamp(u_Steps / 4, 3, 8);
+
     vec3 accumulatedIndirect = vec3(0.0);
-    float totalWeight = 0.0;
 
-    const int NUM_RAYS = 4;
-    int stepsPerRay = max(2, u_Steps / NUM_RAYS);
-    float stepSize = u_Radius / float(stepsPerRay);
-    float invRadius = 1.0 / max(u_Radius, 0.001);
-
-    for (int r = 0; r < NUM_RAYS; ++r)
+    for (int slice = 0; slice < NUM_SLICES; ++slice)
     {
-        float u1 = fract(float(r) * 0.6180339887 + ign);
-        float u2 = fract(float(r) * 0.7548776662 + ign * 1.6180339887);
+        float angle = (float(slice) + ign) * (PI / float(NUM_SLICES));
+        vec2 sliceDir = vec2(cos(angle), sin(angle));
 
-        vec3 localDir = CosineSampleHemisphere(u1, u2);
-        vec3 rayDir = normalize(tangent * localDir.x + bitangent * localDir.y + viewNormal * localDir.z);
-
-        float jitter = fract(ign + float(r) * 0.25);
-        vec3 rayStep = rayDir * stepSize;
-        vec3 currentPos = viewPos + viewNormal * 0.03 + rayStep * (jitter * 0.8 + 0.2);
-
-        for (int s = 0; s < stepsPerRay; ++s)
+        for (int d = 0; d < 2; ++d)
         {
-            vec2 sampleUV;
-            float ndcZ;
-            if (!ProjectViewToUV(currentPos, projection, sampleUV, ndcZ))
-                break;
+            vec2 dir = (d == 0) ? sliceDir : -sliceDir;
+            float maxHorizon = -1.0;
+            float jitter = fract(ign + float(slice) * 0.25 + float(d) * 0.5);
 
-            float sampleDepth = texture(gDepth, sampleUV).r;
-            if (sampleDepth >= 0.999999)
+            for (int s = 0; s < stepsPerDir; ++s)
             {
-                currentPos += rayStep;
-                continue;
-            }
+                float t = (float(s) + jitter) / float(stepsPerDir);
+                float stepPx = max(1.5, pow(t, 1.5) * screenRadiusPx);
 
-            float sceneDepth = -ReconstructViewZ(sampleDepth, invProjection);
-            float depthDiff = (-currentPos.z) - sceneDepth;
-
-            if (depthDiff > 0.01 && depthDiff < u_Thickness)
-            {
-                vec3 rawHitN = texture(gNormal, sampleUV).xyz;
-                if (dot(rawHitN, rawHitN) > 1e-6 && dot(normalize(rawHitN), -rayDir) > 0.05)
-                {
-                    float edgeFade = ScreenEdgeFade(sampleUV, 0.08);
-                    float hitDist = length(currentPos - viewPos);
-                    float distAtten = clamp(1.0 - hitDist * invRadius, 0.0, 1.0);
-                    distAtten *= distAtten;
-
-                    float nDotL = max(0.0, dot(viewNormal, rayDir));
-                    vec3 hitColor = clamp(texture(uScreenTexture, sampleUV).rgb, vec3(0.0), vec3(10.0));
-
-                    accumulatedIndirect += hitColor * (nDotL * edgeFade * distAtten);
-                    totalWeight += 1.0;
+                vec2 sampleUV = uv + dir * (stepPx / u_ScreenSize);
+                if (any(lessThan(sampleUV, vec2(0.0))) || any(greaterThan(sampleUV, vec2(1.0))))
                     break;
+
+                float sampleDepth = texture(gDepth, sampleUV).r;
+                if (sampleDepth >= 0.999999)
+                    continue;
+
+                vec3 samplePos = ReconstructViewPos(sampleUV, sampleDepth, invProjection);
+                vec3 delta = samplePos - originPos;
+                float dist = length(delta);
+
+                if (dist < 0.01 || dist > u_Radius)
+                    continue;
+
+                vec3 sampleDir = delta / dist;
+                float horizon = dot(sampleDir, viewDir);
+
+                if (horizon > maxHorizon)
+                {
+                    float horizonDelta = clamp(horizon - max(maxHorizon, -0.5), 0.0, 1.0);
+                    float thicknessAtten = clamp(1.0 - dist * invRadius, 0.0, 1.0);
+                    maxHorizon = mix(maxHorizon, horizon, max(0.35, thicknessAtten));
+
+                    float nDotL = max(0.0, dot(viewNormal, sampleDir));
+                    if (nDotL <= 0.0)
+                        continue;
+
+                    vec3 rawSampleN = texture(gNormal, sampleUV).xyz;
+                    if (dot(rawSampleN, rawSampleN) < 1e-6)
+                        continue;
+
+                    float emitterFacing = smoothstep(-0.2, 0.25, dot(normalize(rawSampleN), -sampleDir));
+                    if (emitterFacing <= 0.0)
+                        continue;
+
+                    float normDist = dist * invRadius;
+                    float distAtten = clamp(1.0 - normDist * normDist, 0.0, 1.0);
+                    float edgeFade = ScreenEdgeFade(sampleUV, 0.06);
+
+                    float mip = clamp(log2(max(1.0, stepPx * 0.5)) - 1.0, 0.0, u_MaxMip);
+                    vec3 radiance = SanitizeHDR(textureLod(uScreenTexture, sampleUV, mip).rgb);
+                    float lum = Luminance(radiance);
+                    if (lum > 16.0)
+                        radiance *= (16.0 / lum);
+
+                    accumulatedIndirect += radiance * (nDotL * emitterFacing * horizonDelta * distAtten * edgeFade);
                 }
             }
-
-            currentPos += rayStep;
         }
     }
 
-    accumulatedIndirect = (totalWeight > 0.001)
-        ? ((accumulatedIndirect * (1.0 / float(NUM_RAYS))) * u_Intensity)
-        : vec3(0.0);
+    accumulatedIndirect *= (PI / 2.2) / (float(NUM_SLICES) * 2.0) * u_Intensity;
 
     FragColor = vec4(accumulatedIndirect, 1.0);
 }

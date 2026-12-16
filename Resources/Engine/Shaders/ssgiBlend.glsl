@@ -25,6 +25,7 @@ out vec4 FragColor;
 layout(binding = 0) uniform sampler2D u_SSGITexture;
 layout(binding = 1) uniform sampler2D gDepth;
 layout(binding = 2) uniform sampler2D gNormal;
+layout(binding = 3) uniform sampler2D gMetallic;
 
 uniform vec2 u_TexelSize;
 
@@ -41,28 +42,28 @@ void main()
     vec3 centerNormal = normalize(rawCenterN);
     float centerLinearDepth = -ReconstructViewZ(centerDepth, invProjection);
 
-    const float spatialWeights[3] = float[3](1.0, 0.8824969, 0.60653066);
+    const float spatialWeights[2] = float[2](1.0, 0.70710678);
+    vec2 stride = u_TexelSize * 1.25;
 
     vec3 result = texture(u_SSGITexture, TexCoords).rgb;
     float totalWeight = 1.0;
 
-    // 13-tap diamond 5x5 bilateral filter with depth early-out
-    for (int x = -2; x <= 2; ++x)
+    // 9-tap 3x3 bilateral filter with strided half-res footprint
+    for (int x = -1; x <= 1; ++x)
     {
-        int ax = abs(x);
-        int maxY = 2 - ax;
-        float wx = spatialWeights[ax];
-        for (int y = -maxY; y <= maxY; ++y)
+        float wx = spatialWeights[abs(x)];
+        for (int y = -1; y <= 1; ++y)
         {
             if (x == 0 && y == 0) continue;
 
-            vec2 sampleUV = TexCoords + vec2(float(x), float(y)) * u_TexelSize;
+            vec2 sampleUV = TexCoords + vec2(float(x), float(y)) * stride;
             float sampleDepth = texture(gDepth, sampleUV).r;
             if (sampleDepth >= 0.999999)
                 continue;
 
             float sampleLinearDepth = -ReconstructViewZ(sampleDepth, invProjection);
-            float depthWeight = exp(-abs(centerLinearDepth - sampleLinearDepth) * 4.0);
+            float relDepthDiff = abs(centerLinearDepth - sampleLinearDepth) / max(centerLinearDepth, 0.1);
+            float depthWeight = exp(-relDepthDiff * 16.0);
             if (depthWeight < 0.01)
                 continue;
 
@@ -73,8 +74,6 @@ void main()
             float nw = max(0.0, dot(centerNormal, normalize(rawSampleN)));
             nw *= nw;
             nw *= nw;
-            nw *= nw;
-            nw *= nw;
 
             float weight = depthWeight * nw * (wx * spatialWeights[abs(y)]);
             result += texture(u_SSGITexture, sampleUV).rgb * weight;
@@ -83,6 +82,7 @@ void main()
     }
 
     result /= totalWeight;
+    result *= (1.0 - clamp(texture(gMetallic, TexCoords).r, 0.0, 1.0));
     if (dot(result, vec3(0.3333)) <= 0.0001)
         discard;
 
