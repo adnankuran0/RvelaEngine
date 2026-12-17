@@ -29,7 +29,8 @@ enum class WindowMode
 	Windowed = 0,
 	Minimized = 1,
 	Maximized = 2,
-	Fullscreen = 3
+	Fullscreen = 3,
+	ExclusiveFullscreen = 4
 };
 
 enum class ScalingFilter

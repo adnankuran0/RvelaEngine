@@ -391,6 +391,22 @@ void Window::SetWindowMode(WindowMode mode)
             const GLFWvidmode* vidMode = glfwGetVideoMode(monitor);
             if (vidMode)
             {
+                int monX = 0, monY = 0;
+                glfwGetMonitorPos(monitor, &monX, &monY);
+                glfwSetWindowAttrib(m_Window, GLFW_DECORATED, GLFW_FALSE);
+                glfwSetWindowMonitor(m_Window, nullptr, monX, monY, vidMode->width, vidMode->height, 0);
+            }
+        }
+        break;
+    }
+    case WindowMode::ExclusiveFullscreen:
+    {
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        if (monitor)
+        {
+            const GLFWvidmode* vidMode = glfwGetVideoMode(monitor);
+            if (vidMode)
+            {
                 glfwSetWindowMonitor(m_Window, monitor, 0, 0, vidMode->width, vidMode->height, vidMode->refreshRate);
             }
         }
@@ -398,6 +414,7 @@ void Window::SetWindowMode(WindowMode mode)
     }
     case WindowMode::Maximized:
     {
+        glfwSetWindowAttrib(m_Window, GLFW_DECORATED, m_Borderless ? GLFW_FALSE : GLFW_TRUE);
         GLFWmonitor* curMonitor = glfwGetWindowMonitor(m_Window);
         if (curMonitor)
         {
@@ -414,6 +431,7 @@ void Window::SetWindowMode(WindowMode mode)
     case WindowMode::Windowed:
     default:
     {
+        glfwSetWindowAttrib(m_Window, GLFW_DECORATED, m_Borderless ? GLFW_FALSE : GLFW_TRUE);
         GLFWmonitor* curMonitor = glfwGetWindowMonitor(m_Window);
         if (curMonitor)
         {

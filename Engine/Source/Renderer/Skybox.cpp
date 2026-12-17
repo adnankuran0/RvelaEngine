@@ -695,6 +695,11 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
 
     GLint prevViewport[4];
     glGetIntegerv(GL_VIEWPORT, prevViewport);
+    GLint prevFBO = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
+    const GLboolean prevBlend = glIsEnabled(GL_BLEND);
+    const GLboolean prevScissor = glIsEnabled(GL_SCISSOR_TEST);
+    const GLboolean prevStencil = glIsEnabled(GL_STENCIL_TEST);
 
     EnsureDynamicSkyResources();
 
@@ -711,9 +716,17 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
 
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glBindSampler(0, 0);
 
     // Capture DynamicSky
     glBindFramebuffer(GL_FRAMEBUFFER, m_DynamicCaptureFBO);
+    GLenum drawBuf = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &drawBuf);
     glBindRenderbuffer(GL_RENDERBUFFER, m_DynamicCaptureRBO);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, DYNAMIC_CUBEMAP_SIZE, DYNAMIC_CUBEMAP_SIZE);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_DynamicCaptureRBO);
@@ -728,6 +741,10 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
     {
         skyShader.setMat4("u_View", captureViews[i]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicCubemap, 0);
+        if (i == 0 && glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR("DynamicSky capture FBO incomplete");
+        }
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         Renderer::DrawUnitCube();
     }
@@ -747,6 +764,10 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
     {
         irradianceShader.setMat4("view", captureViews[i]);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicIrradianceMap, 0);
+        if (i == 0 && glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR("DynamicSky irradiance FBO incomplete");
+        }
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         Renderer::DrawUnitCube();
     }
@@ -774,12 +795,19 @@ void Skybox::UpdateDynamicSkyIBL(const DynamicSkySettings& settings, const Dynam
         {
             prefilterShader.setMat4("view", captureViews[i]);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, m_DynamicPrefilterMap, mip);
+            if (i == 0 && glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            {
+                LOG_ERROR("DynamicSky prefilter FBO incomplete at mip {}", mip);
+            }
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             Renderer::DrawUnitCube();
         }
     }
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
+    if (prevBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (prevScissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    if (prevStencil) glEnable(GL_STENCIL_TEST); else glDisable(GL_STENCIL_TEST);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
     glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);

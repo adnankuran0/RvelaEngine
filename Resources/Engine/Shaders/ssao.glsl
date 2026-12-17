@@ -101,8 +101,14 @@ void main()
 
     vec3 dX = dFdx(fragPos);
     vec3 dY = dFdy(fragPos);
-    vec3 geomNormal = cross(dX, dY);
-    if (dot(geomNormal, geomNormal) > 1e-8)
+    vec3 geomNormal = vec3(0.0);
+    float lenXSq = dot(dX, dX);
+    float lenYSq = dot(dY, dY);
+    if (lenXSq > 1e-12 && lenYSq > 1e-12)
+    {
+        geomNormal = cross(dX * inversesqrt(lenXSq), dY * inversesqrt(lenYSq));
+    }
+    if (dot(geomNormal, geomNormal) > 1e-6)
     {
         geomNormal = normalize(geomNormal);
         if (dot(geomNormal, viewDir) < 0.0)

@@ -9,7 +9,9 @@
 #include "GUI/Panels/AssetBrowserPanel.h"
 #include "GUI/Style.h"
 #include <imgui.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -26,10 +28,12 @@ struct ImportModalState
     std::atomic<bool> cancelRequested{ false };
     std::atomic<size_t> completedCount{ 0 };
     std::atomic<size_t> totalCount{ 0 };
+    std::atomic<float> currentFileProgress{ 0.0f };
     std::atomic<bool> finished{ false };
     std::mutex mutex;
     std::string title = "Importing Assets";
     std::string currentFile;
+    std::string currentStage;
     std::thread worker;
 
     ~ImportModalState()
@@ -87,27 +91,38 @@ void AssetImportModal::StartImportFiles(
     s_ImportState.cancelRequested.store(false);
     s_ImportState.completedCount.store(0);
     s_ImportState.totalCount.store(files.size());
+    s_ImportState.currentFileProgress.store(0.0f);
     s_ImportState.finished.store(false);
     s_ImportState.title = forceReimport ? "Reimporting Assets" : "Importing Assets";
     {
         std::lock_guard<std::mutex> lock(s_ImportState.mutex);
         s_ImportState.currentFile = files.front().filename().string();
+        s_ImportState.currentStage.clear();
     }
 
     s_ImportState.worker = std::thread([&pipeline, files = std::move(files), forceReimport]() {
         auto& registry = AssetManager::Get().GetRegistry();
+
+        auto progressCb = [](float p, const std::string& stage) {
+            s_ImportState.currentFileProgress.store(std::clamp(p, 0.0f, 1.0f));
+            std::lock_guard<std::mutex> lock(s_ImportState.mutex);
+            s_ImportState.currentStage = stage;
+        };
 
         for (size_t i = 0; i < files.size(); ++i)
         {
             if (s_ImportState.cancelRequested.load())
                 break;
 
+            s_ImportState.currentFileProgress.store(0.0f);
             {
                 std::lock_guard<std::mutex> lock(s_ImportState.mutex);
                 s_ImportState.currentFile = files[i].filename().string();
+                s_ImportState.currentStage.clear();
             }
 
-            pipeline.ImportAsset(files[i], registry, forceReimport);
+            pipeline.ImportAsset(files[i], registry, forceReimport, progressCb);
+            s_ImportState.currentFileProgress.store(0.0f);
             s_ImportState.completedCount.store(i + 1);
         }
 
@@ -174,18 +189,28 @@ void AssetImportModal::Draw()
 
         const size_t done = s_ImportState.completedCount.load();
         const size_t total = std::max<size_t>(s_ImportState.totalCount.load(), 1);
-        const float progress = static_cast<float>(done) / static_cast<float>(total);
+        const float curProgress = (done < total) ? std::clamp(s_ImportState.currentFileProgress.load(), 0.0f, 1.0f) : 0.0f;
+        const float progress = std::clamp((static_cast<float>(done) + curProgress) / static_cast<float>(total), 0.0f, 1.0f);
+        const int percent = static_cast<int>(std::round(progress * 100.0f));
 
         char overlay[64];
-        snprintf(overlay, sizeof(overlay), "%zu / %zu", done, total);
+        if (total == 1)
+            snprintf(overlay, sizeof(overlay), "%d%%", percent);
+        else
+            snprintf(overlay, sizeof(overlay), "%d%% (%zu / %zu)", percent, done, total);
         ImGui::ProgressBar(progress, ImVec2(390.0f, 22.0f), overlay);
 
         std::string curFile;
+        std::string curStage;
         {
             std::lock_guard<std::mutex> lock(s_ImportState.mutex);
             curFile = s_ImportState.currentFile;
+            curStage = s_ImportState.currentStage;
         }
-        ImGui::TextColored(tokens.TextMuted, "Processing: %s", curFile.c_str());
+        if (!curStage.empty())
+            ImGui::TextColored(tokens.TextMuted, "Processing: %s (%s)", curFile.c_str(), curStage.c_str());
+        else
+            ImGui::TextColored(tokens.TextMuted, "Processing: %s", curFile.c_str());
 
         ImGui::Spacing();
 

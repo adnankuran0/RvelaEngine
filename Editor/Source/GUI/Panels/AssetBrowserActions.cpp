@@ -28,6 +28,7 @@
 #include "ImportSettingsPanel.h"
 #include "MaterialEditorPanel.h"
 #include "PrefabEditManager.h"
+#include "GUI/AssetImportModal.h"
 #include "GUI/EditorModal.h"
 #include "GUI/EditorToast.h"
 #include "GUI/Style.h"
@@ -1205,7 +1206,7 @@ void DrawItemContextMenu(AssetBrowserState& state, const std::filesystem::path& 
                     HandleReimport(state, itemPath, importPipeline);
 
                 if (ImGui::MenuItem("Reimport"))
-                    importPipeline.Reimport(itemPath, AssetManager::Get().GetRegistry());
+                    AssetImportModal::StartImportFiles(importPipeline, { itemPath }, true);
             }
         }
         else

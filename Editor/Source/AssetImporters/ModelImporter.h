@@ -73,8 +73,10 @@ public:
 
     std::vector<std::string> GetSupportedExtensions() const override
     {
-        return { ".fbx", ".obj", ".gltf", ".glb" };
+        return { ".fbx", ".obj", ".gltf", ".glb", ".ply" };
     }
+
+    void SetProgressCallback(ImportProgressCallback cb) override { m_ProgressCallback = std::move(cb); }
 
     std::filesystem::path GetCachePath(
         const std::filesystem::path& sourcePath,
@@ -163,6 +165,8 @@ private:
         const std::string& texPath,
         const std::filesystem::path& modelPath) const;
 
+    void ReportProgress(float progress, const std::string& stage) const;
+
     MeshImporter m_MeshImporter;
     SkeletalMeshImporter m_SkeletalMeshImporter;
     TextureImporter m_TextureImporter;
@@ -170,6 +174,7 @@ private:
     AnimationImporter m_AnimationImporter;
 
     Assimp::Importer m_Importer;
+    ImportProgressCallback m_ProgressCallback;
 };
 
 }

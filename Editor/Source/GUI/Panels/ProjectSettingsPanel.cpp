@@ -165,7 +165,7 @@ void ProjectSettingsPanel::Draw(Engine* engine)
             settings.windowHeight = static_cast<uint32_t>(std::max(1, winSize[1]));
         }
 
-        const char* windowModeOptions[] = { "Windowed", "Minimized", "Maximized", "Fullscreen" };
+        const char* windowModeOptions[] = { "Windowed", "Minimized", "Maximized", "Fullscreen", "Exclusive Fullscreen" };
         int currentWinMode = static_cast<int>(settings.windowMode);
         if (ImGui::Combo("Window Mode", &currentWinMode, windowModeOptions, IM_ARRAYSIZE(windowModeOptions)))
         {

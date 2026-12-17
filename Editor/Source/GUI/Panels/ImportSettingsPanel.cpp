@@ -6,6 +6,7 @@
 #include "ImGui/imgui.h"
 #include "GUI/Style.h"
 #include "GUI/EditorToast.h"
+#include "GUI/AssetImportModal.h"
 #include "ImGui/imgui_internal.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
@@ -645,9 +646,9 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
         }
 
         registry.SaveMeta(assetPath, meta);
-        importPipeline.Reimport(assetPath, registry);
+        AssetImportModal::StartImportFiles(importPipeline, { assetPath }, true);
         s_SettingsDirty = false;
-        s_StatusMessage = "Reimported successfully!";
+        s_StatusMessage = "Reimporting...";
         s_StatusMessageTimer = 3.0f;
         didReimport = true;
     }

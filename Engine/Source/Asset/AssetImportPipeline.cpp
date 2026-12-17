@@ -15,7 +15,11 @@ void AssetImportPipeline::RegisterImporter(std::unique_ptr<IAssetImporter> impor
     m_Importers.push_back(std::move(importer));
 }
 
-bool AssetImportPipeline::ImportAsset(const std::filesystem::path& sourcePath, AssetRegistry& registry, bool force)
+bool AssetImportPipeline::ImportAsset(
+    const std::filesystem::path& sourcePath,
+    AssetRegistry& registry,
+    bool force,
+    IAssetImporter::ImportProgressCallback progressCallback)
 {
     auto ext = sourcePath.extension().string();
 
@@ -49,7 +53,9 @@ bool AssetImportPipeline::ImportAsset(const std::filesystem::path& sourcePath, A
 
     std::filesystem::create_directories(cachePath.parent_path());
 
+    importer->SetProgressCallback(std::move(progressCallback));
     bool ok = importer->Import(sourcePath, cachePath, meta.importerSettingsJson);
+    importer->SetProgressCallback(nullptr);
     if (!ok)
     {
         LOG_ERROR("Import failed: {}", sourcePath.string());
@@ -121,22 +127,23 @@ void AssetImportPipeline::Reimport(const std::filesystem::path& sourcePath, Asse
     ImportAsset(sourcePath, registry, /*force=*/true);
 }
 
-bool AssetImportPipeline::CheckAndReimportModifiedAssets(AssetRegistry& registry, bool forceCheck)
+std::vector<std::filesystem::path> AssetImportPipeline::FindModifiedAssets(AssetRegistry& registry, bool forceCheck)
 {
+    std::vector<std::filesystem::path> modified;
+
     static auto s_LastCheckTime = std::chrono::steady_clock::now();
     auto now = std::chrono::steady_clock::now();
     if (!forceCheck && std::chrono::duration_cast<std::chrono::milliseconds>(now - s_LastCheckTime).count() < 1000)
-        return false;
+        return modified;
     s_LastCheckTime = now;
 
     if (registry.GetAssetDir().empty())
-        return false;
+        return modified;
 
     std::error_code ec;
     if (!std::filesystem::exists(registry.GetAssetDir(), ec))
-        return false;
+        return modified;
 
-    bool anyReimported = false;
     for (auto& entry : std::filesystem::recursive_directory_iterator(
         registry.GetAssetDir(),
         std::filesystem::directory_options::skip_permission_denied, ec))
@@ -174,11 +181,24 @@ bool AssetImportPipeline::CheckAndReimportModifiedAssets(AssetRegistry& registry
             }
 
             s_LastReimportAttempts[path.string()] = now;
-            if (ImportAsset(path, registry, /*force=*/true))
-            {
-                anyReimported = true;
-            }
+            modified.push_back(std::move(path));
         }
+    }
+
+    return modified;
+}
+
+bool AssetImportPipeline::CheckAndReimportModifiedAssets(AssetRegistry& registry, bool forceCheck)
+{
+    auto modified = FindModifiedAssets(registry, forceCheck);
+    if (modified.empty())
+        return false;
+
+    bool anyReimported = false;
+    for (const auto& path : modified)
+    {
+        if (ImportAsset(path, registry, /*force=*/true))
+            anyReimported = true;
     }
 
     return anyReimported;

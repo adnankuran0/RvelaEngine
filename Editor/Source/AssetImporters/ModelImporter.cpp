@@ -25,8 +25,10 @@
 #include <Assimp/scene.h>
 #include <Assimp/postprocess.h>
 #include <Assimp/GltfMaterial.h>
+#include <assimp/ProgressHandler.hpp>
 #include <nlohmann/json.hpp>
 #include "MaterialSerializer.h"
+#include <algorithm>
 #include <fstream>
 #include <functional>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -182,6 +184,38 @@ std::filesystem::path ModelImporter::GetCachePath(
     return sourcePath;
 }
 
+namespace {
+
+class AssimpProgressHandler final : public Assimp::ProgressHandler
+{
+public:
+    explicit AssimpProgressHandler(std::function<void(float)> callback)
+        : m_Callback(std::move(callback))
+    {
+    }
+
+    bool Update(float percentage = -1.f) override
+    {
+        if (m_Callback)
+        {
+            const float clamped = (percentage >= 0.0f) ? std::clamp(percentage, 0.0f, 1.0f) : 0.0f;
+            m_Callback(clamped);
+        }
+        return true;
+    }
+
+private:
+    std::function<void(float)> m_Callback;
+};
+
+}
+
+void ModelImporter::ReportProgress(float progress, const std::string& stage) const
+{
+    if (m_ProgressCallback)
+        m_ProgressCallback(std::clamp(progress, 0.0f, 1.0f), stage);
+}
+
 bool ModelImporter::Import(const std::filesystem::path& sourcePath,
     const std::filesystem::path& outCachePath,
     const std::string& settingsJson)
@@ -203,21 +237,34 @@ ModelImportResult ModelImporter::ImportModel(
     if (!scene) { LOG_ERROR("Failed to load: {}", sourcePath.string()); return result; }
 
     if (settings.importTextures)
+    {
+        ReportProgress(0.45f, "Extracting textures...");
         ExtractTextures(scene, sourcePath, registry, result);
+    }
 
     if (settings.importMaterials)
+    {
+        ReportProgress(0.55f, "Extracting materials...");
         ExtractMaterials(scene, sourcePath, registry, result);
+    }
 
     if (settings.importSkeleton)
+    {
+        ReportProgress(0.62f, "Extracting skeleton...");
         ExtractSkeleton(scene, sourcePath, registry, result);
+    }
 
     if (settings.importAnimations && scene->mNumAnimations > 0 && result.skeletonUUID.IsValid())
     {
+        ReportProgress(0.68f, "Extracting animations...");
         result.animLibUUID = m_AnimationImporter.ImportFromScene(
             scene, sourcePath, registry, result.boneNameToIndex);
     }
 
+    ReportProgress(0.72f, "Extracting meshes...");
     ExtractMeshes(scene, sourcePath, registry, result, settings);
+
+    ReportProgress(0.90f, "Saving metadata...");
     MergeAndSaveSubAssets(scene, sourcePath, registry, result);
 
     struct InstanceReloadInfo
@@ -238,6 +285,7 @@ ModelImportResult ModelImporter::ImportModel(
 
     if (settings.generatePrefab)
     {
+        ReportProgress(0.95f, "Generating prefab...");
         if (!prefabExists)
         {
             result.prefabUUID = ConstructPrefab(scene, sourcePath, registry, result, settings);
@@ -299,6 +347,7 @@ ModelImportResult ModelImporter::ImportModel(
         }
     }
 
+    ReportProgress(1.0f, "Done");
     return result;
 }
 
@@ -465,6 +514,19 @@ const aiScene* ModelImporter::LoadScene(
     {
         flags |= aiProcess_GlobalScale;
     }
+
+    ReportProgress(0.0f, "Loading scene...");
+
+    struct ProgressHandlerGuard
+    {
+        Assimp::Importer& importer;
+        ~ProgressHandlerGuard() { importer.SetProgressHandler(nullptr); }
+    };
+
+    m_Importer.SetProgressHandler(new AssimpProgressHandler([this](float p) {
+        ReportProgress(p * 0.45f, "Loading scene...");
+    }));
+    ProgressHandlerGuard progressGuard{ m_Importer };
 
     const aiScene* scene = m_Importer.ReadFile(path.string(), flags);
 
@@ -762,6 +824,99 @@ void ModelImporter::ExtractMaterials(
                lower.find("roughnessmetallic") != std::string::npos;
     };
 
+    std::unordered_set<AssetUUID> checkedArmTextures;
+    auto EnsureARMHasValidAO = [&](const AssetUUID& texUUID) {
+        if (!texUUID.IsValid() || checkedArmTextures.contains(texUUID))
+            return;
+        checkedArmTextures.insert(texUUID);
+
+        std::filesystem::path sourceTexPath;
+        for (const auto& [key, uuid] : result.textureUUIDs)
+        {
+            if (uuid != texUUID)
+                continue;
+            std::filesystem::path candidate(key);
+            std::error_code ec;
+            if (std::filesystem::exists(candidate, ec) && std::filesystem::is_regular_file(candidate, ec))
+            {
+                sourceTexPath = candidate;
+                break;
+            }
+        }
+
+        if (sourceTexPath.empty())
+            return;
+
+        int w = 0, h = 0, comp = 0;
+        stbi_set_flip_vertically_on_load(0);
+        unsigned char* pixels = stbi_load(sourceTexPath.string().c_str(), &w, &h, &comp, 0);
+        if (!pixels)
+            return;
+
+        bool needsFix = false;
+        if (comp >= 3 && w > 0 && h > 0)
+        {
+            const size_t pixelCount = static_cast<size_t>(w) * static_cast<size_t>(h);
+            uint8_t maxR = 0;
+            for (size_t p = 0; p < pixelCount; ++p)
+            {
+                uint8_t r = pixels[p * comp];
+                if (r > maxR)
+                {
+                    maxR = r;
+                    break;
+                }
+            }
+            if (maxR == 0)
+            {
+                for (size_t p = 0; p < pixelCount; ++p)
+                    pixels[p * comp] = 255;
+                needsFix = true;
+            }
+        }
+
+        if (needsFix)
+        {
+            std::string ext = sourceTexPath.extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            const std::string pathStr = sourceTexPath.string();
+            int writeOk = 0;
+            if (ext == ".png")
+                writeOk = stbi_write_png(pathStr.c_str(), w, h, comp, pixels, w * comp);
+            else if (ext == ".tga")
+                writeOk = stbi_write_tga(pathStr.c_str(), w, h, comp, pixels);
+            else if (ext == ".bmp")
+                writeOk = stbi_write_bmp(pathStr.c_str(), w, h, comp, pixels);
+            else if (ext == ".jpg" || ext == ".jpeg")
+                writeOk = stbi_write_jpg(pathStr.c_str(), w, h, comp, pixels, 95);
+
+            if (writeOk)
+            {
+                AssetMeta texMeta = registry.GetOrCreateMeta(sourceTexPath);
+                auto cacheRoot = registry.GetCacheDir();
+                auto cachePath = m_TextureImporter.GetCachePath(sourceTexPath, texMeta, cacheRoot);
+                std::filesystem::create_directories(cachePath.parent_path());
+
+                if (m_TextureImporter.Import(sourceTexPath, cachePath, texMeta.importerSettingsJson))
+                {
+                    std::error_code ec;
+                    auto lastWrite = std::filesystem::last_write_time(sourceTexPath, ec);
+                    if (!ec)
+                    {
+                        texMeta.lastWriteTime = std::chrono::duration_cast<std::chrono::seconds>(
+                            lastWrite.time_since_epoch()).count();
+                    }
+                    texMeta.importerID = m_TextureImporter.GetImporterID();
+                    registry.SaveMeta(sourceTexPath, texMeta);
+                    AssetManager::Get().Unload(texMeta.uuid);
+                    registry.RegisterSubAsset(texMeta.uuid, cachePath, "TextureImporter");
+                }
+            }
+        }
+
+        stbi_image_free(pixels);
+    };
+
     std::unordered_set<uint32_t> usedMaterialIndices;
     if (scene->mNumMeshes > 0)
     {
@@ -945,7 +1100,12 @@ void ModelImporter::ExtractMaterials(
             asset->useMetallicMap = false;
             asset->useRoughnessMap = false;
 
-            if (!aoUUID.IsValid() || aoUUID == armUUID)
+            if (!aoUUID.IsValid())
+            {
+                EnsureARMHasValidAO(armUUID);
+                asset->useAOMap = false;
+            }
+            else if (aoUUID == armUUID)
             {
                 asset->useAOMap = false;
             }

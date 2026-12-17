@@ -527,6 +527,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
     windowModeEnum["Minimized"] = static_cast<int>(WindowMode::Minimized);
     windowModeEnum["Maximized"] = static_cast<int>(WindowMode::Maximized);
     windowModeEnum["Fullscreen"] = static_cast<int>(WindowMode::Fullscreen);
+    windowModeEnum["ExclusiveFullscreen"] = static_cast<int>(WindowMode::ExclusiveFullscreen);
 
     auto storageTable = lua.create_named_table("Storage");
     storageTable["GetSaveDirectory"] = []() -> std::string {

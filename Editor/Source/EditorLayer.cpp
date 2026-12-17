@@ -130,9 +130,10 @@ void EditorLayer::OnAttach()
 
     if (ProjectManager::IsProjectLoaded())
     {
-        if (m_AssetImportPipeline.CheckAndReimportModifiedAssets(AssetManager::Get().GetRegistry(), true))
+        auto modified = m_AssetImportPipeline.FindModifiedAssets(AssetManager::Get().GetRegistry(), true);
+        if (!modified.empty())
         {
-            AssetManager::Get().GetRegistry().Scan(ProjectManager::GetAssetDirectory());
+            AssetImportModal::StartImportFiles(m_AssetImportPipeline, std::move(modified), true);
         }
     }
 
@@ -255,9 +256,10 @@ void EditorLayer::OnUpdate()
 
     if (ProjectManager::IsProjectLoaded() && m_Engine->GetActiveScene().GetState() == SceneState::EDIT && !AssetImportModal::IsImporting())
     {
-        if (m_AssetImportPipeline.CheckAndReimportModifiedAssets(AssetManager::Get().GetRegistry()))
+        auto modified = m_AssetImportPipeline.FindModifiedAssets(AssetManager::Get().GetRegistry());
+        if (!modified.empty())
         {
-            AssetBrowserPanel::RequestRefresh();
+            AssetImportModal::StartImportFiles(m_AssetImportPipeline, std::move(modified), true);
         }
     }
 
@@ -560,9 +562,10 @@ bool EditorLayer::OpenProject(const std::string& projectFilePath)
         return false;
     }
 
-    if (m_AssetImportPipeline.CheckAndReimportModifiedAssets(AssetManager::Get().GetRegistry(), true))
+    auto modified = m_AssetImportPipeline.FindModifiedAssets(AssetManager::Get().GetRegistry(), true);
+    if (!modified.empty())
     {
-        AssetManager::Get().GetRegistry().Scan(ProjectManager::GetAssetDirectory());
+        AssetImportModal::StartImportFiles(m_AssetImportPipeline, std::move(modified), true);
     }
 
     if (!m_Engine->LoadStartScene())
