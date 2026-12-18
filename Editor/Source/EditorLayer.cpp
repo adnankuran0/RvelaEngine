@@ -56,6 +56,7 @@ EditorLayer::EditorLayer(rv::Engine* engine)
         &m_MixerPanel,
         &m_EnvironmentPanel,
         &m_AnimatorPanel,
+        &m_AnimationTreePanel,
         &m_ImportSettingsPanel,
         &m_MaterialEditorPanel,
         &m_ProjectSettingsPanel,
@@ -679,6 +680,7 @@ void EditorLayer::Render()
         m_MixerPanel.Draw();
 
         m_AnimatorPanel.Draw(m_Engine);
+        m_AnimationTreePanel.Draw(m_Engine);
 
         m_ConsolePanel.Draw();
 

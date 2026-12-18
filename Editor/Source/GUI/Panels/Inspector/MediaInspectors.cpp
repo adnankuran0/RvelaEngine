@@ -489,6 +489,39 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			}
 		});
 
+		std::string animTreeName = EditorUtils::GetAssetFileName(animator.treeUUID);
+		UI::DrawFullWidthAssetDropSlot("Animation Tree (.rat)", animTreeName, [&](const std::string& pathStr)
+		{
+			if (pathStr.ends_with(".rat"))
+			{
+				AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
+				if (uuid.IsValid())
+				{
+					animator.SetTree(uuid);
+				}
+			}
+		});
+
+		if (animator.treeAsset)
+		{
+			if (ImGui::SmallButton("Clear Animation Tree"))
+			{
+				animator.SetTree(AssetUUID::Invalid());
+			}
+			else
+			{
+				ImGui::Text("Base State: %s (%.0f%%)",
+					animator.GetCurrentStateName(0).c_str(),
+					animator.GetStateNormalizedTime(0) * 100.0f);
+				if (animator.treeAsset->GetTree().overlayLayer.enabled)
+				{
+					ImGui::Text("Overlay State: %s (%.0f%%)",
+						animator.GetCurrentStateName(1).c_str(),
+						animator.GetStateNormalizedTime(1) * 100.0f);
+				}
+			}
+		}
+
 		ImGui::Spacing();
 
 		if (UI::BeginPropertyTable("AnimatorTable"))

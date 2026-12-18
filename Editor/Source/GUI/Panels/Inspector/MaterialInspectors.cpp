@@ -492,12 +492,22 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			if (UI::BeginPropertyTable("ShadingTable"))
 			{
 				UI::PropertyLabel("Shading Mode");
-				const char* shadingModes[] = { "Lit", "Unshaded", "Toon" };
-				int currentShadingMode = static_cast<int>(material.GetShadingMode());
+				const char* shadingModes[] = { "Lit", "Toon", "Unshaded" };
+				constexpr ShadingMode kShadingModeOrder[] = { ShadingMode::Lit, ShadingMode::Toon, ShadingMode::Unshaded };
+				ShadingMode activeShadingMode = material.GetShadingMode();
+				int currentShadingMode = 0;
+				for (int i = 0; i < 3; ++i)
+				{
+					if (kShadingModeOrder[i] == activeShadingMode)
+					{
+						currentShadingMode = i;
+						break;
+					}
+				}
 				float shdW = inst.IsOverridden(MatField::ShadingMode) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
 				ImGui::SetNextItemWidth(shdW);
 				if (ImGui::Combo("##smode", &currentShadingMode, shadingModes, 3))
-					material.SetShadingMode(static_cast<ShadingMode>(currentShadingMode));
+					material.SetShadingMode(kShadingModeOrder[currentShadingMode]);
 				if (inst.IsOverridden(MatField::ShadingMode)) RevertButton("R##smode", [&]() { material.ClearShadingMode(); });
 
 				if (material.GetShadingMode() == ShadingMode::Lit || material.GetShadingMode() == ShadingMode::Toon)

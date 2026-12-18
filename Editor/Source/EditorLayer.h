@@ -20,6 +20,7 @@
 #include "GUI/Panels/MixerPanel.h"
 #include "GUI/Panels/EnvironmentPanel.h"
 #include "GUI/Panels/AnimatorPanel.h"
+#include "GUI/Panels/AnimationTreePanel.h"
 #include "GUI/Panels/ConsolePanel.h"
 #include "GUI/Panels/ProjectSelectorPanel.h"
 #include "GUI/Panels/ProjectSettingsPanel.h"
@@ -81,6 +82,7 @@ private:
     AssetBrowserPanel m_AssetBrowserPanel;
     MixerPanel m_MixerPanel;
     AnimatorPanel m_AnimatorPanel;
+    AnimationTreePanel m_AnimationTreePanel;
     ConsolePanel m_ConsolePanel;
     ProjectSelectorPanel m_ProjectSelectorPanel;
     ProjectSettingsPanel m_ProjectSettingsPanel;

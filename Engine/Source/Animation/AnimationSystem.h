@@ -14,6 +14,8 @@ namespace rv {
 
 class Scene;
 struct SkeletonComponent;
+struct AnimatorComponent;
+struct TransformComponent;
 
 namespace Animation {
 struct AnimationClip;
@@ -88,6 +90,13 @@ private:
         const SkeletonComponent* skel,
         PoseBuffer& outPose);
 
+    void UpdateAnimationTree(
+        entt::entity entity,
+        AnimatorComponent& animator,
+        TransformComponent& transform,
+        SkeletonComponent* skel,
+        float dt);
+
     std::vector<Animation::AnimationDispatchEvent> m_EventQueue;
     std::unordered_map<ClipSkeletonKey, std::vector<int32_t>, ClipSkeletonKeyHash> m_BoneIndexCache;
     std::unordered_map<ClipSkeletonKey, RetargetPlan, ClipSkeletonKeyHash> m_RetargetCache;
@@ -97,6 +106,10 @@ private:
     PoseBuffer m_CurrentPose;
     PoseBuffer m_PreviousPose;
     PoseBuffer m_BlendedPose;
+    PoseBuffer m_TreeBasePose;
+    PoseBuffer m_TreeOverlayPose;
+    PoseBuffer m_TreeTempPoseA;
+    PoseBuffer m_TreeTempPoseB;
 
     Scene& m_Scene;
 };

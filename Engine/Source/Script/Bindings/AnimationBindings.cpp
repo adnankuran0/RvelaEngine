@@ -102,6 +102,64 @@ void rv::LuaBindings::RegisterAnimationAPI(sol::state& lua)
                 return c->library ? c->library->HasClip(clipName) : false;
             }
             return false;
-        }
+        },
+
+        // Animation Tree API
+        "hasTree", sol::property([](AnimatorHandle& h) -> bool {
+            return h.Get() ? h.Get()->HasTree() : false;
+        }),
+        "SetFloat", [](AnimatorHandle& h, const std::string& name, float value) {
+            if (auto* c = h.Get()) c->SetFloat(name, value);
+        },
+        "GetFloat", [](AnimatorHandle& h, const std::string& name) -> float {
+            return h.Get() ? h.Get()->GetFloat(name) : 0.0f;
+        },
+        "SetBool", [](AnimatorHandle& h, const std::string& name, bool value) {
+            if (auto* c = h.Get()) c->SetBool(name, value);
+        },
+        "GetBool", [](AnimatorHandle& h, const std::string& name) -> bool {
+            return h.Get() ? h.Get()->GetBool(name) : false;
+        },
+        "SetTrigger", [](AnimatorHandle& h, const std::string& name) {
+            if (auto* c = h.Get()) c->SetTrigger(name);
+        },
+        "ResetTrigger", [](AnimatorHandle& h, const std::string& name) {
+            if (auto* c = h.Get()) c->ResetTrigger(name);
+        },
+        "SetLayerWeight", sol::overload(
+            [](AnimatorHandle& h, float weight) {
+                if (auto* c = h.Get()) c->SetLayerWeight(weight, 1);
+            },
+            [](AnimatorHandle& h, float weight, int layerIndex) {
+                if (auto* c = h.Get()) c->SetLayerWeight(weight, layerIndex);
+            }
+        ),
+        "GetCurrentStateName", sol::overload(
+            [](AnimatorHandle& h) -> std::string {
+                return h.Get() ? h.Get()->GetCurrentStateName(0) : "";
+            },
+            [](AnimatorHandle& h, int layerIndex) -> std::string {
+                return h.Get() ? h.Get()->GetCurrentStateName(layerIndex) : "";
+            }
+        ),
+        "GetStateNormalizedTime", sol::overload(
+            [](AnimatorHandle& h) -> float {
+                return h.Get() ? h.Get()->GetStateNormalizedTime(0) : 0.0f;
+            },
+            [](AnimatorHandle& h, int layerIndex) -> float {
+                return h.Get() ? h.Get()->GetStateNormalizedTime(layerIndex) : 0.0f;
+            }
+        ),
+        "ForceState", sol::overload(
+            [](AnimatorHandle& h, const std::string& stateName) {
+                if (auto* c = h.Get()) c->ForceState(stateName, 0.0f, 0);
+            },
+            [](AnimatorHandle& h, const std::string& stateName, float blendTime) {
+                if (auto* c = h.Get()) c->ForceState(stateName, blendTime, 0);
+            },
+            [](AnimatorHandle& h, const std::string& stateName, float blendTime, int layerIndex) {
+                if (auto* c = h.Get()) c->ForceState(stateName, blendTime, layerIndex);
+            }
+        )
     );
 }

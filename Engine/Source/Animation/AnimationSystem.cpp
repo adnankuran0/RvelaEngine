@@ -460,6 +460,20 @@ void AnimationSystem::Update(float dt)
         auto& animator = view.get<AnimatorComponent>(entity);
         auto& transform = view.get<TransformComponent>(entity);
 
+        if (animator.treeAsset && animator.library)
+        {
+            if (!animator.treeRuntime.initialized)
+                animator.treeRuntime.InitFromTree(animator.treeAsset->GetTree());
+
+            SkeletonComponent* skel = reg.try_get<SkeletonComponent>(entity);
+            if (skel && !skel->isInitialized)
+                skel->InitFromAsset();
+
+            if (animator.isPlaying)
+                UpdateAnimationTree(entity, animator, transform, skel, dt);
+            continue;
+        }
+
         if (!animator.currentClip || animator.currentClip->duration <= 0.0f)
             continue;
 
@@ -634,6 +648,616 @@ void AnimationSystem::Update(float dt)
 
         auto& skel = skeletonView.get<SkeletonComponent>(entity);
         UpdateSkeletonBones(skel);
+    }
+}
+
+namespace {
+
+bool EvaluateCondition(
+    const Animation::AnimCondition& cond,
+    const Animation::AnimationTree& tree,
+    const Animation::AnimationTreeRuntime& rt)
+{
+    const auto* def = tree.FindParam(cond.paramName);
+    if (!def)
+        return false;
+
+    if (def->type == Animation::AnimParamType::Trigger)
+    {
+        return rt.GetTrigger(cond.paramName);
+    }
+    if (def->type == Animation::AnimParamType::Bool)
+    {
+        bool val = rt.GetBool(cond.paramName);
+        if (cond.op == Animation::AnimCompareOp::NotEqual)
+            return val != cond.boolValue;
+        return val == cond.boolValue;
+    }
+
+    float val = rt.GetFloat(cond.paramName);
+    switch (cond.op)
+    {
+    case Animation::AnimCompareOp::Equal:        return std::fabs(val - cond.floatThreshold) < 1e-4f;
+    case Animation::AnimCompareOp::NotEqual:     return std::fabs(val - cond.floatThreshold) >= 1e-4f;
+    case Animation::AnimCompareOp::Greater:      return val > cond.floatThreshold;
+    case Animation::AnimCompareOp::GreaterEqual: return val >= cond.floatThreshold;
+    case Animation::AnimCompareOp::Less:         return val < cond.floatThreshold;
+    case Animation::AnimCompareOp::LessEqual:    return val <= cond.floatThreshold;
+    }
+    return false;
+}
+
+void BuildBoneMask(
+    const Animation::BoneMask& mask,
+    const SkeletonAsset& skelAsset,
+    std::vector<uint8_t>& outMask)
+{
+    uint32_t boneCount = skelAsset.GetBoneCount();
+    outMask.assign(boneCount, 0);
+
+    if (mask.IsEmpty())
+    {
+        std::fill(outMask.begin(), outMask.end(), 1);
+        return;
+    }
+
+    if (!mask.rootBoneName.empty())
+    {
+        int32_t rootIdx = skelAsset.FindBoneIndex(mask.rootBoneName);
+        if (rootIdx >= 0 && static_cast<uint32_t>(rootIdx) < boneCount)
+        {
+            outMask[rootIdx] = 1;
+            for (uint32_t i = static_cast<uint32_t>(rootIdx) + 1; i < boneCount; ++i)
+            {
+                int32_t parentIdx = skelAsset.GetParentIndex(i);
+                if (parentIdx >= 0 && outMask[parentIdx])
+                    outMask[i] = 1;
+            }
+        }
+    }
+
+    for (const auto& boneName : mask.includeBones)
+    {
+        int32_t idx = skelAsset.FindBoneIndex(boneName);
+        if (idx >= 0 && static_cast<uint32_t>(idx) < boneCount)
+            outMask[idx] = 1;
+    }
+}
+
+} // anonymous namespace
+
+void AnimationSystem::UpdateAnimationTree(
+    entt::entity entity,
+    AnimatorComponent& animator,
+    TransformComponent& transform,
+    SkeletonComponent* skel,
+    float dt)
+{
+    const auto& tree = animator.treeAsset->GetTree();
+    auto& rt = animator.treeRuntime;
+    const auto& lib = *animator.library;
+    float globalSpeed = animator.playbackSpeed;
+
+    auto blendPoseBuffers = [](const PoseBuffer& a, const PoseBuffer& b, float alpha, PoseBuffer& out)
+    {
+        out.hasPosition = a.hasPosition || b.hasPosition;
+        if (a.hasPosition && b.hasPosition)
+            out.position = glm::mix(a.position, b.position, alpha);
+        else if (b.hasPosition)
+            out.position = b.position;
+        else if (a.hasPosition)
+            out.position = a.position;
+
+        out.hasRotation = a.hasRotation || b.hasRotation;
+        if (a.hasRotation && b.hasRotation)
+            out.rotation = glm::slerp(a.rotation, b.rotation, alpha);
+        else if (b.hasRotation)
+            out.rotation = b.rotation;
+        else if (a.hasRotation)
+            out.rotation = a.rotation;
+
+        out.hasScale = a.hasScale || b.hasScale;
+        if (a.hasScale && b.hasScale)
+            out.scale = glm::mix(a.scale, b.scale, alpha);
+        else if (b.hasScale)
+            out.scale = b.scale;
+        else if (a.hasScale)
+            out.scale = a.scale;
+
+        size_t boneCount = std::min(a.bonePositions.size(), b.bonePositions.size());
+        out.bonePositions.resize(boneCount);
+        out.boneRotations.resize(boneCount);
+        out.boneScales.resize(boneCount);
+        for (size_t i = 0; i < boneCount; ++i)
+        {
+            out.bonePositions[i] = glm::mix(a.bonePositions[i], b.bonePositions[i], alpha);
+            out.boneRotations[i] = glm::slerp(a.boneRotations[i], b.boneRotations[i], alpha);
+            out.boneScales[i] = glm::mix(a.boneScales[i], b.boneScales[i], alpha);
+        }
+    };
+
+    auto evaluateState = [&](
+        const Animation::AnimState& state,
+        float& stateTime,
+        float& stateNormTime,
+        float& stateDir,
+        bool dispatchEvents,
+        PoseBuffer& outPose) -> bool
+    {
+        float effectiveSpeed = globalSpeed * state.speed;
+
+        if (state.type == Animation::AnimStateType::Clip)
+        {
+            auto clip = lib.GetClip(state.clipName);
+            if (!clip || clip->duration <= 0.0f)
+                return false;
+
+            float prevTime = stateTime;
+            float rawCurrTime = prevTime + dt * effectiveSpeed * stateDir;
+            PlaybackStepResult step = AdvanceClipTime(
+                stateTime, stateDir, dt, effectiveSpeed, clip->duration, clip->loopMode);
+
+            stateNormTime = std::clamp(stateTime / clip->duration, 0.0f, 1.0f);
+
+            if (dispatchEvents)
+            {
+                DispatchClipEvents(entity, state.clipName, *clip, prevTime, rawCurrTime, stateTime, step, m_EventQueue);
+            }
+
+            SampleClipPose(*clip, stateTime, skel, outPose);
+            return true;
+        }
+
+        if (state.type == Animation::AnimStateType::Blend1D)
+        {
+            if (state.blend1DPoints.empty())
+                return false;
+
+            // Gather sorted indices
+            std::vector<size_t> order(state.blend1DPoints.size());
+            for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+            std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+                return state.blend1DPoints[a].threshold < state.blend1DPoints[b].threshold;
+            });
+
+            float paramVal = rt.GetFloat(state.blendParamX);
+            size_t idxA = order.front();
+            size_t idxB = order.back();
+            float alpha = 0.0f;
+
+            if (paramVal <= state.blend1DPoints[order.front()].threshold)
+            {
+                idxA = idxB = order.front();
+                alpha = 0.0f;
+            }
+            else if (paramVal >= state.blend1DPoints[order.back()].threshold)
+            {
+                idxA = idxB = order.back();
+                alpha = 0.0f;
+            }
+            else
+            {
+                for (size_t i = 0; i + 1 < order.size(); ++i)
+                {
+                    float t0 = state.blend1DPoints[order[i]].threshold;
+                    float t1 = state.blend1DPoints[order[i + 1]].threshold;
+                    if (paramVal >= t0 && paramVal <= t1)
+                    {
+                        idxA = order[i];
+                        idxB = order[i + 1];
+                        alpha = (t1 > t0) ? (paramVal - t0) / (t1 - t0) : 0.0f;
+                        break;
+                    }
+                }
+            }
+
+            const auto& ptA = state.blend1DPoints[idxA];
+            const auto& ptB = state.blend1DPoints[idxB];
+            auto clipA = lib.GetClip(ptA.clipName);
+            auto clipB = lib.GetClip(ptB.clipName);
+            if (!clipA || clipA->duration <= 0.0f) return false;
+            if (!clipB || clipB->duration <= 0.0f) { clipB = clipA; alpha = 0.0f; }
+
+            float effDur = state.syncNormalizedTime
+                ? glm::mix(clipA->duration, clipB->duration, alpha)
+                : clipA->duration;
+            if (effDur <= 1e-5f) effDur = 1.0f;
+
+            float prevNorm = stateNormTime;
+            float deltaNorm = (dt * effectiveSpeed) / effDur;
+            float rawNorm = prevNorm + deltaNorm;
+            bool looped = false;
+            if (rawNorm >= 1.0f)
+            {
+                looped = true;
+                stateNormTime = std::fmod(rawNorm, 1.0f);
+            }
+            else if (rawNorm < 0.0f)
+            {
+                looped = true;
+                stateNormTime = 1.0f + std::fmod(rawNorm, 1.0f);
+            }
+            else
+            {
+                stateNormTime = rawNorm;
+            }
+            stateTime = stateNormTime * effDur;
+
+            float timeA = state.syncNormalizedTime ? (stateNormTime * clipA->duration) : std::fmod(stateTime, clipA->duration);
+            float timeB = state.syncNormalizedTime ? (stateNormTime * clipB->duration) : std::fmod(stateTime, clipB->duration);
+
+            if (dispatchEvents)
+            {
+                const auto& domClip = (alpha >= 0.5f) ? *clipB : *clipA;
+                const auto& domName = (alpha >= 0.5f) ? ptB.clipName : ptA.clipName;
+                PlaybackStepResult step;
+                step.looped = looped;
+                step.effectiveDt = dt * effectiveSpeed;
+                DispatchClipEvents(entity, domName, domClip, prevNorm * domClip.duration, rawNorm * domClip.duration, stateNormTime * domClip.duration, step, m_EventQueue);
+            }
+
+            if (idxA == idxB || alpha <= 1e-4f)
+            {
+                SampleClipPose(*clipA, timeA, skel, outPose);
+            }
+            else if (alpha >= 1.0f - 1e-4f)
+            {
+                SampleClipPose(*clipB, timeB, skel, outPose);
+            }
+            else
+            {
+                SampleClipPose(*clipA, timeA, skel, m_TreeTempPoseA);
+                SampleClipPose(*clipB, timeB, skel, m_TreeTempPoseB);
+                blendPoseBuffers(m_TreeTempPoseA, m_TreeTempPoseB, alpha, outPose);
+            }
+            return true;
+        }
+
+        if (state.type == Animation::AnimStateType::Blend2D)
+        {
+            if (state.blend2DPoints.empty())
+                return false;
+
+            glm::vec2 target(rt.GetFloat(state.blendParamX), rt.GetFloat(state.blendParamY));
+            std::vector<float> weights(state.blend2DPoints.size(), 0.0f);
+            float weightSum = 0.0f;
+            int exactIdx = -1;
+
+            for (size_t i = 0; i < state.blend2DPoints.size(); ++i)
+            {
+                glm::vec2 d = target - state.blend2DPoints[i].position;
+                float dist2 = glm::dot(d, d);
+                if (dist2 < 1e-6f)
+                {
+                    exactIdx = static_cast<int>(i);
+                    break;
+                }
+                weights[i] = 1.0f / (dist2 + 1e-4f);
+                weightSum += weights[i];
+            }
+
+            if (exactIdx >= 0)
+            {
+                std::fill(weights.begin(), weights.end(), 0.0f);
+                weights[exactIdx] = 1.0f;
+                weightSum = 1.0f;
+            }
+            else if (weightSum > 0.0f)
+            {
+                for (float& w : weights) w /= weightSum;
+            }
+
+            float effDur = 0.0f;
+            float validWeightSum = 0.0f;
+            size_t dominantIdx = 0;
+            float dominantWeight = -1.0f;
+
+            for (size_t i = 0; i < state.blend2DPoints.size(); ++i)
+            {
+                auto clip = lib.GetClip(state.blend2DPoints[i].clipName);
+                if (!clip || clip->duration <= 0.0f)
+                {
+                    weights[i] = 0.0f;
+                    continue;
+                }
+                effDur += weights[i] * clip->duration;
+                validWeightSum += weights[i];
+                if (weights[i] > dominantWeight)
+                {
+                    dominantWeight = weights[i];
+                    dominantIdx = i;
+                }
+            }
+
+            if (validWeightSum <= 1e-5f)
+                return false;
+
+            for (float& w : weights) w /= validWeightSum;
+            effDur /= validWeightSum;
+            if (effDur <= 1e-5f) effDur = 1.0f;
+
+            float prevNorm = stateNormTime;
+            float rawNorm = prevNorm + (dt * effectiveSpeed) / effDur;
+            bool looped = false;
+            if (rawNorm >= 1.0f)
+            {
+                looped = true;
+                stateNormTime = std::fmod(rawNorm, 1.0f);
+            }
+            else if (rawNorm < 0.0f)
+            {
+                looped = true;
+                stateNormTime = 1.0f + std::fmod(rawNorm, 1.0f);
+            }
+            else
+            {
+                stateNormTime = rawNorm;
+            }
+            stateTime = stateNormTime * effDur;
+
+            if (dispatchEvents)
+            {
+                const auto& domPt = state.blend2DPoints[dominantIdx];
+                if (auto domClip = lib.GetClip(domPt.clipName))
+                {
+                    PlaybackStepResult step;
+                    step.looped = looped;
+                    step.effectiveDt = dt * effectiveSpeed;
+                    DispatchClipEvents(entity, domPt.clipName, *domClip, prevNorm * domClip->duration, rawNorm * domClip->duration, stateNormTime * domClip->duration, step, m_EventQueue);
+                }
+            }
+
+            bool firstSample = true;
+            for (size_t i = 0; i < state.blend2DPoints.size(); ++i)
+            {
+                float w = weights[i];
+                if (w < 0.001f) continue;
+                auto clip = lib.GetClip(state.blend2DPoints[i].clipName);
+                if (!clip || clip->duration <= 0.0f) continue;
+
+                float sampleT = state.syncNormalizedTime ? (stateNormTime * clip->duration) : std::fmod(stateTime, clip->duration);
+                SampleClipPose(*clip, sampleT, skel, m_TreeTempPoseA);
+
+                if (firstSample)
+                {
+                    outPose = m_TreeTempPoseA;
+                    if (outPose.hasPosition) outPose.position *= w;
+                    if (outPose.hasRotation) outPose.rotation = glm::quat(outPose.rotation.w * w, outPose.rotation.x * w, outPose.rotation.y * w, outPose.rotation.z * w);
+                    if (outPose.hasScale) outPose.scale *= w;
+                    for (size_t b = 0; b < outPose.bonePositions.size(); ++b)
+                    {
+                        outPose.bonePositions[b] *= w;
+                        outPose.boneRotations[b] = glm::quat(outPose.boneRotations[b].w * w, outPose.boneRotations[b].x * w, outPose.boneRotations[b].y * w, outPose.boneRotations[b].z * w);
+                        outPose.boneScales[b] *= w;
+                    }
+                    firstSample = false;
+                }
+                else
+                {
+                    if (m_TreeTempPoseA.hasPosition) outPose.position += m_TreeTempPoseA.position * w;
+                    if (m_TreeTempPoseA.hasRotation)
+                    {
+                        glm::quat q = m_TreeTempPoseA.rotation;
+                        if (glm::dot(outPose.rotation, q) < 0.0f) q = -q;
+                        outPose.rotation = glm::quat(outPose.rotation.w + q.w * w, outPose.rotation.x + q.x * w, outPose.rotation.y + q.y * w, outPose.rotation.z + q.z * w);
+                    }
+                    if (m_TreeTempPoseA.hasScale) outPose.scale += m_TreeTempPoseA.scale * w;
+
+                    size_t boneCount = std::min(outPose.bonePositions.size(), m_TreeTempPoseA.bonePositions.size());
+                    for (size_t b = 0; b < boneCount; ++b)
+                    {
+                        outPose.bonePositions[b] += m_TreeTempPoseA.bonePositions[b] * w;
+                        glm::quat q = m_TreeTempPoseA.boneRotations[b];
+                        if (glm::dot(outPose.boneRotations[b], q) < 0.0f) q = -q;
+                        outPose.boneRotations[b] = glm::quat(
+                            outPose.boneRotations[b].w + q.w * w,
+                            outPose.boneRotations[b].x + q.x * w,
+                            outPose.boneRotations[b].y + q.y * w,
+                            outPose.boneRotations[b].z + q.z * w);
+                        outPose.boneScales[b] += m_TreeTempPoseA.boneScales[b] * w;
+                    }
+                }
+            }
+
+            if (!firstSample)
+            {
+                if (outPose.hasRotation) outPose.rotation = glm::normalize(outPose.rotation);
+                for (auto& q : outPose.boneRotations)
+                    q = glm::normalize(q);
+            }
+            return !firstSample;
+        }
+
+        return false;
+    };
+
+    auto evaluateLayer = [&](const Animation::AnimLayer& layer, Animation::AnimLayerRuntime& lr, PoseBuffer& outPose) -> bool
+    {
+        if (!layer.enabled || layer.states.empty())
+            return false;
+
+        if (lr.currentStateName.empty() || !layer.FindState(lr.currentStateName))
+        {
+            lr.currentStateName = !layer.entryState.empty() ? layer.entryState : layer.states.front().name;
+            lr.stateTime = 0.0f;
+            lr.stateNormalizedTime = 0.0f;
+            lr.stateDirection = 1.0f;
+            lr.isTransitioning = false;
+        }
+
+        // Check outgoing transitions when not currently transitioning
+        if (!lr.isTransitioning)
+        {
+            for (const auto& tr : layer.transitions)
+            {
+                if (tr.fromState != lr.currentStateName)
+                    continue;
+                if (!layer.FindState(tr.toState))
+                    continue;
+                if (tr.conditions.empty() && !tr.hasExitTime)
+                    continue;
+                if (tr.hasExitTime && lr.stateNormalizedTime < tr.exitTime)
+                    continue;
+
+                bool allMet = true;
+                for (const auto& cond : tr.conditions)
+                {
+                    if (!EvaluateCondition(cond, tree, rt))
+                    {
+                        allMet = false;
+                        break;
+                    }
+                }
+
+                if (allMet)
+                {
+                    // Consume any triggers used by this transition
+                    for (const auto& cond : tr.conditions)
+                    {
+                        if (const auto* def = tree.FindParam(cond.paramName); def && def->type == Animation::AnimParamType::Trigger)
+                            rt.ResetTrigger(cond.paramName);
+                    }
+
+                    if (tr.blendDuration > 0.0f)
+                    {
+                        lr.previousStateName = lr.currentStateName;
+                        lr.previousStateTime = lr.stateTime;
+                        lr.previousStateNormalizedTime = lr.stateNormalizedTime;
+                        lr.previousStateDirection = lr.stateDirection;
+                        lr.isTransitioning = true;
+                        lr.transitionDuration = tr.blendDuration;
+                        lr.transitionElapsed = 0.0f;
+                    }
+                    else
+                    {
+                        lr.previousStateName.clear();
+                        lr.isTransitioning = false;
+                        lr.transitionDuration = 0.0f;
+                        lr.transitionElapsed = 0.0f;
+                    }
+                    lr.currentStateName = tr.toState;
+                    lr.stateTime = 0.0f;
+                    lr.stateNormalizedTime = 0.0f;
+                    lr.stateDirection = 1.0f;
+                    break;
+                }
+            }
+        }
+
+        const auto* currState = layer.FindState(lr.currentStateName);
+        if (!currState)
+            return false;
+
+        if (!lr.isTransitioning)
+        {
+            return evaluateState(*currState, lr.stateTime, lr.stateNormalizedTime, lr.stateDirection, true, outPose);
+        }
+
+        lr.transitionElapsed += dt;
+        float alpha = lr.transitionDuration > 0.0f
+            ? std::clamp(lr.transitionElapsed / lr.transitionDuration, 0.0f, 1.0f)
+            : 1.0f;
+
+        const auto* prevState = layer.FindState(lr.previousStateName);
+        bool hasCurr = evaluateState(*currState, lr.stateTime, lr.stateNormalizedTime, lr.stateDirection, alpha >= 0.5f, m_CurrentPose);
+        bool hasPrev = prevState
+            ? evaluateState(*prevState, lr.previousStateTime, lr.previousStateNormalizedTime, lr.previousStateDirection, alpha < 0.5f, m_PreviousPose)
+            : false;
+
+        if (alpha >= 1.0f)
+        {
+            lr.isTransitioning = false;
+            lr.previousStateName.clear();
+        }
+
+        if (hasCurr && hasPrev)
+        {
+            blendPoseBuffers(m_PreviousPose, m_CurrentPose, alpha, outPose);
+            return true;
+        }
+        if (hasCurr)
+        {
+            outPose = m_CurrentPose;
+            return true;
+        }
+        if (hasPrev)
+        {
+            outPose = m_PreviousPose;
+            return true;
+        }
+        return false;
+    };
+
+    // 1. Evaluate Base Layer
+    bool hasBase = evaluateLayer(tree.baseLayer, rt.baseLayer, m_TreeBasePose);
+    if (!hasBase)
+        return;
+
+    // 2. Evaluate Overlay Layer (Upper Body / BoneMask)
+    if (tree.overlayLayer.enabled && !tree.overlayLayer.states.empty())
+    {
+        float weight = rt.overlayLayer.layerWeightOverride >= 0.0f
+            ? rt.overlayLayer.layerWeightOverride
+            : (!tree.overlayLayer.weightParamName.empty()
+                ? rt.GetFloat(tree.overlayLayer.weightParamName)
+                : tree.overlayLayer.defaultWeight);
+        weight = std::clamp(weight, 0.0f, 1.0f);
+
+        if (evaluateLayer(tree.overlayLayer, rt.overlayLayer, m_TreeOverlayPose) && weight > 0.0001f && skel)
+        {
+            auto skelAsset = skel->GetSkeleton();
+            if (skelAsset && skelAsset->IsValid())
+            {
+                std::vector<uint8_t> mask;
+                BuildBoneMask(tree.overlayLayer.boneMask, *skelAsset, mask);
+
+                size_t boneCount = std::min({ m_TreeBasePose.bonePositions.size(), m_TreeOverlayPose.bonePositions.size(), mask.size() });
+                for (size_t i = 0; i < boneCount; ++i)
+                {
+                    if (!mask[i])
+                        continue;
+
+                    if (tree.overlayLayer.blendMode == Animation::AnimLayerBlendMode::Override)
+                    {
+                        m_TreeBasePose.bonePositions[i] = glm::mix(m_TreeBasePose.bonePositions[i], m_TreeOverlayPose.bonePositions[i], weight);
+                        m_TreeBasePose.boneRotations[i] = glm::slerp(m_TreeBasePose.boneRotations[i], m_TreeOverlayPose.boneRotations[i], weight);
+                        m_TreeBasePose.boneScales[i] = glm::mix(m_TreeBasePose.boneScales[i], m_TreeOverlayPose.boneScales[i], weight);
+                    }
+                    else // Additive relative to bind pose
+                    {
+                        uint32_t bi = static_cast<uint32_t>(i);
+                        glm::vec3 bindPos = skelAsset->GetBindPosition(bi);
+                        glm::quat bindRot = skelAsset->GetBindRotation(bi);
+                        glm::vec3 bindScale = skelAsset->GetBindScale(bi);
+
+                        m_TreeBasePose.bonePositions[i] += (m_TreeOverlayPose.bonePositions[i] - bindPos) * weight;
+
+                        glm::quat deltaRot = m_TreeOverlayPose.boneRotations[i] * glm::inverse(bindRot);
+                        glm::quat weightedDelta = glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), deltaRot, weight);
+                        m_TreeBasePose.boneRotations[i] = glm::normalize(weightedDelta * m_TreeBasePose.boneRotations[i]);
+
+                        glm::vec3 safeBindScale = glm::max(bindScale, glm::vec3(1e-4f));
+                        glm::vec3 scaleRatio = m_TreeOverlayPose.boneScales[i] / safeBindScale;
+                        m_TreeBasePose.boneScales[i] *= glm::mix(glm::vec3(1.0f), scaleRatio, weight);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Apply final pose to TransformComponent & SkeletonComponent
+    if (m_TreeBasePose.hasPosition)
+        transform.SetPosition(m_TreeBasePose.position);
+    if (m_TreeBasePose.hasRotation)
+        transform.SetRotation(m_TreeBasePose.rotation);
+    if (m_TreeBasePose.hasScale)
+        transform.SetScale(m_TreeBasePose.scale);
+
+    if (skel && !m_TreeBasePose.bonePositions.empty())
+    {
+        skel->localPositions = m_TreeBasePose.bonePositions;
+        skel->localRotations = m_TreeBasePose.boneRotations;
+        skel->localScales = m_TreeBasePose.boneScales;
     }
 }
 

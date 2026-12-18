@@ -92,7 +92,7 @@ struct ProjectSettings
 
 	StretchMode stretchMode = StretchMode::Viewport;
 	StretchAspect stretchAspect = StretchAspect::Keep;
-	ScalingFilter scalingFilter = ScalingFilter::Nearest;
+	ScalingFilter scalingFilter = ScalingFilter::Linear;
 
 	uint32_t msaaSamples = 1;
 	AntiAliasingMode aaMode = AntiAliasingMode::FXAA;

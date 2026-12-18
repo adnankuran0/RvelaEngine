@@ -11,6 +11,7 @@
 #include "Asset/Loaders/ScriptLoader.h"
 #include "Asset/Loaders/AudioClipLoader.h"
 #include "Asset/Loaders/AnimationLibraryLoader.h"
+#include "Asset/Loaders/AnimationTreeLoader.h"
 #include "Asset/Loaders/SkeletalMeshLoader.h"
 #include "Asset/Loaders/SkeletonLoader.h"
 #include "Asset/Loaders/ShaderLoader.h"
@@ -49,6 +50,7 @@ void AssetManager::Init(AssetRegistry& registry)
     RegisterLoader(std::make_unique<ScriptLoader>());
     RegisterLoader(std::make_unique<AudioClipLoader>());
     RegisterLoader(std::make_unique<AnimationLibraryLoader>());
+    RegisterLoader(std::make_unique<AnimationTreeLoader>());
     RegisterLoader(std::make_unique<SkeletalMeshLoader>());
     RegisterLoader(std::make_unique<SkeletonLoader>());
     RegisterLoader(std::make_unique<TerrainLoader>());

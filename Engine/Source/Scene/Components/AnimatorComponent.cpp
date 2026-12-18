@@ -36,6 +36,27 @@ void AnimatorComponent::SetLibrary(AssetUUID uuid)
     }
 }
 
+void AnimatorComponent::SetTree(AssetUUID uuid)
+{
+    treeUUID = uuid;
+    if (!uuid.IsValid())
+    {
+        treeAsset = nullptr;
+        treeRuntime.Reset();
+        return;
+    }
+
+    treeAsset = AssetManager::Get().GetAsset<AnimationTreeAsset>(uuid);
+    if (treeAsset)
+    {
+        treeRuntime.InitFromTree(treeAsset->GetTree());
+    }
+    else
+    {
+        treeRuntime.Reset();
+    }
+}
+
 void AnimatorComponent::SetClip(const std::string& clipName)
 {
     if (!library) return;
@@ -92,6 +113,8 @@ json AnimatorComponent::Serialize() const
 {
     json j;
     j["libraryUUID"] = libraryUUID.ToString();
+    if (treeUUID.IsValid())
+        j["treeUUID"] = treeUUID.ToString();
     j["currentClipName"] = currentClipName;
     j["playbackSpeed"] = playbackSpeed;
     j["autoplay"] = autoplay;
@@ -104,6 +127,11 @@ void AnimatorComponent::Deserialize(const json& j)
     {
         std::string uuidStr = j["libraryUUID"];
         SetLibrary(AssetUUID::FromString(uuidStr));
+    }
+    if (j.contains("treeUUID"))
+    {
+        std::string uuidStr = j["treeUUID"];
+        SetTree(AssetUUID::FromString(uuidStr));
     }
     if (j.contains("currentClipName"))
     {
