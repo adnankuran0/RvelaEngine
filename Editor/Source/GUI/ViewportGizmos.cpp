@@ -224,7 +224,43 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
             if (!reg.valid(target) || !reg.any_of<TransformComponent>(target)) return;
 
             glm::mat4 parentWorld(1.0f);
-            if (scene.HasComponent<SceneTreeComponent>(target))
+            bool hasBoneParent = false;
+            if (auto* attach = reg.try_get<BoneAttachmentComponent>(target))
+            {
+                if (attach->enabled && attach->targetEntityUUID != 0 && !attach->boneName.empty())
+                {
+                    entt::entity targetEnt = scene.GetEntityByUUID(EntityUUID(attach->targetEntityUUID));
+                    if (targetEnt != entt::null && reg.valid(targetEnt))
+                    {
+                        auto* targetSkel = reg.try_get<SkeletonComponent>(targetEnt);
+                        auto* targetTc = reg.try_get<TransformComponent>(targetEnt);
+                        if (targetSkel && targetTc)
+                        {
+                            auto skelAsset = targetSkel->GetSkeleton();
+                            if (skelAsset && skelAsset->IsValid())
+                            {
+                                int32_t boneIdx = skelAsset->FindBoneIndex(attach->boneName);
+                                if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < targetSkel->modelSpaceMatrices.size())
+                                {
+                                    glm::mat4 boneWorld = targetTc->GetWorldMatrix() * targetSkel->modelSpaceMatrices[boneIdx];
+                                    if (!attach->inheritScale)
+                                    {
+                                        float lx = glm::length(glm::vec3(boneWorld[0]));
+                                        float ly = glm::length(glm::vec3(boneWorld[1]));
+                                        float lz = glm::length(glm::vec3(boneWorld[2]));
+                                        if (lx > 1e-6f) boneWorld[0] /= lx;
+                                        if (ly > 1e-6f) boneWorld[1] /= ly;
+                                        if (lz > 1e-6f) boneWorld[2] /= lz;
+                                    }
+                                    parentWorld = boneWorld;
+                                    hasBoneParent = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!hasBoneParent && scene.HasComponent<SceneTreeComponent>(target))
             {
                 auto& node = reg.get<SceneTreeComponent>(target);
                 if (node.parent != entt::null && reg.valid(node.parent) && node.parent != scene.GetRootEntity())

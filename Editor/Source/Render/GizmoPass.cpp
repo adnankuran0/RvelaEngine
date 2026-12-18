@@ -978,6 +978,48 @@ void GizmoPass::DrawSkeleton(const RenderContext& ctx, RenderFrame& frame)
         }
     }
 
+    if (auto* ikComp = reg.try_get<IKComponent>(selectedEntity))
+    {
+        if (ikComp->enabled)
+        {
+            const float markerRadius = 0.035f * entityScale;
+            const glm::vec4 rayHitColor(0.2f, 0.95f, 0.35f, 0.95f);
+            const glm::vec4 rayMissColor(0.95f, 0.25f, 0.25f, 0.85f);
+            const glm::vec4 normalColor(0.2f, 0.9f, 1.0f, 0.95f);
+            const glm::vec4 targetColor(1.0f, 0.9f, 0.15f, 0.95f);
+            const glm::vec4 poleColor(1.0f, 0.5f, 0.15f, 0.9f);
+            const glm::vec4 lookAtColor(0.95f, 0.3f, 0.95f, 0.95f);
+
+            auto drawFootDebug = [&](const IKFootDebugInfo& dbg)
+            {
+                if (!dbg.valid)
+                    return;
+                DebugRenderer::Get().DrawLine(dbg.rayOrigin, dbg.hit ? dbg.hitPoint : dbg.rayEnd, dbg.hit ? rayHitColor : rayMissColor);
+                if (dbg.hit)
+                {
+                    DebugRenderer::Get().DrawLine(dbg.hitPoint, dbg.hitPoint + dbg.hitNormal * (0.25f * entityScale), normalColor);
+                    DrawWireSphere(dbg.targetPos, markerRadius, targetColor);
+                }
+                DrawWireSphere(dbg.polePos, markerRadius * 0.7f, poleColor);
+            };
+
+            drawFootDebug(ikComp->runtime.leftFootDebug);
+            drawFootDebug(ikComp->runtime.rightFootDebug);
+
+            for (const auto& chain : ikComp->twoBoneChains)
+            {
+                if (!chain.enabled)
+                    continue;
+                DrawWireSphere(chain.targetPosition, markerRadius, targetColor);
+                if (chain.usePoleVector)
+                    DrawWireSphere(chain.polePosition, markerRadius * 0.7f, poleColor);
+            }
+
+            if (ikComp->lookAt.enabled)
+                DrawWireSphere(ikComp->lookAt.targetPosition, markerRadius, lookAtColor);
+        }
+    }
+
     glm::mat4 editorViewProj = ctx.camera->GetProjectionMatrix() * ctx.camera->GetViewMatrix();
     DebugRenderer::Get().EndFrame(editorViewProj);
 

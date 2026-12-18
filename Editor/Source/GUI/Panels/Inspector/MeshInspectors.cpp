@@ -11,6 +11,8 @@
 #include "Animation/HumanoidProfile.h"
 #include "Animation/SpringBoneProfile.h"
 #include "Scene/Components/SpringBoneComponent.h"
+#include "Scene/Components/IKComponent.h"
+#include "Scene/Components/BoneAttachmentComponent.h"
 #include "AssetImporters/SkeletonSerializer.h"
 #include <cstdio>
 #include <filesystem>
@@ -767,6 +769,450 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 			UI::EndPropertyTable();
 		}
+		if (changed)
+		{
+			if (Scene* s = InspectorContext::GetScene())
+				s->SetDirty(true);
+		}
+	});
+
+	UI::DrawComponent<IKComponent>("IK", registry, selectedEntity, [&registry, selectedEntity](IKComponent& ik)
+	{
+		bool changed = false;
+		Ref<SkeletonAsset> skelAsset;
+		if (auto* skelComp = registry.try_get<SkeletonComponent>(selectedEntity))
+			skelAsset = skelComp->GetSkeleton();
+
+		auto drawBoneField = [&](const char* label, const char* id, std::string& boneName)
+		{
+			UI::PropertyLabel(label);
+			if (skelAsset && skelAsset->IsValid())
+			{
+				const char* preview = boneName.empty() ? "<None>" : boneName.c_str();
+				if (ImGui::BeginCombo(id, preview))
+				{
+					if (ImGui::Selectable("<None>", boneName.empty()))
+					{
+						boneName.clear();
+						changed = true;
+					}
+					uint32_t count = skelAsset->GetBoneCount();
+					for (uint32_t i = 0; i < count; ++i)
+					{
+						const std::string& bName = skelAsset->GetBoneName(i);
+						bool selected = (boneName == bName);
+						if (ImGui::Selectable(bName.c_str(), selected))
+						{
+							boneName = bName;
+							changed = true;
+						}
+						if (selected)
+							ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
+			else
+			{
+				char buf[128] = {};
+				std::snprintf(buf, sizeof(buf), "%s", boneName.c_str());
+				if (ImGui::InputText(id, buf, sizeof(buf)))
+				{
+					boneName = buf;
+					changed = true;
+				}
+			}
+		};
+
+		auto drawEntityTargetField = [&](const char* label, const char* id, uint64_t& entityUUID)
+		{
+			UI::PropertyLabel(label);
+			std::string preview = "<None>";
+			Scene* curScene = InspectorContext::GetScene();
+			if (curScene && entityUUID != 0)
+			{
+				entt::entity e = curScene->GetEntityByUUID(EntityUUID(entityUUID));
+				if (e != entt::null && registry.valid(e))
+				{
+					if (auto* tag = registry.try_get<TagComponent>(e))
+						preview = tag->tag;
+					else
+						preview = std::to_string(entityUUID);
+				}
+			}
+			if (ImGui::BeginCombo(id, preview.c_str()))
+			{
+				if (ImGui::Selectable("<None>", entityUUID == 0))
+				{
+					entityUUID = 0;
+					changed = true;
+				}
+				auto view = registry.view<UUIDComponent>();
+				for (auto e : view)
+				{
+					uint64_t uuid = static_cast<uint64_t>(view.get<UUIDComponent>(e).uuid);
+					std::string name = std::to_string(uuid);
+					if (auto* tag = registry.try_get<TagComponent>(e))
+						name = tag->tag;
+					bool selected = (entityUUID == uuid);
+					ImGui::PushID(static_cast<int>(uuid & 0x7FFFFFFF));
+					if (ImGui::Selectable(name.c_str(), selected))
+					{
+						entityUUID = uuid;
+						changed = true;
+					}
+					if (selected)
+						ImGui::SetItemDefaultFocus();
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_DRAG"))
+				{
+					if (payload->DataSize == sizeof(entt::entity))
+					{
+						entt::entity dropped = *static_cast<const entt::entity*>(payload->Data);
+						if (registry.valid(dropped))
+						{
+							if (auto* u = registry.try_get<UUIDComponent>(dropped))
+							{
+								entityUUID = static_cast<uint64_t>(u->uuid);
+								changed = true;
+							}
+						}
+					}
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (entityUUID != 0)
+			{
+				ImGui::SameLine();
+				ImGui::PushID(id);
+				if (ImGui::SmallButton("X"))
+				{
+					entityUUID = 0;
+					changed = true;
+				}
+				ImGui::PopID();
+			}
+		};
+
+		if (UI::BeginPropertyTable("IKGeneralTable"))
+		{
+			UI::PropertyLabel("Enabled");
+			if (ImGui::Checkbox("##IKEnabled", &ik.enabled)) changed = true;
+
+			UI::PropertyLabel("Weight");
+			if (ImGui::SliderFloat("##IKWeight", &ik.weight, 0.0f, 1.0f, "%.2f")) changed = true;
+
+			UI::EndPropertyTable();
+		}
+
+		if (ImGui::CollapsingHeader("Foot IK", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			auto& f = ik.footIK;
+			if (UI::BeginPropertyTable("FootIKTable"))
+			{
+				UI::PropertyLabel("Enabled");
+				if (ImGui::Checkbox("##FootIKEnabled", &f.enabled)) changed = true;
+
+				UI::PropertyLabel("Weight");
+				if (ImGui::SliderFloat("##FootIKWeight", &f.weight, 0.0f, 1.0f, "%.2f")) changed = true;
+
+				drawBoneField("Pelvis Bone", "##PelvisBone", f.pelvisBone);
+				drawBoneField("Left Thigh", "##LThigh", f.leftThighBone);
+				drawBoneField("Left Calf", "##LCalf", f.leftCalfBone);
+				drawBoneField("Left Foot", "##LFoot", f.leftFootBone);
+				drawBoneField("Right Thigh", "##RThigh", f.rightThighBone);
+				drawBoneField("Right Calf", "##RCalf", f.rightCalfBone);
+				drawBoneField("Right Foot", "##RFoot", f.rightFootBone);
+
+				UI::PropertyLabel("Pole Offset");
+				if (ImGui::DragFloat3("##FootPoleOffset", &f.poleOffset.x, 0.05f, -5.0f, 5.0f, "%.2f")) changed = true;
+
+				UI::PropertyLabel("Raycast Height");
+				if (ImGui::DragFloat("##RaycastHeight", &f.raycastHeight, 0.02f, 0.05f, 3.0f, "%.2f")) changed = true;
+
+				UI::PropertyLabel("Raycast Distance");
+				if (ImGui::DragFloat("##RaycastDist", &f.raycastDistance, 0.02f, 0.05f, 5.0f, "%.2f")) changed = true;
+
+				UI::PropertyLabel("Foot Height Offset");
+				if (ImGui::DragFloat("##FootHeightOffset", &f.footHeightOffset, 0.005f, -0.5f, 0.5f, "%.3f")) changed = true;
+
+				UI::PropertyLabel("Max Pelvis Offset");
+				if (ImGui::DragFloat("##MaxPelvisOffset", &f.maxPelvisOffset, 0.01f, 0.0f, 1.5f, "%.2f")) changed = true;
+
+				UI::PropertyLabel("Pelvis Smooth");
+				if (ImGui::DragFloat("##PelvisSmooth", &f.pelvisSmoothSpeed, 0.5f, 0.0f, 50.0f, "%.1f")) changed = true;
+
+				UI::PropertyLabel("Foot Smooth");
+				if (ImGui::DragFloat("##FootSmooth", &f.footSmoothSpeed, 0.5f, 0.0f, 50.0f, "%.1f")) changed = true;
+
+				UI::PropertyLabel("Foot Rot Weight");
+				if (ImGui::SliderFloat("##FootRotWeight", &f.footRotationWeight, 0.0f, 1.0f, "%.2f")) changed = true;
+
+				UI::PropertyLabel("Max Foot Angle");
+				if (ImGui::SliderFloat("##MaxFootAngle", &f.maxFootAngleDeg, 0.0f, 85.0f, "%.1f deg")) changed = true;
+
+				UI::EndPropertyTable();
+			}
+		}
+
+		if (ImGui::CollapsingHeader("Two-Bone Chains"))
+		{
+			if (ImGui::Button("+ Add Chain"))
+			{
+				TwoBoneIKChain c;
+				c.name = "Chain " + std::to_string(ik.twoBoneChains.size() + 1);
+				ik.twoBoneChains.push_back(std::move(c));
+				changed = true;
+			}
+
+			int removeIdx = -1;
+			for (int i = 0; i < static_cast<int>(ik.twoBoneChains.size()); ++i)
+			{
+				auto& c = ik.twoBoneChains[i];
+				ImGui::PushID(i);
+				bool open = ImGui::TreeNodeEx("##ChainNode", ImGuiTreeNodeFlags_DefaultOpen, "%s", c.name.empty() ? "Chain" : c.name.c_str());
+				if (open)
+				{
+					if (UI::BeginPropertyTable("TwoBoneChainTable"))
+					{
+						UI::PropertyLabel("Enabled");
+						if (ImGui::Checkbox("##Enabled", &c.enabled)) changed = true;
+
+						UI::PropertyLabel("Name");
+						char nameBuf[64] = {};
+						std::snprintf(nameBuf, sizeof(nameBuf), "%s", c.name.c_str());
+						if (ImGui::InputText("##Name", nameBuf, sizeof(nameBuf)))
+						{
+							c.name = nameBuf;
+							changed = true;
+						}
+
+						drawBoneField("Root Bone", "##RootBone", c.rootBone);
+						drawBoneField("Mid Bone", "##MidBone", c.midBone);
+						drawBoneField("Tip Bone", "##TipBone", c.tipBone);
+
+						drawEntityTargetField("Target Entity", "##TargetEntity", c.targetEntityUUID);
+
+						UI::PropertyLabel("Target Pos");
+						if (ImGui::DragFloat3("##TargetPos", &c.targetPosition.x, 0.05f)) changed = true;
+
+						UI::PropertyLabel("Use Pole");
+						if (ImGui::Checkbox("##UsePole", &c.usePoleVector)) changed = true;
+
+						if (c.usePoleVector)
+						{
+							UI::PropertyLabel("Pole Pos");
+							if (ImGui::DragFloat3("##PolePos", &c.polePosition.x, 0.05f)) changed = true;
+						}
+
+						UI::PropertyLabel("Weight");
+						if (ImGui::SliderFloat("##Weight", &c.weight, 0.0f, 1.0f, "%.2f")) changed = true;
+
+						UI::EndPropertyTable();
+					}
+					if (ImGui::Button("Remove Chain"))
+						removeIdx = i;
+					ImGui::TreePop();
+				}
+				ImGui::PopID();
+			}
+			if (removeIdx >= 0)
+			{
+				ik.twoBoneChains.erase(ik.twoBoneChains.begin() + removeIdx);
+				changed = true;
+			}
+		}
+
+		if (ImGui::CollapsingHeader("Look-At IK"))
+		{
+			auto& la = ik.lookAt;
+			if (UI::BeginPropertyTable("LookAtIKTable"))
+			{
+				UI::PropertyLabel("Enabled");
+				if (ImGui::Checkbox("##LookAtEnabled", &la.enabled)) changed = true;
+
+				drawBoneField("Bone", "##LookAtBone", la.boneName);
+
+				drawEntityTargetField("Target Entity", "##LookAtTargetEntity", la.targetEntityUUID);
+
+				UI::PropertyLabel("Target Pos");
+				if (ImGui::DragFloat3("##LookAtTarget", &la.targetPosition.x, 0.05f)) changed = true;
+
+				UI::PropertyLabel("Forward Axis");
+				if (ImGui::DragFloat3("##LookAtFwd", &la.forwardAxis.x, 0.05f, -1.0f, 1.0f, "%.2f")) changed = true;
+
+				UI::PropertyLabel("Max Angle");
+				if (ImGui::SliderFloat("##LookAtMaxAngle", &la.maxAngleDeg, 0.0f, 179.0f, "%.1f deg")) changed = true;
+
+				UI::PropertyLabel("Max Distance");
+				if (ImGui::DragFloat("##LookAtMaxDist", &la.maxDistance, 0.1f, 0.0f, 100.0f, "%.1f")) changed = true;
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = unlimited");
+
+				UI::PropertyLabel("Smooth Speed");
+				if (ImGui::DragFloat("##LookAtSmooth", &la.smoothSpeed, 0.5f, 0.0f, 50.0f, "%.1f")) changed = true;
+
+				UI::PropertyLabel("Weight");
+				if (ImGui::SliderFloat("##LookAtWeight", &la.weight, 0.0f, 1.0f, "%.2f")) changed = true;
+
+				UI::EndPropertyTable();
+			}
+		}
+
+		if (changed)
+		{
+			if (Scene* s = InspectorContext::GetScene())
+				s->SetDirty(true);
+		}
+	});
+
+	UI::DrawComponent<BoneAttachmentComponent>("Bone Attachment", registry, selectedEntity, [&registry, selectedEntity](BoneAttachmentComponent& attach)
+	{
+		bool changed = false;
+		Scene* curScene = InspectorContext::GetScene();
+		Ref<SkeletonAsset> targetSkelAsset;
+		if (curScene && attach.targetEntityUUID != 0)
+		{
+			entt::entity targetEnt = curScene->GetEntityByUUID(EntityUUID(attach.targetEntityUUID));
+			if (targetEnt != entt::null && registry.valid(targetEnt))
+			{
+				if (auto* targetSkel = registry.try_get<SkeletonComponent>(targetEnt))
+					targetSkelAsset = targetSkel->GetSkeleton();
+			}
+		}
+
+		if (UI::BeginPropertyTable("BoneAttachmentTable"))
+		{
+			UI::PropertyLabel("Enabled");
+			if (ImGui::Checkbox("##AttachEnabled", &attach.enabled)) changed = true;
+
+			UI::PropertyLabel("Target Entity");
+			std::string preview = "<None>";
+			if (curScene && attach.targetEntityUUID != 0)
+			{
+				entt::entity e = curScene->GetEntityByUUID(EntityUUID(attach.targetEntityUUID));
+				if (e != entt::null && registry.valid(e))
+				{
+					if (auto* tag = registry.try_get<TagComponent>(e))
+						preview = tag->tag;
+					else
+						preview = std::to_string(attach.targetEntityUUID);
+				}
+			}
+			if (ImGui::BeginCombo("##AttachTargetEntity", preview.c_str()))
+			{
+				if (ImGui::Selectable("<None>", attach.targetEntityUUID == 0))
+				{
+					attach.targetEntityUUID = 0;
+					changed = true;
+				}
+				auto view = registry.view<UUIDComponent>();
+				for (auto e : view)
+				{
+					uint64_t uuid = static_cast<uint64_t>(view.get<UUIDComponent>(e).uuid);
+					std::string name = std::to_string(uuid);
+					if (auto* tag = registry.try_get<TagComponent>(e))
+						name = tag->tag;
+					bool selected = (attach.targetEntityUUID == uuid);
+					ImGui::PushID(static_cast<int>(uuid & 0x7FFFFFFF));
+					if (ImGui::Selectable(name.c_str(), selected))
+					{
+						attach.targetEntityUUID = uuid;
+						changed = true;
+					}
+					if (selected)
+						ImGui::SetItemDefaultFocus();
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_DRAG"))
+				{
+					if (payload->DataSize == sizeof(entt::entity))
+					{
+						entt::entity dropped = *static_cast<const entt::entity*>(payload->Data);
+						if (registry.valid(dropped))
+						{
+							if (auto* u = registry.try_get<UUIDComponent>(dropped))
+							{
+								attach.targetEntityUUID = static_cast<uint64_t>(u->uuid);
+								changed = true;
+							}
+						}
+					}
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (attach.targetEntityUUID != 0)
+			{
+				ImGui::SameLine();
+				if (ImGui::SmallButton("X##AttachTargetClear"))
+				{
+					attach.targetEntityUUID = 0;
+					changed = true;
+				}
+			}
+
+			UI::PropertyLabel("Bone");
+			if (targetSkelAsset && targetSkelAsset->IsValid())
+			{
+				const char* bonePreview = attach.boneName.empty() ? "<None>" : attach.boneName.c_str();
+				if (ImGui::BeginCombo("##AttachBone", bonePreview))
+				{
+					if (ImGui::Selectable("<None>", attach.boneName.empty()))
+					{
+						attach.boneName.clear();
+						changed = true;
+					}
+					uint32_t count = targetSkelAsset->GetBoneCount();
+					for (uint32_t i = 0; i < count; ++i)
+					{
+						const std::string& bName = targetSkelAsset->GetBoneName(i);
+						bool selected = (attach.boneName == bName);
+						if (ImGui::Selectable(bName.c_str(), selected))
+						{
+							attach.boneName = bName;
+							changed = true;
+						}
+						if (selected)
+							ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+			}
+			else
+			{
+				char buf[128] = {};
+				std::snprintf(buf, sizeof(buf), "%s", attach.boneName.c_str());
+				if (ImGui::InputText("##AttachBone", buf, sizeof(buf)))
+				{
+					attach.boneName = buf;
+					changed = true;
+				}
+			}
+
+			UI::PropertyLabel("Inherit Scale");
+			if (ImGui::Checkbox("##AttachInheritScale", &attach.inheritScale)) changed = true;
+
+			UI::EndPropertyTable();
+		}
+
+		if (ImGui::Button("Snap to Bone"))
+		{
+			if (auto* tc = registry.try_get<TransformComponent>(selectedEntity))
+			{
+				tc->ResetPosition();
+				tc->ResetRotation();
+				changed = true;
+			}
+		}
+
 		if (changed)
 		{
 			if (Scene* s = InspectorContext::GetScene())

@@ -2,13 +2,19 @@
 #include "Animation/AnimationSystem.h"
 #include "Animation/BonePropertyTrack.h"
 #include "Animation/SpringBoneSolver.h"
+#include "Animation/IKSolver.h"
 #include "Scene/Components/SpringBoneComponent.h"
+#include "Scene/Components/IKComponent.h"
+#include "Scene/Components/BoneAttachmentComponent.h"
+#include "Physics/PhysicsSystem.h"
 #include "Asset/AssetManager.h"
 #include "Scene/Components/AnimatorComponent.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/SkeletonComponent.h"
 #include "Scene/Components/SceneTreeComponent.h"
 #include "Scene/Components/TagComponent.h"
+#include "Scene/Components/MeshRendererComponent.h"
+#include "Scene/Components/SkeletalMeshRendererComponent.h"
 #include "Scene/Scene.h"
 #include <glm/gtx/transform.hpp>
 #include <algorithm>
@@ -18,6 +24,44 @@
 namespace rv {
 
 namespace {
+
+void UpdateAttachedBounds(entt::registry& reg, entt::entity entity, const glm::mat4& worldMatrix)
+{
+    if (auto* mr = reg.try_get<MeshRendererComponent>(entity))
+    {
+        if (mr->localAABB.IsValid())
+            mr->worldAABB = mr->localAABB.CalculateWorldAABB(worldMatrix);
+    }
+    if (auto* smr = reg.try_get<SkeletalMeshRendererComponent>(entity))
+    {
+        if (smr->localAABB.IsValid())
+            smr->worldAABB = smr->localAABB.CalculateWorldAABB(worldMatrix);
+    }
+}
+
+void PropagateWorldMatrixToChildren(entt::registry& reg, entt::entity entity, const glm::mat4& parentWorld)
+{
+    auto* tree = reg.try_get<SceneTreeComponent>(entity);
+    if (!tree)
+        return;
+
+    for (entt::entity child : tree->children)
+    {
+        if (!reg.valid(child))
+            continue;
+        if (auto* childTc = reg.try_get<TransformComponent>(child))
+        {
+            glm::mat4 childWorld = parentWorld * childTc->GetLocalMatrix();
+            childTc->SetWorldMatrix(childWorld);
+            UpdateAttachedBounds(reg, child, childWorld);
+            PropagateWorldMatrixToChildren(reg, child, childWorld);
+        }
+        else
+        {
+            PropagateWorldMatrixToChildren(reg, child, parentWorld);
+        }
+    }
+}
 
 struct PlaybackStepResult
 {
@@ -653,6 +697,12 @@ void AnimationSystem::Update(float dt)
         if (auto* tc = reg.try_get<TransformComponent>(entity))
             worldMat = tc->GetWorldMatrix();
 
+        if (auto* ikComp = reg.try_get<IKComponent>(entity))
+        {
+            Physics::PhysicsWorld* physWorld = &m_Scene.GetPhysicsSystem().GetPhysicsWorld();
+            IKSolver::Update(skel, *ikComp, worldMat, entity, &m_Scene, physWorld, dt);
+        }
+
         SpringBoneEvalSettings evalSettings;
         if (auto* sbComp = reg.try_get<SpringBoneComponent>(entity))
         {
@@ -665,6 +715,51 @@ void AnimationSystem::Update(float dt)
 
         SpringBoneSolver::Update(skel, worldMat, dt, evalSettings);
         UpdateSkeletonBones(skel);
+    }
+
+    auto attachView = reg.view<BoneAttachmentComponent, TransformComponent>();
+    for (auto entity : attachView)
+    {
+        if (!reg.valid(entity) || !m_Scene.IsEntityActive(entity))
+            continue;
+
+        auto& attach = attachView.get<BoneAttachmentComponent>(entity);
+        if (!attach.enabled || attach.targetEntityUUID == 0 || attach.boneName.empty())
+            continue;
+
+        entt::entity targetEnt = m_Scene.GetEntityByUUID(EntityUUID(attach.targetEntityUUID));
+        if (targetEnt == entt::null || !reg.valid(targetEnt))
+            continue;
+
+        auto* targetSkel = reg.try_get<SkeletonComponent>(targetEnt);
+        auto* targetTc = reg.try_get<TransformComponent>(targetEnt);
+        if (!targetSkel || !targetTc)
+            continue;
+
+        auto skelAsset = targetSkel->GetSkeleton();
+        if (!skelAsset || !skelAsset->IsValid())
+            continue;
+
+        int32_t boneIdx = skelAsset->FindBoneIndex(attach.boneName);
+        if (boneIdx < 0 || static_cast<size_t>(boneIdx) >= targetSkel->modelSpaceMatrices.size())
+            continue;
+
+        glm::mat4 boneWorld = targetTc->GetWorldMatrix() * targetSkel->modelSpaceMatrices[boneIdx];
+        if (!attach.inheritScale)
+        {
+            float lx = glm::length(glm::vec3(boneWorld[0]));
+            float ly = glm::length(glm::vec3(boneWorld[1]));
+            float lz = glm::length(glm::vec3(boneWorld[2]));
+            if (lx > 1e-6f) boneWorld[0] /= lx;
+            if (ly > 1e-6f) boneWorld[1] /= ly;
+            if (lz > 1e-6f) boneWorld[2] /= lz;
+        }
+
+        auto& tc = attachView.get<TransformComponent>(entity);
+        glm::mat4 finalWorld = boneWorld * tc.GetLocalMatrix();
+        tc.SetWorldMatrix(finalWorld);
+        UpdateAttachedBounds(reg, entity, finalWorld);
+        PropagateWorldMatrixToChildren(reg, entity, finalWorld);
     }
 }
 

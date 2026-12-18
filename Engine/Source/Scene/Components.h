@@ -23,6 +23,8 @@
 #include "Scene/Components/SkeletalMeshRendererComponent.h"
 #include "Scene/Components/SkeletonComponent.h"
 #include "Scene/Components/SpringBoneComponent.h"
+#include "Scene/Components/IKComponent.h"
+#include "Scene/Components/BoneAttachmentComponent.h"
 #include "Scene/Components/UIComponents.h"
 #include "Scene/Components/DecalComponent.h"
 #include "Scene/Components/ReflectionProbeComponent.h"

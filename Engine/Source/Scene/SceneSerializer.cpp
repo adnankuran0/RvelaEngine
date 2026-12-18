@@ -109,6 +109,10 @@ namespace
             if (entityJson.contains("UUID"))
             {
                 EntityUUID savedUUID = entityJson["UUID"].get<EntityUUID>();
+                auto& uuidComp = scene.GetComponent<UUIDComponent>(instance);
+                if (uuidComp.uuid != savedUUID)
+                    scene.GetUUIDEntityMap().erase(uuidComp.uuid);
+                uuidComp.uuid = savedUUID;
                 uuidToEntity[savedUUID] = instance.GetHandle();
                 scene.GetUUIDEntityMap()[savedUUID] = instance.GetHandle();
             }
@@ -488,6 +492,10 @@ json SceneSerializer::SerializeEntity(Scene& scene, entt::entity e, bool seriali
         j["SkeletonComponent"] = scene.GetComponent<SkeletonComponent>(e).Serialize();
     if (scene.HasComponent<SpringBoneComponent>(e))
         j["SpringBoneComponent"] = scene.GetComponent<SpringBoneComponent>(e).Serialize();
+    if (scene.HasComponent<IKComponent>(e))
+        j["IKComponent"] = scene.GetComponent<IKComponent>(e).Serialize();
+    if (scene.HasComponent<BoneAttachmentComponent>(e))
+        j["BoneAttachmentComponent"] = scene.GetComponent<BoneAttachmentComponent>(e).Serialize();
 
     if (scene.HasComponent<UICanvasComponent>(e))
         j["UICanvasComponent"] = scene.GetComponent<UICanvasComponent>(e).Serialize();
@@ -669,6 +677,10 @@ void SceneSerializer::DeserializeEntityComponents(Scene& scene, entt::entity han
         scene.AddComponent<SkeletonComponent>(handle).Deserialize(entityJson["SkeletonComponent"]);
     if (entityJson.contains("SpringBoneComponent"))
         scene.AddComponent<SpringBoneComponent>(handle).Deserialize(entityJson["SpringBoneComponent"]);
+    if (entityJson.contains("IKComponent"))
+        scene.AddComponent<IKComponent>(handle).Deserialize(entityJson["IKComponent"]);
+    if (entityJson.contains("BoneAttachmentComponent"))
+        scene.AddComponent<BoneAttachmentComponent>(handle).Deserialize(entityJson["BoneAttachmentComponent"]);
 
     if (entityJson.contains("UICanvasComponent"))
         scene.AddComponent<UICanvasComponent>(handle).Deserialize(entityJson["UICanvasComponent"]);
