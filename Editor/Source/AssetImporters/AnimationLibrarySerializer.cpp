@@ -57,6 +57,10 @@ bool AnimationLibrarySerializer::Save(const Ref<AnimationLibraryAsset>& asset, c
     header.clipCount = static_cast<uint32_t>(clips.size());
     file.write(reinterpret_cast<const char*>(&header), sizeof(header));
 
+    WriteStringBinary(
+        file,
+        asset->GetSourceSkeletonUUID().IsValid() ? asset->GetSourceSkeletonUUID().ToString() : "");
+
     for (const auto& [name, clip] : clips)
     {
         WriteStringBinary(file, clip->name);

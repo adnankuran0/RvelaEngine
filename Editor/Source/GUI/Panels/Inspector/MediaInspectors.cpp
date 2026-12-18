@@ -10,8 +10,12 @@
 #include "GUI/AudioEffectUI.h"
 #include "Scene/Entity.h"
 #include "Scene/Systems/ParticleSystem.h"
+#include "Animation/AnimationRetargeter.h"
+#include "Asset/AssetManager.h"
+#include "AssetImporters/AnimationLibrarySerializer.h"
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -525,6 +529,62 @@ void MediaInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			ImGui::Checkbox("##AutoPlay", &animator.autoplay);
 
 			UI::EndPropertyTable();
+		}
+
+		if (animator.library && registry.any_of<SkeletonComponent>(selectedEntity))
+		{
+			auto& skelComp = registry.get<SkeletonComponent>(selectedEntity);
+			AssetUUID srcSkelUUID = animator.library->GetSourceSkeletonUUID();
+			AssetUUID dstSkelUUID = skelComp.GetSkeletonID();
+
+			if (srcSkelUUID.IsValid() && dstSkelUUID.IsValid() && srcSkelUUID != dstSkelUUID)
+			{
+				auto srcSkel = AssetManager::Get().GetAsset<SkeletonAsset>(srcSkelUUID);
+				auto dstSkel = skelComp.GetSkeleton();
+
+				ImGui::Spacing();
+				if (srcSkel && srcSkel->IsHumanoid() && dstSkel && dstSkel->IsHumanoid())
+				{
+					ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.3f, 1.0f), "Retargeting: Active (Humanoid)");
+					if (ImGui::Button("Bake Retargeted Library", ImVec2(-FLT_MIN, 24.0f)))
+					{
+						std::filesystem::path srcLibPath = EditorUtils::GetAssetSourcePath(animator.libraryUUID);
+						std::filesystem::path dstSkelPath = EditorUtils::GetAssetSourcePath(dstSkelUUID);
+						if (!srcLibPath.empty())
+						{
+							std::string suffix = dstSkelPath.empty() ? "Retargeted" : dstSkelPath.stem().string();
+							std::filesystem::path outPath = srcLibPath.parent_path() /
+								(srcLibPath.stem().string() + "_" + suffix + ".ranimlib");
+
+							auto& assetReg = AssetManager::Get().GetRegistry();
+							AssetMeta meta = assetReg.GetOrCreateMeta(outPath);
+							meta.importerID = "AnimationLibraryLoader";
+
+							auto bakedLib = AnimationRetargeter::BakeLibrary(
+								animator.library, srcSkel, dstSkel, meta.uuid, 30.0f);
+
+							if (bakedLib && AnimationLibrarySerializer::Save(bakedLib, outPath))
+							{
+								assetReg.SaveMeta(outPath, meta);
+								assetReg.RegisterSubAsset(meta.uuid, outPath, "AnimationLibraryLoader");
+								LOG_INFO("Baked retargeted animation library: {}", outPath.string());
+							}
+							else
+							{
+								LOG_ERROR("Failed to bake retargeted animation library: {}", outPath.string());
+							}
+						}
+						else
+						{
+							LOG_ERROR("Cannot determine source path for animation library.");
+						}
+					}
+				}
+				else
+				{
+					ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1.0f), "Retargeting: Inactive (Non-Humanoid Skeleton)");
+				}
+			}
 		}
 	});
 }

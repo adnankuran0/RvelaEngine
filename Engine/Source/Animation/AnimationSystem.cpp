@@ -262,6 +262,31 @@ const std::vector<int32_t>* AnimationSystem::GetOrBuildBoneCache(
     return &inserted->second;
 }
 
+const RetargetPlan* AnimationSystem::GetOrBuildRetargetPlan(
+    const Animation::AnimationClip& clip,
+    const SkeletonComponent& skel)
+{
+    if (!clip.sourceSkeletonUUID.IsValid())
+        return nullptr;
+
+    AssetUUID dstSkelID = skel.GetSkeletonID();
+    if (!dstSkelID.IsValid() || clip.sourceSkeletonUUID == dstSkelID)
+        return nullptr;
+
+    ClipSkeletonKey key{ &clip, dstSkelID };
+    if (auto it = m_RetargetCache.find(key); it != m_RetargetCache.end())
+        return it->second.valid ? &it->second : nullptr;
+
+    auto srcSkeleton = AssetManager::Get().GetAsset<SkeletonAsset>(clip.sourceSkeletonUUID);
+    auto dstSkeleton = AssetManager::Get().GetAsset<SkeletonAsset>(dstSkelID);
+
+    RetargetPlan plan;
+    AnimationRetargeter::BuildPlan(clip, srcSkeleton, dstSkeleton, plan);
+
+    auto [inserted, _] = m_RetargetCache.emplace(key, std::move(plan));
+    return inserted->second.valid ? &inserted->second : nullptr;
+}
+
 void AnimationSystem::SampleClipPose(
     const Animation::AnimationClip& clip,
     float sampleTime,
@@ -285,6 +310,19 @@ void AnimationSystem::SampleClipPose(
         outPose.bonePositions.clear();
         outPose.boneRotations.clear();
         outPose.boneScales.clear();
+        return;
+    }
+
+    if (const RetargetPlan* retargetPlan = GetOrBuildRetargetPlan(clip, *skel))
+    {
+        AnimationRetargeter::EvaluatePose(
+            *retargetPlan,
+            clip,
+            sampleTime,
+            m_RetargetScratch,
+            outPose.bonePositions,
+            outPose.boneRotations,
+            outPose.boneScales);
         return;
     }
 

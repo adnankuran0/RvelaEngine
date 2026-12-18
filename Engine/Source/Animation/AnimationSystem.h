@@ -1,5 +1,6 @@
 #pragma once
 #include "Animation/AnimationEvent.h"
+#include "Animation/AnimationRetargeter.h"
 #include "Asset/AssetUUID.h"
 #include <entt/entt.h>
 #include <glm/glm.hpp>
@@ -32,6 +33,12 @@ public:
     std::vector<Animation::AnimationDispatchEvent> FlushEvents()
     {
         return std::move(m_EventQueue);
+    }
+
+    void InvalidateRetargetCache()
+    {
+        m_RetargetCache.clear();
+        m_BoneIndexCache.clear();
     }
 
 private:
@@ -73,6 +80,7 @@ private:
     entt::entity ResolveAnimPath(entt::entity root, const std::string& path);
     entt::entity ResolveAnimPathCached(entt::entity root, const std::string& path);
     const std::vector<int32_t>* GetOrBuildBoneCache(const Animation::AnimationClip& clip, const SkeletonComponent& skel);
+    const RetargetPlan* GetOrBuildRetargetPlan(const Animation::AnimationClip& clip, const SkeletonComponent& skel);
 
     void SampleClipPose(
         const Animation::AnimationClip& clip,
@@ -82,8 +90,10 @@ private:
 
     std::vector<Animation::AnimationDispatchEvent> m_EventQueue;
     std::unordered_map<ClipSkeletonKey, std::vector<int32_t>, ClipSkeletonKeyHash> m_BoneIndexCache;
+    std::unordered_map<ClipSkeletonKey, RetargetPlan, ClipSkeletonKeyHash> m_RetargetCache;
     std::unordered_map<entt::entity, std::unordered_map<std::string, entt::entity>> m_PathCache;
 
+    RetargetScratch m_RetargetScratch;
     PoseBuffer m_CurrentPose;
     PoseBuffer m_PreviousPose;
     PoseBuffer m_BlendedPose;

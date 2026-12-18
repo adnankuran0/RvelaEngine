@@ -112,6 +112,13 @@ Ref<Asset> AnimationLibraryLoader::LoadFromMemory(const uint8_t* data, size_t si
 
     auto libraryAsset = CreateRef<AnimationLibraryAsset>(meta.uuid);
 
+    if (header.version >= 3)
+    {
+        std::string srcSkelStr = reader.ReadString();
+        if (!srcSkelStr.empty())
+            libraryAsset->SetSourceSkeletonUUID(AssetUUID::FromString(srcSkelStr));
+    }
+
     for (uint32_t c = 0; c < header.clipCount; ++c)
     {
         std::string clipName = reader.ReadString();
@@ -244,6 +251,7 @@ Ref<Asset> AnimationLibraryLoader::LoadFromMemory(const uint8_t* data, size_t si
             }
         }
 
+        clip->sourceSkeletonUUID = libraryAsset->GetSourceSkeletonUUID();
         libraryAsset->AddClip(clip);
     }
 

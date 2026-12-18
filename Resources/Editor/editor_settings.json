@@ -3,30 +3,30 @@
         "farClip": 1000.0,
         "fov": 75.0,
         "mouseSensitivity": 0.07500000298023224,
-        "movementSpeed": 7.0,
+        "movementSpeed": 1.0,
         "nearClip": 0.10000000149011612,
         "orbitDistance": 2.1967520713806152,
         "orbitTarget": [
-            7.753127574920654,
-            1.1392160654067993,
-            -8.488987922668457
+            -2.087822437286377,
+            1.9202239513397217,
+            0.6174041032791138
         ],
         "orthoSize": 3.5,
-        "pitch": -27.07393455505371,
+        "pitch": -5.1738715171813965,
         "position": [
-            6.985751628875732,
-            1.6183818578720093,
-            -6.487207412719727
+            -2.8552067279815674,
+            2.399395704269409,
+            2.6191930770874023
         ],
         "positionSmoothness": 25.0,
         "projection": 0,
         "sprintSpeed": 5.0,
         "targetPosition": [
-            6.985751628875732,
-            1.6183818578720093,
-            -6.487207412719727
+            -2.8552067279815674,
+            2.399395704269409,
+            2.6191930770874023
         ],
-        "yaw": 1630.703125
+        "yaw": 1759.76904296875
     },
     "panels": {
         "Animator": true,
@@ -43,6 +43,26 @@
         "Viewport": true
     },
     "sceneCameras": {
+        "C:\\Users\\adnan\\Desktop\\AnimTests\\AnimTests\\Assets\\Scenes\\main.rscene": {
+            "orbitDistance": 2.1967520713806152,
+            "orbitTarget": [
+                -2.087822437286377,
+                1.9202239513397217,
+                0.6174041032791138
+            ],
+            "pitch": -5.1738715171813965,
+            "position": [
+                -2.8552067279815674,
+                2.399395704269409,
+                2.6191930770874023
+            ],
+            "targetPosition": [
+                -2.8552067279815674,
+                2.399395704269409,
+                2.6191930770874023
+            ],
+            "yaw": 1759.76904296875
+        },
         "C:\\Users\\adnan\\Desktop\\Kaelen\\Assets\\Scenes\\MainMenu.rscene": {
             "orbitDistance": 3.1650633811950684,
             "orbitTarget": [
@@ -333,7 +353,7 @@
         "drawSceneGizmos": true,
         "drawTransformGizmo": true,
         "enableSnap": false,
-        "gizmoMode": 1,
+        "gizmoMode": 0,
         "selectRootEntity": false,
         "showStatistics": true,
         "snapRotate": 15.0,

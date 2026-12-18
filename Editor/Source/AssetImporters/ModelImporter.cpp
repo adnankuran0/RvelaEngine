@@ -258,7 +258,7 @@ ModelImportResult ModelImporter::ImportModel(
     {
         ReportProgress(0.68f, "Extracting animations...");
         result.animLibUUID = m_AnimationImporter.ImportFromScene(
-            scene, sourcePath, registry, result.boneNameToIndex);
+            scene, sourcePath, registry, result.boneNameToIndex, result.skeletonUUID);
     }
 
     ReportProgress(0.72f, "Extracting meshes...");

@@ -43,7 +43,8 @@ AssetUUID AnimationImporter::ImportFromScene(
     const aiScene* scene,
     const std::filesystem::path& modelPath,
     AssetRegistry& registry,
-    const std::unordered_map<std::string, int32_t>& boneNameToIndex)
+    const std::unordered_map<std::string, int32_t>& boneNameToIndex,
+    AssetUUID sourceSkeletonUUID)
 {
     if (!scene || scene->mNumAnimations == 0)
         return AssetUUID::Invalid();
@@ -55,6 +56,7 @@ AssetUUID AnimationImporter::ImportFromScene(
     meta.importerID = "AnimationLibraryLoader";
 
     auto libraryAsset = CreateRef<AnimationLibraryAsset>(meta.uuid);
+    libraryAsset->SetSourceSkeletonUUID(sourceSkeletonUUID);
 
     for (unsigned int i = 0; i < scene->mNumAnimations; ++i)
     {
@@ -63,6 +65,7 @@ AssetUUID AnimationImporter::ImportFromScene(
         if (clipName.empty()) clipName = "Clip_" + std::to_string(i);
 
         auto clip = std::make_shared<Animation::AnimationClip>(clipName);
+        clip->sourceSkeletonUUID = sourceSkeletonUUID;
         float ticksPerSecond = anim->mTicksPerSecond != 0.0 ? static_cast<float>(anim->mTicksPerSecond) : 25.0f;
         clip->duration = static_cast<float>(anim->mDuration / ticksPerSecond);
 

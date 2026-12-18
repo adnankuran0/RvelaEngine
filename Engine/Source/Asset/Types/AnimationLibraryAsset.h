@@ -21,7 +21,11 @@ public:
     void AddClip(const std::shared_ptr<Animation::AnimationClip>& clip)
     {
         if (clip)
+        {
+            if (!clip->sourceSkeletonUUID.IsValid() && m_SourceSkeletonUUID.IsValid())
+                clip->sourceSkeletonUUID = m_SourceSkeletonUUID;
             m_Clips[clip->name] = clip;
+        }
     }
 
     void RemoveClip(const std::string& name)
@@ -41,11 +45,23 @@ public:
 
     bool IsValid() const { return !m_Clips.empty(); }
 
+    AssetUUID GetSourceSkeletonUUID() const { return m_SourceSkeletonUUID; }
+    void SetSourceSkeletonUUID(AssetUUID uuid)
+    {
+        m_SourceSkeletonUUID = uuid;
+        for (auto& [name, clip] : m_Clips)
+        {
+            if (clip)
+                clip->sourceSkeletonUUID = uuid;
+        }
+    }
+
 private:
     friend class AnimationLibraryLoader;
     friend class AnimationLibrarySerializer;
 
     std::unordered_map<std::string, std::shared_ptr<Animation::AnimationClip>> m_Clips;
+    AssetUUID m_SourceSkeletonUUID = AssetUUID::Invalid();
 };
 
 }

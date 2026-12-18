@@ -85,6 +85,25 @@ bool SkeletonSerializer::Save(const Ref<SkeletonAsset>& asset, const std::filesy
     }
     j["bones"] = std::move(bones);
 
+    const auto& humanoid = asset->GetHumanoidProfile();
+    if (humanoid.GetMappedBoneCount() > 0)
+    {
+        json humanoidJson;
+        humanoidJson["autoTPoseCalibration"] = humanoid.autoTPoseCalibration;
+        json boneMapJson = json::object();
+        for (size_t i = 0; i < HumanoidProfile::BoneCount; ++i)
+        {
+            int32_t boneIdx = humanoid.boneIndices[i];
+            if (boneIdx >= 0)
+            {
+                auto hb = static_cast<HumanoidBone>(i);
+                boneMapJson[HumanoidProfile::GetHumanoidBoneName(hb)] = boneIdx;
+            }
+        }
+        humanoidJson["bones"] = std::move(boneMapJson);
+        j["humanoid"] = std::move(humanoidJson);
+    }
+
     std::ofstream file(path);
     if (!file)
     {
@@ -131,6 +150,7 @@ bool SkeletonSerializer::Load(const Ref<SkeletonAsset>& asset, const std::filesy
     asset->m_BindRotations.clear();
     asset->m_BindScales.clear();
     asset->m_InverseBindMatrices.clear();
+    asset->m_HumanoidProfile.Reset();
 
     int32_t index = 0;
     for (const auto& b : bones)
@@ -161,5 +181,36 @@ bool SkeletonSerializer::Load(const Ref<SkeletonAsset>& asset, const std::filesy
         ++index;
     }
 
-    return asset->IsValid();
+    if (!asset->IsValid())
+        return false;
+
+    if (j.contains("humanoid") && j["humanoid"].is_object())
+    {
+        const auto& humanoidJson = j["humanoid"];
+        HumanoidProfile profile;
+        profile.autoTPoseCalibration = humanoidJson.value("autoTPoseCalibration", true);
+
+        if (humanoidJson.contains("bones") && humanoidJson["bones"].is_object())
+        {
+            const int32_t boneCount = static_cast<int32_t>(asset->GetBoneCount());
+            for (const auto& [key, val] : humanoidJson["bones"].items())
+            {
+                HumanoidBone hb{};
+                if (val.is_number_integer() && HumanoidProfile::TryParseHumanoidBoneName(key, hb))
+                {
+                    int32_t idx = val.get<int32_t>();
+                    if (idx >= 0 && idx < boneCount)
+                        profile.boneIndices[static_cast<size_t>(hb)] = idx;
+                }
+            }
+        }
+        profile.RecomputeValidity();
+        asset->SetHumanoidProfile(profile);
+    }
+    else
+    {
+        asset->SetHumanoidProfile(HumanoidProfile::AutoDetect(*asset));
+    }
+
+    return true;
 }

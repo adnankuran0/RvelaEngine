@@ -7,6 +7,9 @@
 #include "EditorUtils.h"
 #include "Scene/Entity.h"
 #include "Scene/Components/VisibilityRangeComponent.h"
+#include "Animation/AnimationSystem.h"
+#include "Animation/HumanoidProfile.h"
+#include "AssetImporters/SkeletonSerializer.h"
 #include <filesystem>
 #include <vector>
 #include <string>
@@ -358,6 +361,15 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				UI::PropertyLabel("Skinning Palette");
 				ImGui::Text("%zu / 100 matrices", skelComp.skinningPalette.size());
 
+				UI::PropertyLabel("Humanoid Rig");
+				const auto& humanoid = skelAsset->GetHumanoidProfile();
+				if (humanoid.isHumanoid)
+					ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.3f, 1.0f), "Humanoid (%zu / %zu bones)",
+						humanoid.GetMappedBoneCount(), HumanoidProfile::BoneCount);
+				else
+					ImGui::TextDisabled("Non-Humanoid (%zu / %zu bones)",
+						humanoid.GetMappedBoneCount(), HumanoidProfile::BoneCount);
+
 				UI::EndPropertyTable();
 			}
 
@@ -365,6 +377,80 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			if (ImGui::Button("Reset to Bind Pose", ImVec2(-FLT_MIN, 24.0f)))
 			{
 				skelComp.InitFromAsset();
+			}
+
+			if (ImGui::CollapsingHeader("Humanoid Mapping"))
+			{
+				auto& profile = skelAsset->GetHumanoidProfile();
+				if (ImGui::Checkbox("Auto T-Pose Calibration", &profile.autoTPoseCalibration))
+				{
+					scene.GetAnimationSystem().InvalidateRetargetCache();
+				}
+
+				float halfW = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+				if (ImGui::Button("Auto Detect", ImVec2(halfW, 24.0f)))
+				{
+					bool keepTPose = profile.autoTPoseCalibration;
+					profile = HumanoidProfile::AutoDetect(*skelAsset);
+					profile.autoTPoseCalibration = keepTPose;
+					scene.GetAnimationSystem().InvalidateRetargetCache();
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Save .rskeleton", ImVec2(halfW, 24.0f)))
+				{
+					std::filesystem::path skelPath = EditorUtils::GetAssetSourcePath(skelComp.GetSkeletonID());
+					if (!skelPath.empty() && SkeletonSerializer::Save(skelAsset, skelPath))
+					{
+						LOG_INFO("Saved skeleton humanoid mapping: {}", skelPath.string());
+					}
+					else
+					{
+						LOG_ERROR("Failed to save .rskeleton for UUID: {}", skelComp.GetSkeletonID().ToString());
+					}
+				}
+
+				ImGui::BeginChild("HumanoidMappingRegion", ImVec2(-FLT_MIN, 220.0f), true);
+				const uint32_t boneCount = skelAsset->GetBoneCount();
+				if (UI::BeginPropertyTable("HumanoidBonesTable"))
+				{
+					for (size_t hbIdx = 0; hbIdx < HumanoidProfile::BoneCount; ++hbIdx)
+					{
+						auto hb = static_cast<HumanoidBone>(hbIdx);
+						const char* hbName = HumanoidProfile::GetHumanoidBoneName(hb);
+						int32_t currentIdx = profile.GetBoneIndex(hb);
+						std::string currentBoneName = (currentIdx >= 0 && static_cast<uint32_t>(currentIdx) < boneCount)
+							? skelAsset->GetBoneName(static_cast<uint32_t>(currentIdx))
+							: "<None>";
+
+						UI::PropertyLabel(hbName);
+						ImGui::PushID(static_cast<int>(hbIdx));
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						if (ImGui::BeginCombo("##BoneSlot", currentBoneName.c_str()))
+						{
+							if (ImGui::Selectable("<None>", currentIdx < 0))
+							{
+								profile.SetBoneIndex(hb, -1);
+								scene.GetAnimationSystem().InvalidateRetargetCache();
+							}
+							for (uint32_t b = 0; b < boneCount; ++b)
+							{
+								bool isSelected = (currentIdx == static_cast<int32_t>(b));
+								const std::string& bName = skelAsset->GetBoneName(b);
+								if (ImGui::Selectable(bName.c_str(), isSelected))
+								{
+									profile.SetBoneIndex(hb, static_cast<int32_t>(b));
+									scene.GetAnimationSystem().InvalidateRetargetCache();
+								}
+								if (isSelected)
+									ImGui::SetItemDefaultFocus();
+							}
+							ImGui::EndCombo();
+						}
+						ImGui::PopID();
+					}
+					UI::EndPropertyTable();
+				}
+				ImGui::EndChild();
 			}
 
 			if (ImGui::CollapsingHeader("Bone Hierarchy"))

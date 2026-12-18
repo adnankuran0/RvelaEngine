@@ -14,6 +14,7 @@ AnimationClip::AnimationClip(const AnimationClip& other)
     : name(other.name),
     duration(other.duration),
     loopMode(other.loopMode),
+    sourceSkeletonUUID(other.sourceSkeletonUUID),
     positionTrack(other.positionTrack),
     rotationTrack(other.rotationTrack),
     scaleTrack(other.scaleTrack),

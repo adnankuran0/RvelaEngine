@@ -92,6 +92,34 @@ Ref<Asset> SkeletonLoader::ParseSkeleton(const json& j, const AssetMeta& meta, c
     if (!asset->IsValid())
         return nullptr;
 
+    if (j.contains("humanoid") && j["humanoid"].is_object())
+    {
+        const auto& humanoidJson = j["humanoid"];
+        HumanoidProfile profile;
+        profile.autoTPoseCalibration = humanoidJson.value("autoTPoseCalibration", true);
+
+        if (humanoidJson.contains("bones") && humanoidJson["bones"].is_object())
+        {
+            const int32_t boneCount = static_cast<int32_t>(asset->GetBoneCount());
+            for (const auto& [key, val] : humanoidJson["bones"].items())
+            {
+                HumanoidBone hb{};
+                if (val.is_number_integer() && HumanoidProfile::TryParseHumanoidBoneName(key, hb))
+                {
+                    int32_t idx = val.get<int32_t>();
+                    if (idx >= 0 && idx < boneCount)
+                        profile.boneIndices[static_cast<size_t>(hb)] = idx;
+                }
+            }
+        }
+        profile.RecomputeValidity();
+        asset->SetHumanoidProfile(profile);
+    }
+    else
+    {
+        asset->SetHumanoidProfile(HumanoidProfile::AutoDetect(*asset));
+    }
+
     return asset;
 }
 

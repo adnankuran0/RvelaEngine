@@ -23,7 +23,8 @@ public:
         const aiScene* scene,
         const std::filesystem::path& modelPath,
         AssetRegistry& registry,
-        const std::unordered_map<std::string, int32_t>& boneNameToIndex);
+        const std::unordered_map<std::string, int32_t>& boneNameToIndex,
+        AssetUUID sourceSkeletonUUID = AssetUUID::Invalid());
 
     std::string GetDefaultSettings() const override { return ""; }
 };

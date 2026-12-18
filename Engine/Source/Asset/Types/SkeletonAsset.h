@@ -1,5 +1,6 @@
 #pragma once
 #include "Asset/Asset.h"
+#include "Animation/HumanoidProfile.h"
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -30,6 +31,11 @@ public:
     const glm::vec3& GetBindScale(uint32_t i) const { return m_BindScales[i]; }
     const glm::mat4& GetInverseBindMatrix(uint32_t i) const { return m_InverseBindMatrices[i]; }
 
+    const HumanoidProfile& GetHumanoidProfile() const { return m_HumanoidProfile; }
+    HumanoidProfile& GetHumanoidProfile() { return m_HumanoidProfile; }
+    void SetHumanoidProfile(const HumanoidProfile& profile) { m_HumanoidProfile = profile; }
+    bool IsHumanoid() const { return m_HumanoidProfile.isHumanoid; }
+
 private:
     friend class SkeletonLoader;
     friend class SkeletonSerializer;
@@ -44,6 +50,7 @@ private:
     std::vector<glm::vec3> m_BindScales;
 
     std::vector<glm::mat4> m_InverseBindMatrices;
+    HumanoidProfile m_HumanoidProfile;
 };
 
 }
