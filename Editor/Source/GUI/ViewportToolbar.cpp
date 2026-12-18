@@ -504,6 +504,8 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         if (ImGui::Checkbox("Draw Colliders", &debugSettings.drawColliders)) overlaysChanged = true;
         if (ImGui::Checkbox("Draw Bounding Boxes", &debugSettings.drawBoundingBoxes)) overlaysChanged = true;
         if (ImGui::Checkbox("Draw LOD Levels", &debugSettings.drawLODLevels)) overlaysChanged = true;
+        if (ImGui::Checkbox("Draw Skeleton", &debugSettings.drawSkeleton)) overlaysChanged = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Draw bones, spring bone chains and body colliders of the selected skeleton");
 
         ImGui::Spacing();
         ImGui::TextDisabled("Statistics");

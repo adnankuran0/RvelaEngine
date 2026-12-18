@@ -10,6 +10,7 @@
 #include "Renderer/ShaderManager.h"
 #include "Render/IconLibrary.h"
 #include "EditorSelection.h"
+#include "Animation/AnimationSystem.h"
 #include <unordered_set>
 
 using namespace rv;
@@ -57,6 +58,7 @@ void GizmoPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     DrawSpotLightCone(ctx, frame);
     DrawDecalGizmo(ctx, frame);
     DrawReflectionProbeGizmo(ctx, frame);
+    DrawSkeleton(ctx, frame);
 
     DrawEditorIconsVisual(ctx, frame);
     DrawEditorIconsPicking(ctx, frame);
@@ -747,6 +749,239 @@ void GizmoPass::DrawSelectionAABB(const RenderContext& ctx, RenderFrame& frame)
     DebugRenderer::Get().EndFrame(editorViewProj);
 
     glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+namespace {
+
+void DrawWireCircle(const glm::vec3& center, const glm::vec3& axisU, const glm::vec3& axisV, float radius, const glm::vec4& color, int segments = 20)
+{
+    constexpr float twoPi = 6.28318530718f;
+    glm::vec3 prev = center + axisU * radius;
+    for (int i = 1; i <= segments; ++i)
+    {
+        float a = (static_cast<float>(i) / static_cast<float>(segments)) * twoPi;
+        glm::vec3 next = center + (axisU * std::cos(a) + axisV * std::sin(a)) * radius;
+        DebugRenderer::Get().DrawLine(prev, next, color);
+        prev = next;
+    }
+}
+
+void DrawWireSphere(const glm::vec3& center, float radius, const glm::vec4& color)
+{
+    if (radius <= 1e-5f)
+        return;
+    DrawWireCircle(center, glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), radius, color);
+    DrawWireCircle(center, glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), radius, color);
+    DrawWireCircle(center, glm::vec3(0, 1, 0), glm::vec3(0, 0, 1), radius, color);
+}
+
+void DrawWireCapsule(const glm::vec3& p0, const glm::vec3& p1, float radius, const glm::vec4& color)
+{
+    if (radius <= 1e-5f)
+        return;
+
+    glm::vec3 dir = p1 - p0;
+    float len = glm::length(dir);
+    if (len < 1e-5f)
+    {
+        DrawWireSphere(p0, radius, color);
+        return;
+    }
+
+    glm::vec3 up = dir / len;
+    glm::vec3 ref = (std::abs(up.y) < 0.99f) ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+    glm::vec3 right = glm::normalize(glm::cross(ref, up));
+    glm::vec3 forward = glm::normalize(glm::cross(up, right));
+
+    DrawWireCircle(p0, right, forward, radius, color);
+    DrawWireCircle(p1, right, forward, radius, color);
+
+    DebugRenderer::Get().DrawLine(p0 + right * radius, p1 + right * radius, color);
+    DebugRenderer::Get().DrawLine(p0 - right * radius, p1 - right * radius, color);
+    DebugRenderer::Get().DrawLine(p0 + forward * radius, p1 + forward * radius, color);
+    DebugRenderer::Get().DrawLine(p0 - forward * radius, p1 - forward * radius, color);
+
+    constexpr int halfSegs = 10;
+    constexpr float pi = 3.14159265359f;
+    auto drawHalfArc = [&](const glm::vec3& c, const glm::vec3& u, const glm::vec3& v) {
+        glm::vec3 prev = c + u * radius;
+        for (int i = 1; i <= halfSegs; ++i)
+        {
+            float a = (static_cast<float>(i) / static_cast<float>(halfSegs)) * pi;
+            glm::vec3 next = c + (u * std::cos(a) + v * std::sin(a)) * radius;
+            DebugRenderer::Get().DrawLine(prev, next, color);
+            prev = next;
+        }
+    };
+    drawHalfArc(p0, right, -up);
+    drawHalfArc(p0, forward, -up);
+    drawHalfArc(p1, right, up);
+    drawHalfArc(p1, forward, up);
+}
+
+}
+
+void GizmoPass::DrawSkeleton(const RenderContext& ctx, RenderFrame& frame)
+{
+    if (!DebugRenderer::Get().GetSettings().drawSkeleton)
+        return;
+
+    entt::entity selectedEntity = EditorSelection::Get().GetPrimary();
+    if (selectedEntity == entt::null || !ctx.scene)
+        return;
+
+    auto& reg = ctx.scene->GetRegistry();
+    if (!reg.valid(selectedEntity) || !reg.all_of<SkeletonComponent, TransformComponent>(selectedEntity))
+        return;
+
+    auto& skel = reg.get<SkeletonComponent>(selectedEntity);
+    auto skelAsset = skel.GetSkeleton();
+    if (!skelAsset || !skelAsset->IsValid())
+        return;
+
+    const auto& springBones = skelAsset->GetSpringBoneProfile();
+
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
+    if (!finalFboRes || !depthTexRes)
+        return;
+
+    uint32_t boneCount = skelAsset->GetBoneCount();
+    if (skel.modelSpaceMatrices.size() != boneCount)
+        AnimationSystem::UpdateSkeletonBones(skel);
+    if (skel.modelSpaceMatrices.size() != boneCount)
+        return;
+
+    const glm::mat4 entityWorldMat = reg.get<TransformComponent>(selectedEntity).GetWorldMatrix();
+    float entityScale = std::max({
+        glm::length(glm::vec3(entityWorldMat[0])),
+        glm::length(glm::vec3(entityWorldMat[1])),
+        glm::length(glm::vec3(entityWorldMat[2])),
+        1e-4f
+    });
+
+    glBindFramebuffer(GL_FRAMEBUFFER, finalFboRes->id);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexRes->id, 0);
+    glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
+
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    DebugRenderer::Get().BeginFrame();
+
+    const glm::vec4 boneLineColor(0.85f, 0.85f, 0.9f, 0.8f);
+    const glm::vec4 jointColor(1.0f, 0.75f, 0.2f, 0.9f);
+    const float jointSize = 0.008f * entityScale;
+    for (uint32_t i = 0; i < boneCount; ++i)
+    {
+        glm::vec3 joint = glm::vec3((entityWorldMat * skel.modelSpaceMatrices[i])[3]);
+
+        int32_t parentIdx = skelAsset->GetParentIndex(i);
+        if (parentIdx >= 0 && static_cast<uint32_t>(parentIdx) < boneCount)
+        {
+            glm::vec3 parentJoint = glm::vec3((entityWorldMat * skel.modelSpaceMatrices[parentIdx])[3]);
+            DebugRenderer::Get().DrawLine(parentJoint, joint, boneLineColor);
+        }
+
+        DebugRenderer::Get().DrawLine(joint - glm::vec3(jointSize, 0, 0), joint + glm::vec3(jointSize, 0, 0), jointColor);
+        DebugRenderer::Get().DrawLine(joint - glm::vec3(0, jointSize, 0), joint + glm::vec3(0, jointSize, 0), jointColor);
+        DebugRenderer::Get().DrawLine(joint - glm::vec3(0, 0, jointSize), joint + glm::vec3(0, 0, jointSize), jointColor);
+    }
+
+    const glm::vec4 colliderColor(0.15f, 0.95f, 0.85f, 0.9f);
+    for (const auto& col : springBones.colliders)
+    {
+        if (!col.enabled || col.radius <= 0.0f)
+            continue;
+
+        glm::mat4 colMat = entityWorldMat;
+        if (!col.boneName.empty())
+        {
+            int32_t bIdx = skelAsset->FindBoneIndex(col.boneName);
+            if (bIdx >= 0 && static_cast<uint32_t>(bIdx) < boneCount)
+                colMat = entityWorldMat * skel.modelSpaceMatrices[bIdx];
+        }
+
+        float colScale = std::max({
+            glm::length(glm::vec3(colMat[0])),
+            glm::length(glm::vec3(colMat[1])),
+            glm::length(glm::vec3(colMat[2])),
+            1e-4f
+        });
+
+        glm::vec3 p0 = glm::vec3(colMat * glm::vec4(col.offset, 1.0f));
+        if (col.type == SpringColliderType::Sphere)
+        {
+            DrawWireSphere(p0, col.radius * colScale, colliderColor);
+        }
+        else
+        {
+            glm::vec3 p1 = glm::vec3(colMat * glm::vec4(col.endOffset, 1.0f));
+            DrawWireCapsule(p0, p1, col.radius * colScale, colliderColor);
+        }
+    }
+
+    if (springBones.enabled)
+    {
+        std::vector<int32_t> firstChild(boneCount, -1);
+        for (uint32_t i = 0; i < boneCount; ++i)
+        {
+            int32_t p = skelAsset->GetParentIndex(i);
+            if (p >= 0 && static_cast<uint32_t>(p) < boneCount && firstChild[p] < 0)
+                firstChild[p] = static_cast<int32_t>(i);
+        }
+
+        const glm::vec4 boneColor(1.0f, 0.35f, 0.85f, 0.95f);
+        for (const auto& grp : springBones.groups)
+        {
+            if (!grp.enabled || grp.bonePattern.empty())
+                continue;
+
+            std::vector<uint8_t> visited(boneCount, 0);
+            for (uint32_t i = 0; i < boneCount; ++i)
+            {
+                if (SpringBoneGroup::MatchBonePattern(grp.bonePattern, skelAsset->GetBoneName(i)))
+                    visited[i] = 1;
+                else if (grp.includeChildren)
+                {
+                    int32_t p = skelAsset->GetParentIndex(i);
+                    if (p >= 0 && visited[p])
+                        visited[i] = 1;
+                }
+            }
+
+            for (uint32_t i = 0; i < boneCount; ++i)
+            {
+                if (!visited[i])
+                    continue;
+
+                glm::vec3 localTip(0.0f, std::max(grp.tipLength, 0.01f), 0.0f);
+                if (firstChild[i] >= 0)
+                {
+                    glm::vec3 childPos = skelAsset->GetBindPosition(static_cast<uint32_t>(firstChild[i]));
+                    if (glm::length(childPos) > 1e-4f)
+                        localTip = childPos;
+                }
+
+                glm::mat4 boneWorldMat = entityWorldMat * skel.modelSpaceMatrices[i];
+                glm::vec3 origin = glm::vec3(boneWorldMat[3]);
+                glm::vec3 tip = glm::vec3(boneWorldMat * glm::vec4(localTip, 1.0f));
+
+                DebugRenderer::Get().DrawLine(origin, tip, boneColor);
+                DrawWireSphere(tip, grp.collisionRadius * entityScale, boneColor);
+            }
+        }
+    }
+
+    glm::mat4 editorViewProj = ctx.camera->GetProjectionMatrix() * ctx.camera->GetViewMatrix();
+    DebugRenderer::Get().EndFrame(editorViewProj);
+
+    glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
 
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);

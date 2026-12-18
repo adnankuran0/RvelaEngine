@@ -2,6 +2,7 @@
 #include "nlohmann/json.hpp"
 #include "Asset/Types/SkeletonAsset.h"
 #include "Asset/AssetUUID.h"
+#include "Animation/SpringBoneSolver.h"
 #include "Core/Ref.h"
 #include <vector>
 #include <glm/glm.hpp>
@@ -40,6 +41,8 @@ public:
 
     std::vector<glm::mat4> modelSpaceMatrices;
     std::vector<glm::mat4> skinningPalette;
+
+    SpringBoneRuntime springBoneState;
 
     bool isInitialized = false;
 

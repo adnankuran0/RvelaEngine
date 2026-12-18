@@ -44,6 +44,7 @@ void SkeletonComponent::InitFromAsset()
         localScales[i] = skeleton->GetBindScale(i);
     }
 
+    springBoneState.Reset();
     isInitialized = true;
 }
 

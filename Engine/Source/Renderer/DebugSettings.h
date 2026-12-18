@@ -8,6 +8,7 @@ struct DebugSettings
 	bool drawBoundingBoxes = false;
 	bool drawInfiniteGrid = true;
 	bool drawLODLevels = false;
+	bool drawSkeleton = true;
 };
 
 }

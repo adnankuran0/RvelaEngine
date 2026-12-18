@@ -41,6 +41,7 @@ struct ViewportGizmoSettings
     bool DrawBoundingBoxes = false;
     bool DrawInfiniteGrid = true;
     bool DrawLODLevels = false;
+    bool DrawSkeleton = true;
     bool SelectRootEntity = true;
     bool DrawTransformGizmo = true;
     bool DrawSceneGizmos = true;

@@ -96,6 +96,7 @@ void EditorSettings::Load()
             if (v.contains("drawColliders")) ViewportSettings.DrawColliders = v["drawColliders"].get<bool>();
             if (v.contains("drawBoundingBoxes")) ViewportSettings.DrawBoundingBoxes = v["drawBoundingBoxes"].get<bool>();
             if (v.contains("drawLODLevels")) ViewportSettings.DrawLODLevels = v["drawLODLevels"].get<bool>();
+            if (v.contains("drawSkeleton")) ViewportSettings.DrawSkeleton = v["drawSkeleton"].get<bool>();
             if (v.contains("drawInfiniteGrid")) ViewportSettings.DrawInfiniteGrid = v["drawInfiniteGrid"].get<bool>();
             if (v.contains("selectRootEntity")) ViewportSettings.SelectRootEntity = v["selectRootEntity"].get<bool>();
             if (v.contains("drawTransformGizmo")) ViewportSettings.DrawTransformGizmo = v["drawTransformGizmo"].get<bool>();
@@ -172,6 +173,7 @@ void EditorSettings::Save()
         { "drawColliders", ViewportSettings.DrawColliders },
         { "drawBoundingBoxes", ViewportSettings.DrawBoundingBoxes },
         { "drawLODLevels", ViewportSettings.DrawLODLevels },
+        { "drawSkeleton", ViewportSettings.DrawSkeleton },
         { "drawInfiniteGrid", ViewportSettings.DrawInfiniteGrid },
         { "selectRootEntity", ViewportSettings.SelectRootEntity },
         { "drawTransformGizmo", ViewportSettings.DrawTransformGizmo },
@@ -270,6 +272,7 @@ void EditorSettings::ApplyToViewport(Viewport& viewport) const
     debugSettings.drawColliders = ViewportSettings.DrawColliders;
     debugSettings.drawBoundingBoxes = ViewportSettings.DrawBoundingBoxes;
     debugSettings.drawLODLevels = ViewportSettings.DrawLODLevels;
+    debugSettings.drawSkeleton = ViewportSettings.DrawSkeleton;
     debugSettings.drawInfiniteGrid = ViewportSettings.DrawInfiniteGrid;
     viewport.SetSelectRootEntity(ViewportSettings.SelectRootEntity);
     viewport.SetDrawGizmos(ViewportSettings.DrawTransformGizmo);
@@ -290,6 +293,7 @@ void EditorSettings::UpdateFromViewport(const Viewport& viewport)
     ViewportSettings.DrawColliders = debugSettings.drawColliders;
     ViewportSettings.DrawBoundingBoxes = debugSettings.drawBoundingBoxes;
     ViewportSettings.DrawLODLevels = debugSettings.drawLODLevels;
+    ViewportSettings.DrawSkeleton = debugSettings.drawSkeleton;
     ViewportSettings.DrawInfiniteGrid = debugSettings.drawInfiniteGrid;
     ViewportSettings.SelectRootEntity = viewport.GetSelectRootEntity();
     ViewportSettings.DrawTransformGizmo = viewport.GetDrawGizmos();

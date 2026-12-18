@@ -40,6 +40,7 @@ private:
     void DrawSpotLightCone(const RenderContext& ctx, RenderFrame& frame);
     void DrawDecalGizmo(const RenderContext& ctx, RenderFrame& frame);
     void DrawReflectionProbeGizmo(const RenderContext& ctx, RenderFrame& frame);
+    void DrawSkeleton(const RenderContext& ctx, RenderFrame& frame);
 
 
     void DrawEditorIconsVisual(const RenderContext& ctx, RenderFrame& frame);

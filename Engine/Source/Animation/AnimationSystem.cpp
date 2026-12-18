@@ -1,6 +1,8 @@
 #include "rvelapch.h"
 #include "Animation/AnimationSystem.h"
 #include "Animation/BonePropertyTrack.h"
+#include "Animation/SpringBoneSolver.h"
+#include "Scene/Components/SpringBoneComponent.h"
 #include "Asset/AssetManager.h"
 #include "Scene/Components/AnimatorComponent.h"
 #include "Scene/Components/TransformComponent.h"
@@ -647,6 +649,21 @@ void AnimationSystem::Update(float dt)
             continue;
 
         auto& skel = skeletonView.get<SkeletonComponent>(entity);
+        glm::mat4 worldMat(1.0f);
+        if (auto* tc = reg.try_get<TransformComponent>(entity))
+            worldMat = tc->GetWorldMatrix();
+
+        SpringBoneEvalSettings evalSettings;
+        if (auto* sbComp = reg.try_get<SpringBoneComponent>(entity))
+        {
+            evalSettings.enabled = sbComp->enabled;
+            evalSettings.weight = sbComp->weight;
+            evalSettings.stiffnessScale = sbComp->stiffnessScale;
+            evalSettings.gravityScale = sbComp->gravityScale;
+            evalSettings.externalForce = sbComp->externalForce;
+        }
+
+        SpringBoneSolver::Update(skel, worldMat, dt, evalSettings);
         UpdateSkeletonBones(skel);
     }
 }

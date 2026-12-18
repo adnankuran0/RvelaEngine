@@ -104,6 +104,52 @@ bool SkeletonSerializer::Save(const Ref<SkeletonAsset>& asset, const std::filesy
         j["humanoid"] = std::move(humanoidJson);
     }
 
+    const auto& springBones = asset->GetSpringBoneProfile();
+    if (!springBones.IsEmpty())
+    {
+        json sbJson;
+        sbJson["enabled"] = springBones.enabled;
+
+        json groupsJson = json::array();
+        for (const auto& grp : springBones.groups)
+        {
+            json jg;
+            jg["name"] = grp.name;
+            jg["bonePattern"] = grp.bonePattern;
+            jg["enabled"] = grp.enabled;
+            jg["includeChildren"] = grp.includeChildren;
+            jg["stiffness"] = grp.stiffness;
+            jg["tipStiffnessScale"] = grp.tipStiffnessScale;
+            jg["damping"] = grp.damping;
+            jg["inertia"] = grp.inertia;
+            jg["gravity"] = grp.gravity;
+            jg["maxAngleDeg"] = grp.maxAngleDeg;
+            jg["collisionRadius"] = grp.collisionRadius;
+            jg["tipLength"] = grp.tipLength;
+            jg["allowStretch"] = grp.allowStretch;
+            jg["maxStretch"] = grp.maxStretch;
+            groupsJson.push_back(std::move(jg));
+        }
+        sbJson["groups"] = std::move(groupsJson);
+
+        json collidersJson = json::array();
+        for (const auto& col : springBones.colliders)
+        {
+            json jc;
+            jc["name"] = col.name;
+            jc["boneName"] = col.boneName;
+            jc["type"] = (col.type == SpringColliderType::Capsule) ? "Capsule" : "Sphere";
+            jc["offset"] = ToJson(col.offset);
+            jc["endOffset"] = ToJson(col.endOffset);
+            jc["radius"] = col.radius;
+            jc["enabled"] = col.enabled;
+            collidersJson.push_back(std::move(jc));
+        }
+        sbJson["colliders"] = std::move(collidersJson);
+
+        j["springBones"] = std::move(sbJson);
+    }
+
     std::ofstream file(path);
     if (!file)
     {
@@ -151,6 +197,8 @@ bool SkeletonSerializer::Load(const Ref<SkeletonAsset>& asset, const std::filesy
     asset->m_BindScales.clear();
     asset->m_InverseBindMatrices.clear();
     asset->m_HumanoidProfile.Reset();
+    asset->m_SpringBoneProfile.Reset();
+    asset->m_SpringBoneProfileVersion++;
 
     int32_t index = 0;
     for (const auto& b : bones)
@@ -210,6 +258,125 @@ bool SkeletonSerializer::Load(const Ref<SkeletonAsset>& asset, const std::filesy
     else
     {
         asset->SetHumanoidProfile(HumanoidProfile::AutoDetect(*asset));
+    }
+
+    if (j.contains("springBones") && j["springBones"].is_object())
+    {
+        const auto& sbJson = j["springBones"];
+        SpringBoneProfile profile;
+        profile.enabled = sbJson.value("enabled", true);
+
+        if (sbJson.contains("groups") && sbJson["groups"].is_array())
+        {
+            for (const auto& jg : sbJson["groups"])
+            {
+                if (!jg.is_object())
+                    continue;
+                SpringBoneGroup grp;
+                grp.name = jg.value("name", std::string("Spring Group"));
+                grp.bonePattern = jg.value("bonePattern", std::string());
+                grp.enabled = jg.value("enabled", true);
+                grp.includeChildren = jg.value("includeChildren", true);
+                grp.stiffness = jg.value("stiffness", 80.0f);
+                grp.tipStiffnessScale = jg.value("tipStiffnessScale", 1.0f);
+                grp.damping = jg.value("damping", 8.0f);
+                grp.inertia = jg.value("inertia", 1.0f);
+                grp.gravity = jg.value("gravity", 9.81f);
+                grp.maxAngleDeg = jg.value("maxAngleDeg", 45.0f);
+                grp.collisionRadius = jg.value("collisionRadius", 0.03f);
+                grp.tipLength = jg.value("tipLength", 0.1f);
+                grp.allowStretch = jg.value("allowStretch", false);
+                grp.maxStretch = jg.value("maxStretch", 0.03f);
+                profile.groups.push_back(std::move(grp));
+            }
+        }
+
+        if (sbJson.contains("colliders") && sbJson["colliders"].is_array())
+        {
+            for (const auto& jc : sbJson["colliders"])
+            {
+                if (!jc.is_object())
+                    continue;
+                SpringColliderConfig col;
+                col.name = jc.value("name", std::string("Collider"));
+                col.boneName = jc.value("boneName", std::string());
+                if (jc.contains("type"))
+                {
+                    if (jc["type"].is_string())
+                        col.type = (jc["type"].get<std::string>() == "Capsule") ? SpringColliderType::Capsule : SpringColliderType::Sphere;
+                    else if (jc["type"].is_number_integer())
+                        col.type = static_cast<SpringColliderType>(jc["type"].get<int>());
+                }
+                if (jc.contains("offset") && jc["offset"].is_string())
+                    col.offset = Vec3FromJson(jc["offset"].get<std::string>());
+                if (jc.contains("endOffset") && jc["endOffset"].is_string())
+                    col.endOffset = Vec3FromJson(jc["endOffset"].get<std::string>());
+                col.radius = jc.value("radius", 0.1f);
+                col.enabled = jc.value("enabled", true);
+                profile.colliders.push_back(std::move(col));
+            }
+        }
+
+        asset->SetSpringBoneProfile(profile);
+    }
+    else if (j.contains("jiggle") && j["jiggle"].is_object())
+    {
+        const auto& jiggleJson = j["jiggle"];
+        SpringBoneProfile profile;
+        profile.enabled = jiggleJson.value("enabled", true);
+
+        if (jiggleJson.contains("bones") && jiggleJson["bones"].is_array())
+        {
+            for (const auto& jb : jiggleJson["bones"])
+            {
+                if (!jb.is_object())
+                    continue;
+                SpringBoneGroup grp;
+                grp.bonePattern = jb.value("boneName", std::string());
+                grp.name = grp.bonePattern.empty() ? std::string("Spring Group") : grp.bonePattern;
+                grp.enabled = jb.value("enabled", true);
+                grp.includeChildren = jb.value("includeChildren", true);
+                grp.stiffness = jb.value("stiffness", 80.0f);
+                grp.tipStiffnessScale = 1.0f;
+                grp.damping = jb.value("damping", 8.0f);
+                grp.inertia = jb.value("inertia", 1.0f);
+                grp.gravity = jb.value("gravity", 9.81f);
+                grp.maxAngleDeg = jb.value("maxAngleDeg", 45.0f);
+                grp.collisionRadius = jb.value("collisionRadius", 0.03f);
+                grp.tipLength = jb.value("tipLength", 0.1f);
+                grp.allowStretch = jb.value("allowStretch", false);
+                grp.maxStretch = jb.value("maxStretch", 0.03f);
+                profile.groups.push_back(std::move(grp));
+            }
+        }
+
+        if (jiggleJson.contains("colliders") && jiggleJson["colliders"].is_array())
+        {
+            for (const auto& jc : jiggleJson["colliders"])
+            {
+                if (!jc.is_object())
+                    continue;
+                SpringColliderConfig col;
+                col.name = jc.value("name", std::string("Collider"));
+                col.boneName = jc.value("boneName", std::string());
+                if (jc.contains("type"))
+                {
+                    if (jc["type"].is_string())
+                        col.type = (jc["type"].get<std::string>() == "Capsule") ? SpringColliderType::Capsule : SpringColliderType::Sphere;
+                    else if (jc["type"].is_number_integer())
+                        col.type = static_cast<SpringColliderType>(jc["type"].get<int>());
+                }
+                if (jc.contains("offset") && jc["offset"].is_string())
+                    col.offset = Vec3FromJson(jc["offset"].get<std::string>());
+                if (jc.contains("endOffset") && jc["endOffset"].is_string())
+                    col.endOffset = Vec3FromJson(jc["endOffset"].get<std::string>());
+                col.radius = jc.value("radius", 0.1f);
+                col.enabled = jc.value("enabled", true);
+                profile.colliders.push_back(std::move(col));
+            }
+        }
+
+        asset->SetSpringBoneProfile(profile);
     }
 
     return true;

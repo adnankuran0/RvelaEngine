@@ -9,7 +9,10 @@
 #include "Scene/Components/VisibilityRangeComponent.h"
 #include "Animation/AnimationSystem.h"
 #include "Animation/HumanoidProfile.h"
+#include "Animation/SpringBoneProfile.h"
+#include "Scene/Components/SpringBoneComponent.h"
 #include "AssetImporters/SkeletonSerializer.h"
+#include <cstdio>
 #include <filesystem>
 #include <vector>
 #include <string>
@@ -453,6 +456,267 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				ImGui::EndChild();
 			}
 
+			if (ImGui::CollapsingHeader("Spring Bones"))
+			{
+				auto& sb = skelAsset->GetSpringBoneProfile();
+				bool sbDirty = false;
+				const uint32_t boneCount = skelAsset->GetBoneCount();
+
+				if (ImGui::Checkbox("Enable Spring Bones", &sb.enabled))
+					sbDirty = true;
+
+				if (ImGui::Button("Save Spring Bones to .rskeleton", ImVec2(-FLT_MIN, 24.0f)))
+				{
+					std::filesystem::path skelPath = EditorUtils::GetAssetSourcePath(skelComp.GetSkeletonID());
+					if (!skelPath.empty() && SkeletonSerializer::Save(skelAsset, skelPath))
+					{
+						LOG_INFO("Saved skeleton spring bones: {}", skelPath.string());
+					}
+					else
+					{
+						LOG_ERROR("Failed to save .rskeleton for UUID: {}", skelComp.GetSkeletonID().ToString());
+					}
+				}
+
+				ImGui::Spacing();
+				ImGui::Text("Spring Groups (%zu)", sb.groups.size());
+				ImGui::SameLine();
+				if (ImGui::SmallButton("+ Add Group"))
+				{
+					SpringBoneGroup newGrp;
+					newGrp.name = "Group " + std::to_string(sb.groups.size() + 1);
+					sb.groups.push_back(std::move(newGrp));
+					sbDirty = true;
+				}
+
+				int removeGrpIdx = -1;
+				for (int i = 0; i < static_cast<int>(sb.groups.size()); ++i)
+				{
+					auto& grp = sb.groups[i];
+					ImGui::PushID(i);
+
+					uint32_t matchedCount = 0;
+					for (uint32_t b = 0; b < boneCount; ++b)
+					{
+						if (SpringBoneGroup::MatchBonePattern(grp.bonePattern, skelAsset->GetBoneName(b)))
+							++matchedCount;
+					}
+
+					std::string headerLabel = (grp.name.empty() ? ("Group #" + std::to_string(i)) : grp.name)
+						+ " [" + std::to_string(matchedCount) + " match" + (matchedCount == 1 ? "" : "es") + "]";
+					bool open = ImGui::TreeNodeEx("##SpringGroupNode", ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_AllowOverlap, "%s", headerLabel.c_str());
+					ImGui::SameLine(ImGui::GetContentRegionAvail().x - 20.0f);
+					if (ImGui::SmallButton("X"))
+						removeGrpIdx = i;
+
+					if (open)
+					{
+						ImGui::TextDisabled("Presets:");
+						ImGui::SameLine();
+						if (ImGui::SmallButton("Hair")) { grp.ApplyPreset(SpringBonePreset::Hair); sbDirty = true; }
+						ImGui::SameLine();
+						if (ImGui::SmallButton("Cloth")) { grp.ApplyPreset(SpringBonePreset::Cloth); sbDirty = true; }
+						ImGui::SameLine();
+						if (ImGui::SmallButton("Soft Body")) { grp.ApplyPreset(SpringBonePreset::SoftBody); sbDirty = true; }
+
+						if (UI::BeginPropertyTable("SpringGroupTable"))
+						{
+							UI::PropertyLabel("Enabled");
+							if (ImGui::Checkbox("##Enabled", &grp.enabled)) sbDirty = true;
+
+							UI::PropertyLabel("Name");
+							char grpNameBuf[128];
+							std::snprintf(grpNameBuf, sizeof(grpNameBuf), "%s", grp.name.c_str());
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::InputText("##GroupName", grpNameBuf, sizeof(grpNameBuf)))
+							{
+								grp.name = grpNameBuf;
+								sbDirty = true;
+							}
+
+							UI::PropertyLabel("Bone Pattern");
+							char patternBuf[128];
+							std::snprintf(patternBuf, sizeof(patternBuf), "%s", grp.bonePattern.c_str());
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::InputText("##BonePattern", patternBuf, sizeof(patternBuf)))
+							{
+								grp.bonePattern = patternBuf;
+								sbDirty = true;
+							}
+							if (ImGui::IsItemHovered())
+								ImGui::SetTooltip("Exact bone name or wildcard with * (e.g. J_Sec_Hair*, J_Sec_*_Bust1)");
+
+							UI::PropertyLabel("Pick Bone");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::BeginCombo("##PickBoneCombo", "Select..."))
+							{
+								for (uint32_t b = 0; b < boneCount; ++b)
+								{
+									const std::string& bName = skelAsset->GetBoneName(b);
+									if (ImGui::Selectable(bName.c_str(), grp.bonePattern == bName))
+									{
+										grp.bonePattern = bName;
+										sbDirty = true;
+									}
+								}
+								ImGui::EndCombo();
+							}
+
+							UI::PropertyLabel("Include Children");
+							if (ImGui::Checkbox("##IncludeChildren", &grp.includeChildren)) sbDirty = true;
+
+							UI::PropertyLabel("Stiffness");
+							if (ImGui::DragFloat("##Stiffness", &grp.stiffness, 1.0f, 1.0f, 1000.0f, "%.1f")) sbDirty = true;
+
+							UI::PropertyLabel("Tip Stiffness Scale");
+							if (ImGui::SliderFloat("##TipStiffnessScale", &grp.tipStiffnessScale, 0.05f, 2.0f, "%.2f")) sbDirty = true;
+
+							UI::PropertyLabel("Damping");
+							if (ImGui::DragFloat("##Damping", &grp.damping, 0.2f, 0.0f, 100.0f, "%.2f")) sbDirty = true;
+
+							UI::PropertyLabel("Inertia");
+							if (ImGui::SliderFloat("##Inertia", &grp.inertia, 0.0f, 1.0f, "%.2f")) sbDirty = true;
+
+							UI::PropertyLabel("Gravity");
+							if (ImGui::DragFloat("##Gravity", &grp.gravity, 0.2f, -50.0f, 50.0f, "%.2f")) sbDirty = true;
+
+							UI::PropertyLabel("Max Angle (deg)");
+							if (ImGui::SliderFloat("##MaxAngle", &grp.maxAngleDeg, 0.0f, 175.0f, "%.1f")) sbDirty = true;
+
+							UI::PropertyLabel("Collision Radius");
+							if (ImGui::DragFloat("##ColRadius", &grp.collisionRadius, 0.002f, 0.0f, 1.0f, "%.3f")) sbDirty = true;
+
+							UI::PropertyLabel("Leaf Tip Length");
+							if (ImGui::DragFloat("##TipLen", &grp.tipLength, 0.005f, 0.01f, 2.0f, "%.3f")) sbDirty = true;
+
+							UI::PropertyLabel("Allow Stretch");
+							if (ImGui::Checkbox("##AllowStretch", &grp.allowStretch)) sbDirty = true;
+
+							if (grp.allowStretch)
+							{
+								UI::PropertyLabel("Max Stretch");
+								if (ImGui::DragFloat("##MaxStretch", &grp.maxStretch, 0.002f, 0.0f, 0.5f, "%.3f")) sbDirty = true;
+							}
+
+							UI::EndPropertyTable();
+						}
+						ImGui::TreePop();
+					}
+					ImGui::PopID();
+				}
+				if (removeGrpIdx >= 0)
+				{
+					sb.groups.erase(sb.groups.begin() + removeGrpIdx);
+					sbDirty = true;
+				}
+
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::Spacing();
+
+				ImGui::Text("Body Colliders (%zu)", sb.colliders.size());
+				ImGui::SameLine();
+				if (ImGui::SmallButton("+ Add Collider"))
+				{
+					SpringColliderConfig newCol;
+					newCol.name = "Collider " + std::to_string(sb.colliders.size() + 1);
+					sb.colliders.push_back(std::move(newCol));
+					sbDirty = true;
+				}
+
+				int removeColIdx = -1;
+				for (int i = 0; i < static_cast<int>(sb.colliders.size()); ++i)
+				{
+					auto& col = sb.colliders[i];
+					ImGui::PushID(10000 + i);
+					std::string colLabel = col.name.empty() ? ("Collider #" + std::to_string(i)) : col.name;
+					bool open = ImGui::TreeNodeEx("##SpringColliderNode", ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_AllowOverlap, "%s", colLabel.c_str());
+					ImGui::SameLine(ImGui::GetContentRegionAvail().x - 20.0f);
+					if (ImGui::SmallButton("X"))
+						removeColIdx = i;
+
+					if (open)
+					{
+						if (UI::BeginPropertyTable("SpringColliderTable"))
+						{
+							UI::PropertyLabel("Enabled");
+							if (ImGui::Checkbox("##ColEnabled", &col.enabled)) sbDirty = true;
+
+							UI::PropertyLabel("Name");
+							char nameBuf[128];
+							std::snprintf(nameBuf, sizeof(nameBuf), "%s", col.name.c_str());
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::InputText("##ColName", nameBuf, sizeof(nameBuf)))
+							{
+								col.name = nameBuf;
+								sbDirty = true;
+							}
+
+							UI::PropertyLabel("Bone");
+							const char* bonePreview = col.boneName.empty() ? "<Root>" : col.boneName.c_str();
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::BeginCombo("##ColBoneCombo", bonePreview))
+							{
+								if (ImGui::Selectable("<Root>", col.boneName.empty()))
+								{
+									col.boneName.clear();
+									sbDirty = true;
+								}
+								for (uint32_t b = 0; b < boneCount; ++b)
+								{
+									const std::string& bName = skelAsset->GetBoneName(b);
+									bool selected = (col.boneName == bName);
+									if (ImGui::Selectable(bName.c_str(), selected))
+									{
+										col.boneName = bName;
+										sbDirty = true;
+									}
+									if (selected)
+										ImGui::SetItemDefaultFocus();
+								}
+								ImGui::EndCombo();
+							}
+
+							UI::PropertyLabel("Type");
+							int typeIdx = (col.type == SpringColliderType::Capsule) ? 1 : 0;
+							const char* typeItems[] = { "Sphere", "Capsule" };
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::Combo("##ColType", &typeIdx, typeItems, 2))
+							{
+								col.type = (typeIdx == 1) ? SpringColliderType::Capsule : SpringColliderType::Sphere;
+								sbDirty = true;
+							}
+
+							UI::PropertyLabel("Offset");
+							if (ImGui::DragFloat3("##ColOffset", &col.offset.x, 0.005f, -10.0f, 10.0f, "%.3f")) sbDirty = true;
+
+							if (col.type == SpringColliderType::Capsule)
+							{
+								UI::PropertyLabel("End Offset");
+								if (ImGui::DragFloat3("##ColEndOffset", &col.endOffset.x, 0.005f, -10.0f, 10.0f, "%.3f")) sbDirty = true;
+							}
+
+							UI::PropertyLabel("Radius");
+							if (ImGui::DragFloat("##ColRadius", &col.radius, 0.005f, 0.005f, 5.0f, "%.3f")) sbDirty = true;
+
+							UI::EndPropertyTable();
+						}
+						ImGui::TreePop();
+					}
+					ImGui::PopID();
+				}
+				if (removeColIdx >= 0)
+				{
+					sb.colliders.erase(sb.colliders.begin() + removeColIdx);
+					sbDirty = true;
+				}
+
+				if (sbDirty)
+				{
+					skelAsset->MarkSpringBoneProfileDirty();
+				}
+			}
+
 			if (ImGui::CollapsingHeader("Bone Hierarchy"))
 			{
 				ImGui::BeginChild("BoneTreeRegion", ImVec2(-FLT_MIN, 180.0f), true);
@@ -474,6 +738,39 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 				ImGui::EndChild();
 			}
+		}
+	});
+
+	UI::DrawComponent<SpringBoneComponent>("Spring Bone", registry, selectedEntity, [](SpringBoneComponent& sbComp)
+	{
+		bool changed = false;
+		if (UI::BeginPropertyTable("SpringBoneCompTable"))
+		{
+			UI::PropertyLabel("Enabled");
+			if (ImGui::Checkbox("##Enabled", &sbComp.enabled)) changed = true;
+
+			UI::PropertyLabel("Weight");
+			if (ImGui::SliderFloat("##Weight", &sbComp.weight, 0.0f, 1.0f, "%.2f")) changed = true;
+
+			UI::PropertyLabel("Stiffness Scale");
+			if (ImGui::DragFloat("##StiffnessScale", &sbComp.stiffnessScale, 0.02f, 0.0f, 5.0f, "%.2f")) changed = true;
+
+			UI::PropertyLabel("Gravity Scale");
+			if (ImGui::DragFloat("##GravityScale", &sbComp.gravityScale, 0.02f, -5.0f, 5.0f, "%.2f")) changed = true;
+
+			UI::PropertyLabel("Max Distance");
+			if (ImGui::DragFloat("##MaxDistance", &sbComp.maxSimulationDistance, 0.5f, 0.0f, 500.0f, "%.1f")) changed = true;
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = unlimited");
+
+			UI::PropertyLabel("External Force");
+			if (ImGui::DragFloat3("##ExternalForce", &sbComp.externalForce.x, 0.1f, -50.0f, 50.0f, "%.2f")) changed = true;
+
+			UI::EndPropertyTable();
+		}
+		if (changed)
+		{
+			if (Scene* s = InspectorContext::GetScene())
+				s->SetDirty(true);
 		}
 	});
 

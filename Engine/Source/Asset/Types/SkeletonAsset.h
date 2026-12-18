@@ -1,6 +1,7 @@
 #pragma once
 #include "Asset/Asset.h"
 #include "Animation/HumanoidProfile.h"
+#include "Animation/SpringBoneProfile.h"
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -36,6 +37,16 @@ public:
     void SetHumanoidProfile(const HumanoidProfile& profile) { m_HumanoidProfile = profile; }
     bool IsHumanoid() const { return m_HumanoidProfile.isHumanoid; }
 
+    const SpringBoneProfile& GetSpringBoneProfile() const { return m_SpringBoneProfile; }
+    SpringBoneProfile& GetSpringBoneProfile() { return m_SpringBoneProfile; }
+    void SetSpringBoneProfile(const SpringBoneProfile& profile)
+    {
+        m_SpringBoneProfile = profile;
+        ++m_SpringBoneProfileVersion;
+    }
+    uint64_t GetSpringBoneProfileVersion() const { return m_SpringBoneProfileVersion; }
+    void MarkSpringBoneProfileDirty() { ++m_SpringBoneProfileVersion; }
+
 private:
     friend class SkeletonLoader;
     friend class SkeletonSerializer;
@@ -51,6 +62,8 @@ private:
 
     std::vector<glm::mat4> m_InverseBindMatrices;
     HumanoidProfile m_HumanoidProfile;
+    SpringBoneProfile m_SpringBoneProfile;
+    uint64_t m_SpringBoneProfileVersion = 1;
 };
 
 }

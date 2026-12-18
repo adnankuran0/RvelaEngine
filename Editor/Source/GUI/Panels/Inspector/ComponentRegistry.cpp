@@ -4,6 +4,7 @@
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Components/SkeletonComponent.h"
+#include "Scene/Components/SpringBoneComponent.h"
 #include "Scene/Components/CameraComponent.h"
 #include "Scene/Components/VisibilityRangeComponent.h"
 #include "Scene/Components/NavMeshSurfaceComponent.h"
@@ -125,6 +126,7 @@ const std::vector<ComponentEntry>& ComponentRegistry::GetEntries()
         // Animation
         MakeEntry<AnimatorComponent>("Animator", "Animation", EditorIcon::AnimLib),
         MakeEntry<SkeletonComponent>("Skeleton", "Animation", EditorIcon::Skeleton),
+        MakeEntry<SpringBoneComponent>("Spring Bone", "Animation", EditorIcon::Skeleton),
 
         // Effects
         MakeEntry<ParticleEmitterComponent>("Particle Emitter", "Effects", EditorIcon::ParticleEmitter),
