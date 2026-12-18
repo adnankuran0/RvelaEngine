@@ -13,6 +13,7 @@
 #include "GUI/ToolBar.h"
 #include "GUI/Dockspace.h"
 #include "GUI/Viewport.h"
+#include "Agent/AgentBridge.h"
 #include "GUI/Panels/SceneHierarchyPanel.h"
 #include "GUI/Panels/InspectorPanel.h"
 #include "GUI/Panels/AssetBrowserPanel.h"
@@ -54,6 +55,15 @@ public:
     bool IsViewportMaximized() const { return m_ViewportMaximized; }
 
     bool OpenProject(const std::string& projectFilePath);
+    void ConfigureAgentBridge(bool autoStart, uint16_t port = AgentBridge::DEFAULT_PORT)
+    {
+        m_AutoStartAgentBridge = autoStart;
+        m_AgentBridgePort = port;
+    }
+    void SetInitialProjectPath(const std::string& projectFilePath) { m_InitialProjectPath = projectFilePath; }
+    void ToggleAgentBridge();
+    bool IsAgentBridgeRunning() const noexcept { return m_AgentBridge.IsRunning(); }
+    uint16_t GetAgentBridgePort() const noexcept { return m_AgentBridgePort; }
 
 
 private:
@@ -119,6 +129,11 @@ private:
     };
     SavedPlayCameraState m_PlayModeSavedCamera;
     bool m_HasPlayModeSavedCamera = false;
+
+    AgentBridge m_AgentBridge;
+    bool m_AutoStartAgentBridge = false;
+    uint16_t m_AgentBridgePort = AgentBridge::DEFAULT_PORT;
+    std::string m_InitialProjectPath;
 };
 
 }

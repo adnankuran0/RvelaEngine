@@ -1,10 +1,19 @@
 #pragma once 
 #include "Core/Engine.h"
+#include <cstdint>
+#include <string>
+
+struct EditorLaunchOptions
+{
+	bool enableAgentBridge = false;
+	uint16_t agentBridgePort = 47777;
+	std::string projectPath;
+};
 
 class Editor
 {
 public:
-	Editor();
+	explicit Editor(const EditorLaunchOptions& options = {});
 	void Run();
 
 private:

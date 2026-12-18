@@ -18,6 +18,9 @@ struct EditorPanels
     std::function<void()> onResetLayout = nullptr;
     std::function<void()> onToggleMaximizeViewport = nullptr;
     bool isViewportMaximized = false;
+    std::function<void()> onToggleAgentBridge = nullptr;
+    bool isAgentBridgeRunning = false;
+    uint16_t agentBridgePort = 47777;
 };
 
 class MenuBar

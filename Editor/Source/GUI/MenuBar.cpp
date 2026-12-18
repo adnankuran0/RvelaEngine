@@ -286,6 +286,18 @@ void MenuBar::Draw(Engine* engine, AssetImportPipeline& assetImporter, const Edi
             ImGui::EndMenu();
         }
 
+        if (ImGui::BeginMenu("Tools"))
+        {
+            std::string bridgeLabel = "Agent Bridge (Port " + std::to_string(panels.agentBridgePort) + ")";
+            if (ImGui::MenuItem(bridgeLabel.c_str(), nullptr, panels.isAgentBridgeRunning))
+            {
+                if (panels.onToggleAgentBridge)
+                    panels.onToggleAgentBridge();
+            }
+
+            ImGui::EndMenu();
+        }
+
         if (ImGui::BeginMenu("Theme"))
         {
             EditorTheme currentTheme = GetCurrentTheme();

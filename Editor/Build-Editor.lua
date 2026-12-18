@@ -72,6 +72,7 @@ project "RvelaEditor"
        systemversion "latest"
        defines { "WINDOWS","GLFW_INCLUDE_NONE" }
        buildoptions { "/utf-8","/MP"  }
+       links { "ws2_32" }
        postbuildcommands {
           "{COPYFILE} ../Vendor/Assimp/lib/assimp-vc143-mt.dll %{cfg.targetdir}"
        }

@@ -151,10 +151,24 @@ void EditorLayer::OnAttach()
         }
     });
 
+    if (!m_InitialProjectPath.empty())
+    {
+        if (OpenProject(m_InitialProjectPath))
+        {
+            m_LauncherMode = false;
+        }
+    }
+
+    if (m_AutoStartAgentBridge)
+    {
+        m_AgentBridge.Start(m_AgentBridgePort);
+    }
+
 }
 
 void EditorLayer::OnDetach()
 {
+    m_AgentBridge.Stop();
     s_CloseHookEngine = nullptr;
     AssetImportModal::Shutdown();
     StandaloneExporter::Shutdown();
@@ -178,6 +192,8 @@ void EditorLayer::OnDetach()
 
 void EditorLayer::OnUpdate()
 {
+    m_AgentBridge.ProcessPendingRequests(m_Engine, this);
+
     auto& activeScene = m_Engine->GetActiveScene();
     SceneState currentSceneState = activeScene.GetState();
     uint64_t currentSceneInstanceId = activeScene.GetInstanceId();
@@ -576,6 +592,22 @@ bool EditorLayer::OpenProject(const std::string& projectFilePath)
     return true;
 }
 
+void EditorLayer::ToggleAgentBridge()
+{
+    if (m_AgentBridge.IsRunning())
+    {
+        m_AgentBridge.Stop();
+        EditorToast::Info("Agent Bridge stopped");
+    }
+    else
+    {
+        if (m_AgentBridge.Start(m_AgentBridgePort))
+            EditorToast::Success("Agent Bridge listening on port " + std::to_string(m_AgentBridgePort));
+        else
+            EditorToast::Error("Failed to start Agent Bridge on port " + std::to_string(m_AgentBridgePort));
+    }
+}
+
 void EditorLayer::Render()
 {
     UpdateWindowMode();
@@ -620,6 +652,9 @@ void EditorLayer::Render()
         panels.onResetLayout = [this]() { ResetLayout(); };
         panels.onToggleMaximizeViewport = [this]() { ToggleMaximizeViewport(); };
         panels.isViewportMaximized = m_ViewportMaximized;
+        panels.onToggleAgentBridge = [this]() { ToggleAgentBridge(); };
+        panels.isAgentBridgeRunning = m_AgentBridge.IsRunning();
+        panels.agentBridgePort = m_AgentBridgePort;
 
         m_MenuBar.Draw(m_Engine, m_AssetImportPipeline, panels);
          
