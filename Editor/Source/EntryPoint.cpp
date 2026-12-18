@@ -11,6 +11,10 @@ int main(int argc, char** argv)
 		{
 			options.enableAgentBridge = true;
 		}
+		else if (arg == "--headless")
+		{
+			options.headless = true;
+		}
 		else if (arg == "--agent-port" && i + 1 < argc)
 		{
 			try

@@ -61,6 +61,7 @@ public:
         m_AgentBridgePort = port;
     }
     void SetInitialProjectPath(const std::string& projectFilePath) { m_InitialProjectPath = projectFilePath; }
+    void SetHeadless(bool headless) noexcept { m_Headless = headless; }
     void ToggleAgentBridge();
     bool IsAgentBridgeRunning() const noexcept { return m_AgentBridge.IsRunning(); }
     uint16_t GetAgentBridgePort() const noexcept { return m_AgentBridgePort; }
@@ -132,6 +133,7 @@ private:
 
     AgentBridge m_AgentBridge;
     bool m_AutoStartAgentBridge = false;
+    bool m_Headless = false;
     uint16_t m_AgentBridgePort = AgentBridge::DEFAULT_PORT;
     std::string m_InitialProjectPath;
 };

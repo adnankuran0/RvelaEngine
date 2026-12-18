@@ -55,6 +55,10 @@ TOOLS: List[Dict[str, Any]] = [
                     "type": "integer",
                     "description": f"TCP port for the Agent Bridge (default {DEFAULT_PORT}).",
                 },
+                "headless": {
+                    "type": "boolean",
+                    "description": "Launch with a hidden window (OpenGL context stays active for screenshots).",
+                },
             }
         ),
     },
@@ -289,6 +293,8 @@ def handle_launch_editor(args: Dict[str, Any]) -> Tuple[bool, Any]:
         )
 
     cmd = [str(exe_path), "--agent-bridge", "--agent-port", str(port)]
+    if args.get("headless"):
+        cmd.append("--headless")
     project_path = args.get("project_path")
     if project_path:
         cmd.extend(["--project", str(project_path)])

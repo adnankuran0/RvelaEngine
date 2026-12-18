@@ -5,7 +5,9 @@
 #include "Core/Log.h"
 
 Editor::Editor(const EditorLaunchOptions& options)
-    : m_Engine(rv::WindowData("Rvela Engine", 820, 540, false))
+    : m_Engine(options.headless
+        ? rv::WindowData("Rvela Engine (Headless)", 1280, 720, false, false)
+        : rv::WindowData("Rvela Engine", 820, 540, false, true))
 {
     auto editorSink = rv::EditorConsoleSink::GetShared();
     editorSink->set_pattern("[%T] [%^%l%$] %v");
@@ -16,6 +18,7 @@ Editor::Editor(const EditorLaunchOptions& options)
 
     m_Engine.SetMode(rv::EngineMode::EDITOR);
     rv::EditorLayer* editorLayer = new rv::EditorLayer(&m_Engine);
+    editorLayer->SetHeadless(options.headless);
     editorLayer->ConfigureAgentBridge(options.enableAgentBridge, options.agentBridgePort);
     if (!options.projectPath.empty())
         editorLayer->SetInitialProjectPath(options.projectPath);

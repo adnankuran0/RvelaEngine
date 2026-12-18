@@ -491,6 +491,12 @@ void EditorLayer::OnEvent(Event& event)
 
 void EditorLayer::UpdateWindowMode()
 {
+    if (m_Headless)
+    {
+        m_LauncherMode = !ProjectManager::IsProjectLoaded();
+        return;
+    }
+
     Window& win = m_Engine->GetWindow();
     const bool loaded = ProjectManager::IsProjectLoaded();
 
