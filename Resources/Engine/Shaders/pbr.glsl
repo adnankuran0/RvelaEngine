@@ -273,6 +273,31 @@ void main()
 
     vec2 screenUV = gl_FragCoord.xy / windowSize;
     float roughness = clamp(roughnessValue * roughnessMapValue, 0.04, 1.0);
+
+    if (shadingMode == 2)
+    {
+        float ssao = (transparencyMode == 1 || !useSSAO) ? 1.0 : mix(1.0, texture(ssaoTexture, screenUV).r, 0.25);
+        float toonAO = materialAO * ssao;
+        float viewDepth = (hasDirectionalLight == 1 && receiveShadows)
+            ? abs(view[0][2] * FragPos.x + view[1][2] * FragPos.y + view[2][2] * FragPos.z + view[3][2])
+            : 0.0;
+
+        vec3 Lo = EvaluateDirectToonLighting(
+            FragPos, Nmap, V, albedo, roughness,
+            toonShadeColor, toonThreshold, toonSmoothness, toonSpecularStrength,
+            toonRimColor, toonRimStrength, viewDepth, receiveShadows,
+            shadowMap, pointShadowMap, spotShadowMap
+        );
+
+        vec3 gi = useIBL
+            ? (texture(irradianceMap, Nmap).rgb * iblIntensity * 0.35)
+            : (ambientColor * ambientIntensity);
+        vec3 toonAmbient = gi * mix(albedo * toonShadeColor, albedo, 0.5) * toonAO;
+
+        FragColor = vec4(toonAmbient + Lo + emissive, alpha);
+        return;
+    }
+
     float screenSpaceAO = (transparencyMode == 1 || !useSSAO) ? 1.0 : texture(ssaoTexture, screenUV).r;
     float ao = materialAO * screenSpaceAO;
 

@@ -99,6 +99,10 @@ public:
     void SetAlphaCutoff(float v) { m_Instance.SetAlphaCutoff(v); }
     void ClearAlphaCutoff() { m_Instance.ClearAlphaCutoff(); }
 
+    int GetRenderQueueOffset() const { return m_Instance.GetRenderQueueOffset(); }
+    void SetRenderQueueOffset(int v) { m_Instance.SetRenderQueueOffset(v); }
+    void ClearRenderQueueOffset() { m_Instance.ClearRenderQueueOffset(); }
+
     ShadingMode GetShadingMode() const { return m_Instance.GetShadingMode(); }
     void SetShadingMode(ShadingMode mode) { m_Instance.SetShadingMode(mode); }
     void ClearShadingMode() { m_Instance.ClearShadingMode(); }
@@ -106,6 +110,30 @@ public:
     bool GetReceiveShadows() const { return m_Instance.GetReceiveShadows(); }
     void SetReceiveShadows(bool v) { m_Instance.SetReceiveShadows(v); }
     void ClearReceiveShadows() { m_Instance.ClearReceiveShadows(); }
+
+    glm::vec3 GetToonShadeColor() const { return m_Instance.GetToonShadeColor(); }
+    void SetToonShadeColor(const glm::vec3& v) { m_Instance.SetToonShadeColor(v); }
+    void ClearToonShadeColor() { m_Instance.ClearToonShadeColor(); }
+
+    float GetToonThreshold() const { return m_Instance.GetToonThreshold(); }
+    void SetToonThreshold(float v) { m_Instance.SetToonThreshold(v); }
+    void ClearToonThreshold() { m_Instance.ClearToonThreshold(); }
+
+    float GetToonSmoothness() const { return m_Instance.GetToonSmoothness(); }
+    void SetToonSmoothness(float v) { m_Instance.SetToonSmoothness(v); }
+    void ClearToonSmoothness() { m_Instance.ClearToonSmoothness(); }
+
+    float GetToonSpecularStrength() const { return m_Instance.GetToonSpecularStrength(); }
+    void SetToonSpecularStrength(float v) { m_Instance.SetToonSpecularStrength(v); }
+    void ClearToonSpecularStrength() { m_Instance.ClearToonSpecularStrength(); }
+
+    glm::vec3 GetToonRimColor() const { return m_Instance.GetToonRimColor(); }
+    void SetToonRimColor(const glm::vec3& v) { m_Instance.SetToonRimColor(v); }
+    void ClearToonRimColor() { m_Instance.ClearToonRimColor(); }
+
+    float GetToonRimStrength() const { return m_Instance.GetToonRimStrength(); }
+    void SetToonRimStrength(float v) { m_Instance.SetToonRimStrength(v); }
+    void ClearToonRimStrength() { m_Instance.ClearToonRimStrength(); }
 
     BillboardMode GetBillboardMode() const { return m_Instance.GetBillboardMode(); }
     void SetBillboardMode(BillboardMode mode) { m_Instance.SetBillboardMode(mode); }

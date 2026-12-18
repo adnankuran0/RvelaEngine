@@ -30,6 +30,7 @@ Ref<Asset> MaterialLoader::ParseMaterial(const json& j, const AssetMeta& meta)
         asset->cullMode = static_cast<CullMode>(j["cullMode"].get<int>());
     if (j.contains("alphaCutoff"))
         asset->alphaCutoff = j["alphaCutoff"].get<float>();
+    asset->renderQueueOffset = j.value("renderQueueOffset", 0);
 
     if (j.contains("billboardMode"))
         asset->billboardMode = static_cast<BillboardMode>(j["billboardMode"].get<int>());
@@ -113,6 +114,15 @@ Ref<Asset> MaterialLoader::ParseMaterial(const json& j, const AssetMeta& meta)
     asset->useTriplanar = j.value("useTriplanar", false);
     asset->useWorldTriplanar = j.value("useWorldTriplanar", false);
     asset->triplanarSharpness = j.value("triplanarSharpness", 4.0f);
+
+    if (j.contains("toonShadeColor") && j["toonShadeColor"].is_array() && j["toonShadeColor"].size() >= 3)
+        asset->toonShadeColor = { j["toonShadeColor"][0], j["toonShadeColor"][1], j["toonShadeColor"][2] };
+    asset->toonThreshold = j.value("toonThreshold", asset->toonThreshold);
+    asset->toonSmoothness = j.value("toonSmoothness", asset->toonSmoothness);
+    asset->toonSpecularStrength = j.value("toonSpecularStrength", asset->toonSpecularStrength);
+    if (j.contains("toonRimColor") && j["toonRimColor"].is_array() && j["toonRimColor"].size() >= 3)
+        asset->toonRimColor = { j["toonRimColor"][0], j["toonRimColor"][1], j["toonRimColor"][2] };
+    asset->toonRimStrength = j.value("toonRimStrength", asset->toonRimStrength);
 
     if (j.contains("customShader"))
     {

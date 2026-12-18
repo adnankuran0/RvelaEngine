@@ -25,6 +25,7 @@ bool MaterialSerializer::Save(const Ref<MaterialAsset>& asset, const std::filesy
     j["blendMode"] = static_cast<int>(asset->blendMode);
     j["cullMode"] = static_cast<int>(asset->cullMode);
     j["alphaCutoff"] = asset->alphaCutoff;
+    j["renderQueueOffset"] = asset->renderQueueOffset;
 
     j["billboardMode"] = asset->billboardMode;
 
@@ -76,6 +77,13 @@ bool MaterialSerializer::Save(const Ref<MaterialAsset>& asset, const std::filesy
     j["useTriplanar"] = asset->useTriplanar;
     j["useWorldTriplanar"] = asset->useWorldTriplanar;
     j["triplanarSharpness"] = asset->triplanarSharpness;
+
+    j["toonShadeColor"] = { asset->toonShadeColor.r, asset->toonShadeColor.g, asset->toonShadeColor.b };
+    j["toonThreshold"] = asset->toonThreshold;
+    j["toonSmoothness"] = asset->toonSmoothness;
+    j["toonSpecularStrength"] = asset->toonSpecularStrength;
+    j["toonRimColor"] = { asset->toonRimColor.r, asset->toonRimColor.g, asset->toonRimColor.b };
+    j["toonRimStrength"] = asset->toonRimStrength;
 
     j["hasOutline"] = asset->hasOutline;
     j["outlineColor"] = { asset->outlineColor.r, asset->outlineColor.g, asset->outlineColor.b, asset->outlineColor.a };
@@ -149,6 +157,8 @@ bool MaterialSerializer::Load(const Ref<MaterialAsset>& asset, const std::filesy
         asset->cullMode = static_cast<CullMode>(j["cullMode"].get<int>());
     if (j.contains("alphaCutoff"))
         asset->alphaCutoff = j["alphaCutoff"].get<float>();
+    if (j.contains("renderQueueOffset"))
+        asset->renderQueueOffset = j["renderQueueOffset"].get<int>();
 
     if (j.contains("billboardMode"))
         asset->billboardMode = static_cast<BillboardMode>(j["billboardMode"].get<int>());
@@ -225,6 +235,21 @@ bool MaterialSerializer::Load(const Ref<MaterialAsset>& asset, const std::filesy
     asset->useTriplanar = j.value("useTriplanar", false);
     asset->useWorldTriplanar = j.value("useWorldTriplanar", false);
     asset->triplanarSharpness = j.value("triplanarSharpness", 4.0f);
+
+    if (j.contains("toonShadeColor") && j["toonShadeColor"].is_array() && j["toonShadeColor"].size() >= 3)
+    {
+        auto col = j["toonShadeColor"];
+        asset->toonShadeColor = glm::vec3(col[0], col[1], col[2]);
+    }
+    asset->toonThreshold = j.value("toonThreshold", asset->toonThreshold);
+    asset->toonSmoothness = j.value("toonSmoothness", asset->toonSmoothness);
+    asset->toonSpecularStrength = j.value("toonSpecularStrength", asset->toonSpecularStrength);
+    if (j.contains("toonRimColor") && j["toonRimColor"].is_array() && j["toonRimColor"].size() >= 3)
+    {
+        auto col = j["toonRimColor"];
+        asset->toonRimColor = glm::vec3(col[0], col[1], col[2]);
+    }
+    asset->toonRimStrength = j.value("toonRimStrength", asset->toonRimStrength);
 
     asset->hasOutline = j.value("hasOutline", false);
     if (j.contains("outlineColor"))

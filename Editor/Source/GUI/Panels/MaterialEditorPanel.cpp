@@ -584,6 +584,12 @@ void MaterialEditorPanel::Draw(Engine* engine)
                     asset->blendMode = static_cast<BlendMode>(currentBlendMode);
                     MarkDirty(engine);
                 }
+
+                UI::PropertyLabel("Render Queue Offset");
+                if (ImGui::DragInt("##rqoffset", &asset->renderQueueOffset, 1.0f, -100, 100))
+                {
+                    MarkDirty(engine);
+                }
             }
 
             UI::PropertyLabel("Cull Mode");
@@ -604,18 +610,61 @@ void MaterialEditorPanel::Draw(Engine* engine)
         if (UI::BeginPropertyTable("ShadingTable"))
         {
             UI::PropertyLabel("Shading Mode");
-            const char* shadingModes[] = { "Lit", "Unshaded" };
+            const char* shadingModes[] = { "Lit", "Unshaded", "Toon" };
             int currentShadingMode = static_cast<int>(asset->shadingMode);
-            if (ImGui::Combo("##smode", &currentShadingMode, shadingModes, 2))
+            if (ImGui::Combo("##smode", &currentShadingMode, shadingModes, 3))
             {
                 asset->shadingMode = static_cast<ShadingMode>(currentShadingMode);
                 MarkDirty(engine);
             }
 
-            if (asset->shadingMode == ShadingMode::Lit)
+            if (asset->shadingMode == ShadingMode::Lit || asset->shadingMode == ShadingMode::Toon)
             {
                 UI::PropertyLabel("Receive Shadows");
                 if (ImGui::Checkbox("##rshadows", &asset->receiveShadows))
+                {
+                    MarkDirty(engine);
+                }
+            }
+
+            if (asset->shadingMode == ShadingMode::Toon)
+            {
+                UI::PropertyLabel("Shade Color");
+                float shCol[3] = { asset->toonShadeColor.r, asset->toonShadeColor.g, asset->toonShadeColor.b };
+                if (ImGui::ColorEdit3("##toonshadecol", shCol))
+                {
+                    asset->toonShadeColor = glm::vec3(shCol[0], shCol[1], shCol[2]);
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Shadow Threshold");
+                if (ImGui::SliderFloat("##toonthresh", &asset->toonThreshold, -1.0f, 1.0f, "%.2f"))
+                {
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Shadow Smoothness");
+                if (ImGui::SliderFloat("##toonsmooth", &asset->toonSmoothness, 0.001f, 1.0f, "%.3f"))
+                {
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Specular Strength");
+                if (ImGui::SliderFloat("##toonspec", &asset->toonSpecularStrength, 0.0f, 2.0f, "%.2f"))
+                {
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Rim Color");
+                float rimCol[3] = { asset->toonRimColor.r, asset->toonRimColor.g, asset->toonRimColor.b };
+                if (ImGui::ColorEdit3("##toonrimcol", rimCol))
+                {
+                    asset->toonRimColor = glm::vec3(rimCol[0], rimCol[1], rimCol[2]);
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Rim Strength");
+                if (ImGui::SliderFloat("##toonrimstr", &asset->toonRimStrength, 0.0f, 2.0f, "%.2f"))
                 {
                     MarkDirty(engine);
                 }

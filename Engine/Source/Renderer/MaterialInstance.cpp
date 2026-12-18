@@ -148,8 +148,15 @@ MaterialData MaterialInstance::ResolveMaterialData() const
     if (IsOverridden(MatField::BlendMode)) out.blendMode = o.blendMode;
     if (IsOverridden(MatField::CullMode)) out.cullMode = o.cullMode;
     if (IsOverridden(MatField::AlphaCutoff)) out.alphaCutoff = o.alphaCutoff;
+    if (IsOverridden(MatField::RenderQueueOffset)) out.renderQueueOffset = o.renderQueueOffset;
     if (IsOverridden(MatField::ShadingMode)) out.shadingMode = o.shadingMode;
     if (IsOverridden(MatField::ReceiveShadows)) out.receiveShadows = o.receiveShadows;
+    if (IsOverridden(MatField::ToonShadeColor)) out.toonShadeColor = o.toonShadeColor;
+    if (IsOverridden(MatField::ToonThreshold)) out.toonThreshold = o.toonThreshold;
+    if (IsOverridden(MatField::ToonSmoothness)) out.toonSmoothness = o.toonSmoothness;
+    if (IsOverridden(MatField::ToonSpecularStrength)) out.toonSpecularStrength = o.toonSpecularStrength;
+    if (IsOverridden(MatField::ToonRimColor)) out.toonRimColor = o.toonRimColor;
+    if (IsOverridden(MatField::ToonRimStrength)) out.toonRimStrength = o.toonRimStrength;
     if (IsOverridden(MatField::BillboardMode)) out.billboardMode = o.billboardMode;
     if (IsOverridden(MatField::UseTriplanar)) out.useTriplanar = o.useTriplanar;
     if (IsOverridden(MatField::UseWorldTriplanar)) out.useWorldTriplanar = o.useWorldTriplanar;
@@ -229,6 +236,8 @@ json MaterialInstance::SerializeOverrides() const
         j["cullMode"] = static_cast<int>(o.cullMode);
     if (IsOverridden(MatField::AlphaCutoff))
         j["alphaCutoff"] = o.alphaCutoff;
+    if (IsOverridden(MatField::RenderQueueOffset))
+        j["renderQueueOffset"] = o.renderQueueOffset;
 
     if (IsOverridden(MatField::BillboardMode))
         j["billboardMode"] = static_cast<int>(o.billboardMode);
@@ -237,6 +246,18 @@ json MaterialInstance::SerializeOverrides() const
         j["shadingMode"] = static_cast<int>(o.shadingMode);
     if (IsOverridden(MatField::ReceiveShadows))
         j["receiveShadows"] = o.receiveShadows;
+    if (IsOverridden(MatField::ToonShadeColor))
+        j["toonShadeColor"] = { o.toonShadeColor.r, o.toonShadeColor.g, o.toonShadeColor.b };
+    if (IsOverridden(MatField::ToonThreshold))
+        j["toonThreshold"] = o.toonThreshold;
+    if (IsOverridden(MatField::ToonSmoothness))
+        j["toonSmoothness"] = o.toonSmoothness;
+    if (IsOverridden(MatField::ToonSpecularStrength))
+        j["toonSpecularStrength"] = o.toonSpecularStrength;
+    if (IsOverridden(MatField::ToonRimColor))
+        j["toonRimColor"] = { o.toonRimColor.r, o.toonRimColor.g, o.toonRimColor.b };
+    if (IsOverridden(MatField::ToonRimStrength))
+        j["toonRimStrength"] = o.toonRimStrength;
     if (IsOverridden(MatField::UseTriplanar))
         j["useTriplanar"] = o.useTriplanar;
     if (IsOverridden(MatField::UseWorldTriplanar))
@@ -405,6 +426,10 @@ void MaterialInstance::DeserializeOverrides(const json& j)
     {
         SetAlphaCutoff(j["alphaCutoff"].get<float>());
     }
+    if (j.contains("renderQueueOffset"))
+    {
+        SetRenderQueueOffset(j["renderQueueOffset"].get<int>());
+    }
 
     if (j.contains("billboardMode"))
     {
@@ -416,6 +441,24 @@ void MaterialInstance::DeserializeOverrides(const json& j)
     }
     if (j.contains("receiveShadows")) {
         SetReceiveShadows(j["receiveShadows"].get<bool>());
+    }
+    if (j.contains("toonShadeColor")) {
+        SetToonShadeColor({ j["toonShadeColor"][0], j["toonShadeColor"][1], j["toonShadeColor"][2] });
+    }
+    if (j.contains("toonThreshold")) {
+        SetToonThreshold(j["toonThreshold"].get<float>());
+    }
+    if (j.contains("toonSmoothness")) {
+        SetToonSmoothness(j["toonSmoothness"].get<float>());
+    }
+    if (j.contains("toonSpecularStrength")) {
+        SetToonSpecularStrength(j["toonSpecularStrength"].get<float>());
+    }
+    if (j.contains("toonRimColor")) {
+        SetToonRimColor({ j["toonRimColor"][0], j["toonRimColor"][1], j["toonRimColor"][2] });
+    }
+    if (j.contains("toonRimStrength")) {
+        SetToonRimStrength(j["toonRimStrength"].get<float>());
     }
 
     if (j.contains("hasOutline"))

@@ -464,6 +464,14 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 					if (ImGui::Combo("##bmode", &currentBlendMode, blendModes, 4))
 						material.SetBlendMode(static_cast<BlendMode>(currentBlendMode));
 					if (inst.IsOverridden(MatField::BlendMode)) RevertButton("R##bmode", [&]() { material.ClearBlendMode(); });
+
+					UI::PropertyLabel("Render Queue Offset");
+					int rqOffset = material.GetRenderQueueOffset();
+					float rqW = inst.IsOverridden(MatField::RenderQueueOffset) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(rqW);
+					if (ImGui::DragInt("##rqoffset", &rqOffset, 1.0f, -100, 100))
+						material.SetRenderQueueOffset(rqOffset);
+					if (inst.IsOverridden(MatField::RenderQueueOffset)) RevertButton("R##rqoffset", [&]() { material.ClearRenderQueueOffset(); });
 				}
 
 				UI::PropertyLabel("Cull Mode");
@@ -484,20 +492,67 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 			if (UI::BeginPropertyTable("ShadingTable"))
 			{
 				UI::PropertyLabel("Shading Mode");
-				const char* shadingModes[] = { "Lit", "Unshaded" };
+				const char* shadingModes[] = { "Lit", "Unshaded", "Toon" };
 				int currentShadingMode = static_cast<int>(material.GetShadingMode());
 				float shdW = inst.IsOverridden(MatField::ShadingMode) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
 				ImGui::SetNextItemWidth(shdW);
-				if (ImGui::Combo("##smode", &currentShadingMode, shadingModes, 2))
+				if (ImGui::Combo("##smode", &currentShadingMode, shadingModes, 3))
 					material.SetShadingMode(static_cast<ShadingMode>(currentShadingMode));
 				if (inst.IsOverridden(MatField::ShadingMode)) RevertButton("R##smode", [&]() { material.ClearShadingMode(); });
 
-				if (material.GetShadingMode() == ShadingMode::Lit)
+				if (material.GetShadingMode() == ShadingMode::Lit || material.GetShadingMode() == ShadingMode::Toon)
 				{
 					UI::PropertyLabel("Receive Shadows");
 					bool receiveShadows = material.GetReceiveShadows();
 					if (ImGui::Checkbox("##rshadows", &receiveShadows)) material.SetReceiveShadows(receiveShadows);
 					if (inst.IsOverridden(MatField::ReceiveShadows)) RevertButton("R##rshadows", [&]() { material.ClearReceiveShadows(); });
+				}
+
+				if (material.GetShadingMode() == ShadingMode::Toon)
+				{
+					UI::PropertyLabel("Shade Color");
+					glm::vec3 sc = material.GetToonShadeColor();
+					float shCol[3] = { sc.r, sc.g, sc.b };
+					float scW = inst.IsOverridden(MatField::ToonShadeColor) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(scW);
+					if (ImGui::ColorEdit3("##toonshadecol", shCol)) material.SetToonShadeColor({ shCol[0], shCol[1], shCol[2] });
+					if (inst.IsOverridden(MatField::ToonShadeColor)) RevertButton("R##toonsc", [&]() { material.ClearToonShadeColor(); });
+
+					UI::PropertyLabel("Shadow Threshold");
+					float thresh = material.GetToonThreshold();
+					float thW = inst.IsOverridden(MatField::ToonThreshold) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(thW);
+					if (ImGui::SliderFloat("##toonthresh", &thresh, -1.0f, 1.0f, "%.2f")) material.SetToonThreshold(thresh);
+					if (inst.IsOverridden(MatField::ToonThreshold)) RevertButton("R##toonth", [&]() { material.ClearToonThreshold(); });
+
+					UI::PropertyLabel("Shadow Smoothness");
+					float smooth = material.GetToonSmoothness();
+					float smW = inst.IsOverridden(MatField::ToonSmoothness) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(smW);
+					if (ImGui::SliderFloat("##toonsmooth", &smooth, 0.001f, 1.0f, "%.3f")) material.SetToonSmoothness(smooth);
+					if (inst.IsOverridden(MatField::ToonSmoothness)) RevertButton("R##toonsm", [&]() { material.ClearToonSmoothness(); });
+
+					UI::PropertyLabel("Specular Strength");
+					float spec = material.GetToonSpecularStrength();
+					float spW = inst.IsOverridden(MatField::ToonSpecularStrength) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(spW);
+					if (ImGui::SliderFloat("##toonspec", &spec, 0.0f, 2.0f, "%.2f")) material.SetToonSpecularStrength(spec);
+					if (inst.IsOverridden(MatField::ToonSpecularStrength)) RevertButton("R##toonsp", [&]() { material.ClearToonSpecularStrength(); });
+
+					UI::PropertyLabel("Rim Color");
+					glm::vec3 rc = material.GetToonRimColor();
+					float rimCol[3] = { rc.r, rc.g, rc.b };
+					float rcW = inst.IsOverridden(MatField::ToonRimColor) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(rcW);
+					if (ImGui::ColorEdit3("##toonrimcol", rimCol)) material.SetToonRimColor({ rimCol[0], rimCol[1], rimCol[2] });
+					if (inst.IsOverridden(MatField::ToonRimColor)) RevertButton("R##toonrc", [&]() { material.ClearToonRimColor(); });
+
+					UI::PropertyLabel("Rim Strength");
+					float rimStr = material.GetToonRimStrength();
+					float rsW = inst.IsOverridden(MatField::ToonRimStrength) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(rsW);
+					if (ImGui::SliderFloat("##toonrimstr", &rimStr, 0.0f, 2.0f, "%.2f")) material.SetToonRimStrength(rimStr);
+					if (inst.IsOverridden(MatField::ToonRimStrength)) RevertButton("R##toonrs", [&]() { material.ClearToonRimStrength(); });
 				}
 
 				UI::EndPropertyTable();

@@ -155,4 +155,138 @@ vec3 EvaluateAmbientIBL(
     return (kD * diffuse + specular) * ao;
 }
 
+vec3 EvaluateDirectToonLighting(
+    vec3 worldPos,
+    vec3 N,
+    vec3 V,
+    vec3 albedo,
+    float roughness,
+    vec3 shadeColor,
+    float threshold,
+    float smoothness,
+    float specStrength,
+    vec3 rimColor,
+    float rimStrength,
+    float viewDepth,
+    bool doReceiveShadows,
+    sampler2DArray dirShadowMap,
+    samplerCubeArray ptShadowMap,
+    sampler2DArray spShadowMap)
+{
+    float feather = max(smoothness, 0.001);
+    float specExp = mix(128.0, 8.0, clamp(roughness, 0.04, 1.0));
+    vec3 Lo = vec3(0.0);
+    vec3 totalLight = vec3(0.0);
+
+    if (hasDirectionalLight == 1)
+    {
+        vec3 L = normalize(-directionalLight.direction.xyz);
+        float NdotL = dot(N, L);
+        float ramp = smoothstep(threshold - feather, threshold + feather, NdotL);
+
+        bool castShadows = directionalLight.direction.w > 0.5;
+        float shadow = (castShadows && doReceiveShadows)
+            ? calculateDirectionalShadow(
+                dirShadowMap, worldPos, N, L, viewDepth,
+                directionalLight.shadowBias, directionalLight.normalBias, directionalLight.blurRadius)
+            : 0.0;
+        ramp *= (1.0 - shadow);
+
+        vec3 radiance = directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.w * INV_PI;
+        vec3 diffuse = mix(albedo * shadeColor, albedo, ramp);
+
+        vec3 H = normalize(V + L);
+        float spec = pow(max(dot(N, H), 0.0), specExp);
+        float specBand = smoothstep(0.45, 0.55, spec) * specStrength * (1.0 - shadow) * step(0.0, NdotL);
+
+        Lo += (diffuse + vec3(specBand)) * radiance;
+        totalLight += radiance * (1.0 - shadow);
+    }
+
+    int numPoints = min(pointLightCount, MAX_POINT_LIGHTS);
+    for (int i = 0; i < numPoints; ++i)
+    {
+        PointLight light = pointLights[i];
+        vec3 toLight = light.position.xyz - worldPos;
+        float dist2 = dot(toLight, toLight);
+        if (dist2 > light.radius * light.radius)
+            continue;
+
+        vec3 L = toLight * inversesqrt(max(dist2, 1e-8));
+        float NdotL = dot(N, L);
+        float ramp = smoothstep(threshold - feather, threshold + feather, NdotL);
+        float attenuation = ComputeWindowedAttenuation(dist2, light.radius);
+
+        float shadow = (light.shadowIndex >= 0 && doReceiveShadows)
+            ? calculatePointLightShadow(
+                ptShadowMap, light.shadowIndex, worldPos,
+                light.position.xyz, light.radius, N,
+                light.shadowBias, light.blurRadius)
+            : 0.0;
+        ramp *= (1.0 - shadow);
+
+        vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.w * attenuation * INV_PI;
+        vec3 diffuse = mix(albedo * shadeColor, albedo, ramp);
+
+        vec3 H = normalize(V + L);
+        float spec = pow(max(dot(N, H), 0.0), specExp);
+        float specBand = smoothstep(0.45, 0.55, spec) * specStrength * (1.0 - shadow) * step(0.0, NdotL);
+
+        Lo += (diffuse + vec3(specBand)) * radiance;
+        totalLight += radiance * (1.0 - shadow);
+    }
+
+    int numSpots = min(spotLightCount, MAX_SPOT_LIGHTS);
+    for (int i = 0; i < numSpots; ++i)
+    {
+        SpotLight light = spotLights[i];
+        vec3 toLight = light.position.xyz - worldPos;
+        float dist2 = dot(toLight, toLight);
+        float radius = light.position.w;
+        if (dist2 > radius * radius)
+            continue;
+
+        vec3 L = toLight * inversesqrt(max(dist2, 1e-8));
+        float theta = dot(L, normalize(-light.direction.xyz));
+        float innerCutoff = light.cutoffs.x;
+        float outerCutoff = light.cutoffs.y;
+        if (theta < outerCutoff)
+            continue;
+
+        float spotFactor = clamp((theta - outerCutoff) / max(0.0001, innerCutoff - outerCutoff), 0.0, 1.0);
+        float attenuation = ComputeWindowedAttenuation(dist2, radius) * spotFactor;
+
+        float NdotL = dot(N, L);
+        float ramp = smoothstep(threshold - feather, threshold + feather, NdotL);
+
+        int sIndex = int(light.direction.w);
+        float shadow = (sIndex >= 0 && doReceiveShadows)
+            ? calculateSpotLightShadow(
+                spShadowMap, sIndex, worldPos,
+                light.lightSpaceMatrix, N,
+                light.cutoffs.z, light.cutoffs.w)
+            : 0.0;
+        ramp *= (1.0 - shadow);
+
+        vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.w * attenuation * INV_PI;
+        vec3 diffuse = mix(albedo * shadeColor, albedo, ramp);
+
+        vec3 H = normalize(V + L);
+        float spec = pow(max(dot(N, H), 0.0), specExp);
+        float specBand = smoothstep(0.45, 0.55, spec) * specStrength * (1.0 - shadow) * step(0.0, NdotL);
+
+        Lo += (diffuse + vec3(specBand)) * radiance;
+        totalLight += radiance * (1.0 - shadow);
+    }
+
+    if (rimStrength > 0.0001)
+    {
+        float rimDot = 1.0 - max(dot(N, V), 0.0);
+        float rimBand = smoothstep(0.55, 0.75, pow(rimDot, 3.0)) * rimStrength;
+        Lo += rimColor * rimBand * max(totalLight, vec3(0.25));
+    }
+
+    return Lo;
+}
+
 #endif

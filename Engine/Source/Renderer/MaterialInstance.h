@@ -145,11 +145,18 @@ public:
     void SetBlendMode(BlendMode mode) { EnsureOverrides().blendMode = mode; SetOverride(MatField::BlendMode); }
     void SetCullMode(CullMode mode) { EnsureOverrides().cullMode = mode; SetOverride(MatField::CullMode); }
     void SetAlphaCutoff(float v) { EnsureOverrides().alphaCutoff = v; SetOverride(MatField::AlphaCutoff); }
+    void SetRenderQueueOffset(int v) { EnsureOverrides().renderQueueOffset = v; SetOverride(MatField::RenderQueueOffset); }
 
     void SetBillboardMode(BillboardMode mode) { EnsureOverrides().billboardMode = mode; SetOverride(MatField::BillboardMode); }
 
     void SetShadingMode(ShadingMode mode) { EnsureOverrides().shadingMode = mode; SetOverride(MatField::ShadingMode); }
     void SetReceiveShadows(bool v) { EnsureOverrides().receiveShadows = v; SetOverride(MatField::ReceiveShadows); }
+    void SetToonShadeColor(const glm::vec3& v) { EnsureOverrides().toonShadeColor = v; SetOverride(MatField::ToonShadeColor); }
+    void SetToonThreshold(float v) { EnsureOverrides().toonThreshold = v; SetOverride(MatField::ToonThreshold); }
+    void SetToonSmoothness(float v) { EnsureOverrides().toonSmoothness = v; SetOverride(MatField::ToonSmoothness); }
+    void SetToonSpecularStrength(float v) { EnsureOverrides().toonSpecularStrength = v; SetOverride(MatField::ToonSpecularStrength); }
+    void SetToonRimColor(const glm::vec3& v) { EnsureOverrides().toonRimColor = v; SetOverride(MatField::ToonRimColor); }
+    void SetToonRimStrength(float v) { EnsureOverrides().toonRimStrength = v; SetOverride(MatField::ToonRimStrength); }
     void SetUseTriplanar(bool v) { EnsureOverrides().useTriplanar = v; SetOverride(MatField::UseTriplanar); }
     void SetUseWorldTriplanar(bool v) { EnsureOverrides().useWorldTriplanar = v; SetOverride(MatField::UseWorldTriplanar); }
     void SetTriplanarSharpness(float v) { EnsureOverrides().triplanarSharpness = v; SetOverride(MatField::TriplanarSharpness); }
@@ -181,11 +188,18 @@ public:
     BlendMode GetBlendMode() const { return IsOverridden(MatField::BlendMode) ? m_Overrides->blendMode : (m_SourceAsset ? m_SourceAsset->blendMode : BlendMode::Mix); }
     CullMode GetCullMode() const { return IsOverridden(MatField::CullMode) ? m_Overrides->cullMode : (m_SourceAsset ? m_SourceAsset->cullMode : CullMode::Back); }
     float GetAlphaCutoff() const { return IsOverridden(MatField::AlphaCutoff) ? m_Overrides->alphaCutoff : (m_SourceAsset ? m_SourceAsset->alphaCutoff : 0.5f); }
+    int GetRenderQueueOffset() const { return IsOverridden(MatField::RenderQueueOffset) ? m_Overrides->renderQueueOffset : (m_SourceAsset ? m_SourceAsset->renderQueueOffset : 0); }
 
     BillboardMode GetBillboardMode() const { return IsOverridden(MatField::BillboardMode) ? m_Overrides->billboardMode : (m_SourceAsset ? m_SourceAsset->billboardMode : BillboardMode::Disabled); }
 
     ShadingMode GetShadingMode() const { return IsOverridden(MatField::ShadingMode) ? m_Overrides->shadingMode : (m_SourceAsset ? m_SourceAsset->shadingMode : ShadingMode::Lit); }
     bool GetReceiveShadows() const { return IsOverridden(MatField::ReceiveShadows) ? m_Overrides->receiveShadows : (m_SourceAsset ? m_SourceAsset->receiveShadows : true); }
+    glm::vec3 GetToonShadeColor() const { return IsOverridden(MatField::ToonShadeColor) ? m_Overrides->toonShadeColor : (m_SourceAsset ? m_SourceAsset->toonShadeColor : glm::vec3(0.45f, 0.45f, 0.5f)); }
+    float GetToonThreshold() const { return IsOverridden(MatField::ToonThreshold) ? m_Overrides->toonThreshold : (m_SourceAsset ? m_SourceAsset->toonThreshold : 0.0f); }
+    float GetToonSmoothness() const { return IsOverridden(MatField::ToonSmoothness) ? m_Overrides->toonSmoothness : (m_SourceAsset ? m_SourceAsset->toonSmoothness : 0.05f); }
+    float GetToonSpecularStrength() const { return IsOverridden(MatField::ToonSpecularStrength) ? m_Overrides->toonSpecularStrength : (m_SourceAsset ? m_SourceAsset->toonSpecularStrength : 0.35f); }
+    glm::vec3 GetToonRimColor() const { return IsOverridden(MatField::ToonRimColor) ? m_Overrides->toonRimColor : (m_SourceAsset ? m_SourceAsset->toonRimColor : glm::vec3(1.0f)); }
+    float GetToonRimStrength() const { return IsOverridden(MatField::ToonRimStrength) ? m_Overrides->toonRimStrength : (m_SourceAsset ? m_SourceAsset->toonRimStrength : 0.0f); }
     bool GetUseTriplanar() const { return IsOverridden(MatField::UseTriplanar) ? m_Overrides->useTriplanar : (m_SourceAsset ? m_SourceAsset->useTriplanar : false); }
     bool GetUseWorldTriplanar() const { return IsOverridden(MatField::UseWorldTriplanar) ? m_Overrides->useWorldTriplanar : (m_SourceAsset ? m_SourceAsset->useWorldTriplanar : false); }
     float GetTriplanarSharpness() const { return IsOverridden(MatField::TriplanarSharpness) ? m_Overrides->triplanarSharpness : (m_SourceAsset ? m_SourceAsset->triplanarSharpness : 4.0f); }
@@ -231,11 +245,18 @@ public:
     void ClearBlendMode() { ClearOverride(MatField::BlendMode); }
     void ClearCullMode() { ClearOverride(MatField::CullMode); }
     void ClearAlphaCutoff() { ClearOverride(MatField::AlphaCutoff); }
+    void ClearRenderQueueOffset() { ClearOverride(MatField::RenderQueueOffset); }
 
     void ClearBillboardMode() { ClearOverride(MatField::BillboardMode); }
 
     void ClearShadingMode() { ClearOverride(MatField::ShadingMode); }
     void ClearReceiveShadows() { ClearOverride(MatField::ReceiveShadows); }
+    void ClearToonShadeColor() { ClearOverride(MatField::ToonShadeColor); }
+    void ClearToonThreshold() { ClearOverride(MatField::ToonThreshold); }
+    void ClearToonSmoothness() { ClearOverride(MatField::ToonSmoothness); }
+    void ClearToonSpecularStrength() { ClearOverride(MatField::ToonSpecularStrength); }
+    void ClearToonRimColor() { ClearOverride(MatField::ToonRimColor); }
+    void ClearToonRimStrength() { ClearOverride(MatField::ToonRimStrength); }
     void ClearUseTriplanar() { ClearOverride(MatField::UseTriplanar); }
     void ClearUseWorldTriplanar() { ClearOverride(MatField::UseWorldTriplanar); }
     void ClearTriplanarSharpness() { ClearOverride(MatField::TriplanarSharpness); }

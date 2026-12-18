@@ -53,6 +53,13 @@ enum class MatField : uint8_t
     SubsurfScatterStrength,
     SubsurfScatterSkinMode,
     SubsurfScatterTex,
+    RenderQueueOffset,
+    ToonShadeColor,
+    ToonThreshold,
+    ToonSmoothness,
+    ToonSpecularStrength,
+    ToonRimColor,
+    ToonRimStrength,
     COUNT
 };
 
@@ -78,6 +85,7 @@ struct MaterialData
     BlendMode blendMode = BlendMode::Mix;
     CullMode cullMode = CullMode::Back;
     float alphaCutoff = 0.5f;
+    int renderQueueOffset = 0;
 
     BillboardMode billboardMode = BillboardMode::Disabled;
 
@@ -110,6 +118,13 @@ struct MaterialData
     bool subsurfScatterEnabled = false;
     float subsurfScatterStrength = 0.5f;
     bool subsurfScatterSkinMode = false;
+
+    glm::vec3 toonShadeColor = glm::vec3(0.45f, 0.45f, 0.5f);
+    float toonThreshold = 0.0f;
+    float toonSmoothness = 0.05f;
+    float toonSpecularStrength = 0.35f;
+    glm::vec3 toonRimColor = glm::vec3(1.0f, 1.0f, 1.0f);
+    float toonRimStrength = 0.0f;
 
     SamplerDesc samplerDesc;
 

@@ -60,11 +60,23 @@ public:
         std::sort(shadowSkeletalOpaqueCommands.begin(), shadowSkeletalOpaqueCommands.end(),
             [](const SkeletalRenderCommand& a, const SkeletalRenderCommand& b) { return a.sortKey < b.sortKey; });
 
-        std::sort(transparentCommands.begin(), transparentCommands.end(),
-            [](const RenderCommand& a, const RenderCommand& b) { return a.distanceToCamera > b.distanceToCamera; });
+        std::stable_sort(transparentCommands.begin(), transparentCommands.end(),
+            [](const RenderCommand& a, const RenderCommand& b) {
+                const int rqA = a.material ? a.material->data.renderQueueOffset : 0;
+                const int rqB = b.material ? b.material->data.renderQueueOffset : 0;
+                if (rqA != rqB)
+                    return rqA < rqB;
+                return a.distanceToCamera > b.distanceToCamera;
+            });
 
-        std::sort(skeletalTransparentCommands.begin(), skeletalTransparentCommands.end(),
-            [](const SkeletalRenderCommand& a, const SkeletalRenderCommand& b) { return a.distanceToCamera > b.distanceToCamera; });
+        std::stable_sort(skeletalTransparentCommands.begin(), skeletalTransparentCommands.end(),
+            [](const SkeletalRenderCommand& a, const SkeletalRenderCommand& b) {
+                const int rqA = a.material ? a.material->data.renderQueueOffset : 0;
+                const int rqB = b.material ? b.material->data.renderQueueOffset : 0;
+                if (rqA != rqB)
+                    return rqA < rqB;
+                return a.distanceToCamera > b.distanceToCamera;
+            });
 
         std::sort(decalCommands.begin(), decalCommands.end(),
             [](const DecalRenderCommand& a, const DecalRenderCommand& b) {

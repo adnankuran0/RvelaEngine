@@ -49,7 +49,8 @@ enum class DebugBufferMode : uint8_t
 enum class ShadingMode : uint8_t
 {
     Lit = 0,
-    Unshaded
+    Unshaded,
+    Toon
 };
 
 enum class TransparencyMode : uint8_t

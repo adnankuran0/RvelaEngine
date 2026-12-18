@@ -17,6 +17,9 @@ struct alignas(16) GPUMaterialUBOData
     glm::vec4 uvScaleOffset{ 1.0f, 1.0f, 0.0f, 0.0f }; // xy = UVScale, zw = UVOffset
     glm::uvec4 flags{ 0u }; // x = textureFlags, y = renderFlags, z = transparencyMode, w = billboardMode
     glm::vec4 sssParams{ 0.5f, 0.0f, 0.0f, 0.0f };
+    glm::vec4 toonShadeParams{ 0.45f, 0.45f, 0.5f, 0.0f }; // rgb = toonShadeColor, a = toonThreshold
+    glm::vec4 toonRimParams{ 1.0f, 1.0f, 1.0f, 0.0f };   // rgb = toonRimColor, a = toonRimStrength
+    glm::vec4 toonLightParams{ 0.05f, 0.35f, 0.0f, 0.0f }; // x = toonSmoothness, y = toonSpecularStrength
 };
 
 struct GPUMaterial
@@ -63,6 +66,9 @@ struct GPUMaterial
         uboData.surfaceParams = glm::vec4(data.normalScale, data.heightScale, data.alphaCutoff, data.triplanarSharpness);
         uboData.uvScaleOffset = glm::vec4(data.UVScale.x, data.UVScale.y, data.UVOffset.x, data.UVOffset.y);
         uboData.sssParams = glm::vec4(data.subsurfScatterStrength, 0.0f, 0.0f, 0.0f);
+        uboData.toonShadeParams = glm::vec4(data.toonShadeColor, data.toonThreshold);
+        uboData.toonRimParams = glm::vec4(data.toonRimColor, data.toonRimStrength);
+        uboData.toonLightParams = glm::vec4(data.toonSmoothness, data.toonSpecularStrength, 0.0f, 0.0f);
 
         uint32_t texFlags = 0;
         if (usesAlbedoMap) texFlags |= (1u << 0);
@@ -78,6 +84,7 @@ struct GPUMaterial
 
         uint32_t rFlags = 0;
         if (data.shadingMode == ShadingMode::Unshaded) rFlags |= (1u << 0);
+        else if (data.shadingMode == ShadingMode::Toon) rFlags |= (1u << 6);
         if (data.receiveShadows) rFlags |= (1u << 1);
         if (data.useTriplanar) rFlags |= (1u << 2);
         if (data.useWorldTriplanar) rFlags |= (1u << 3);
