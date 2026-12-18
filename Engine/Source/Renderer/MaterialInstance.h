@@ -26,6 +26,7 @@ struct MaterialOverrideData : public MaterialData
     Ref<TextureAsset> heightTex;
     Ref<TextureAsset> armTex;
     Ref<TextureAsset> emissiveTex;
+    Ref<TextureAsset> subsurfScatterTex;
     Ref<ShaderAsset> customShader;
 
     std::unique_ptr<std::unordered_map<std::string, CustomUniformValue>> customUniformOverrides;
@@ -49,6 +50,7 @@ struct MaterialOverrideData : public MaterialData
         heightTex = other.heightTex;
         armTex = other.armTex;
         emissiveTex = other.emissiveTex;
+        subsurfScatterTex = other.subsurfScatterTex;
         customShader = other.customShader;
         textureFilter = other.textureFilter;
         textureWrap = other.textureWrap;
@@ -104,6 +106,7 @@ public:
     Ref<TextureAsset> GetHeightTexture() const { return IsOverridden(MatField::HeightTex) ? m_Overrides->heightTex : (m_SourceAsset ? m_SourceAsset->GetHeightTexture() : nullptr); }
     Ref<TextureAsset> GetARMTexture() const { return IsOverridden(MatField::ARMTex) ? m_Overrides->armTex : (m_SourceAsset ? m_SourceAsset->GetARMTexture() : nullptr); }
     Ref<TextureAsset> GetEmissiveTexture() const { return IsOverridden(MatField::EmissiveTex) ? m_Overrides->emissiveTex : (m_SourceAsset ? m_SourceAsset->GetEmissiveTexture() : nullptr); }
+    Ref<TextureAsset> GetSubsurfScatterTexture() const { return IsOverridden(MatField::SubsurfScatterTex) ? m_Overrides->subsurfScatterTex : (m_SourceAsset ? m_SourceAsset->GetSubsurfScatterTexture() : nullptr); }
 
     void SetAlbedoTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.albedoTex = tex; o.albedoTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useAlbedoMap = static_cast<bool>(tex); SetOverride(MatField::AlbedoTex); }
     void SetNormalTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.normalTex = tex; o.normalTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useNormalMap = static_cast<bool>(tex); SetOverride(MatField::NormalTex); }
@@ -113,6 +116,7 @@ public:
     void SetHeightTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.heightTex = tex; o.heightTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useHeightMap = static_cast<bool>(tex); SetOverride(MatField::HeightTex); }
     void SetARMTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.armTex = tex; o.armTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useARMMap = static_cast<bool>(tex); SetOverride(MatField::ARMTex); }
     void SetEmissiveTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.emissiveTex = tex; o.emissiveTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useEmissiveMap = static_cast<bool>(tex); SetOverride(MatField::EmissiveTex); }
+    void SetSubsurfScatterTexture(Ref<TextureAsset> tex) { auto& o = EnsureOverrides(); o.subsurfScatterTex = tex; o.subsurfScatterTextureUUID = tex ? tex->GetUUID() : AssetUUID::Invalid(); o.useSubsurfScatterMap = static_cast<bool>(tex); SetOverride(MatField::SubsurfScatterTex); }
 
     void ClearAlbedoTexture() { if (m_Overrides) { m_Overrides->albedoTex = nullptr; m_Overrides->albedoTextureUUID = AssetUUID::Invalid(); m_Overrides->useAlbedoMap = false; } ClearOverride(MatField::AlbedoTex); }
     void ClearNormalTexture() { if (m_Overrides) { m_Overrides->normalTex = nullptr; m_Overrides->normalTextureUUID = AssetUUID::Invalid(); m_Overrides->useNormalMap = false; } ClearOverride(MatField::NormalTex); }
@@ -122,6 +126,7 @@ public:
     void ClearHeightTexture() { if (m_Overrides) { m_Overrides->heightTex = nullptr; m_Overrides->heightTextureUUID = AssetUUID::Invalid(); m_Overrides->useHeightMap = false; } ClearOverride(MatField::HeightTex); }
     void ClearARMTexture() { if (m_Overrides) { m_Overrides->armTex = nullptr; m_Overrides->armTextureUUID = AssetUUID::Invalid(); m_Overrides->useARMMap = false; } ClearOverride(MatField::ARMTex); }
     void ClearEmissiveTexture() { if (m_Overrides) { m_Overrides->emissiveTex = nullptr; m_Overrides->emissiveTextureUUID = AssetUUID::Invalid(); m_Overrides->useEmissiveMap = false; } ClearOverride(MatField::EmissiveTex); }
+    void ClearSubsurfScatterTexture() { if (m_Overrides) { m_Overrides->subsurfScatterTex = nullptr; m_Overrides->subsurfScatterTextureUUID = AssetUUID::Invalid(); m_Overrides->useSubsurfScatterMap = false; } ClearOverride(MatField::SubsurfScatterTex); }
 
     void SetAlbedoColor(const glm::vec4& v) { EnsureOverrides().albedoColor = v; SetOverride(MatField::AlbedoColor); }
     void SetEmissiveColor(const glm::vec3& v) { EnsureOverrides().emissiveColor = v; SetOverride(MatField::EmissiveColor); }
@@ -155,6 +160,10 @@ public:
     void SetOutlineFixedSize(bool v) { EnsureOverrides().outlineFixedSize = v; SetOverride(MatField::OutlineFixedSize); }
     void SetOutlineXRay(bool v) { EnsureOverrides().outlineXRay = v; SetOverride(MatField::OutlineXRay); }
 
+    void SetSubsurfScatterEnabled(bool v) { EnsureOverrides().subsurfScatterEnabled = v; SetOverride(MatField::SubsurfScatterEnabled); }
+    void SetSubsurfScatterStrength(float v) { EnsureOverrides().subsurfScatterStrength = v; SetOverride(MatField::SubsurfScatterStrength); }
+    void SetSubsurfScatterSkinMode(bool v) { EnsureOverrides().subsurfScatterSkinMode = v; SetOverride(MatField::SubsurfScatterSkinMode); }
+
     glm::vec4 GetAlbedoColor() const { return IsOverridden(MatField::AlbedoColor) ? m_Overrides->albedoColor : (m_SourceAsset ? m_SourceAsset->albedoColor : glm::vec4(1.0f)); }
     glm::vec3 GetEmissiveColor() const { return IsOverridden(MatField::EmissiveColor) ? m_Overrides->emissiveColor : (m_SourceAsset ? m_SourceAsset->emissiveColor : glm::vec3(0.0f)); }
     float GetEmissiveIntensity() const { return IsOverridden(MatField::EmissiveIntensity) ? m_Overrides->emissiveIntensity : (m_SourceAsset ? m_SourceAsset->emissiveIntensity : 0.0f); }
@@ -187,6 +196,10 @@ public:
     bool GetOutlineFixedSize() const { return IsOverridden(MatField::OutlineFixedSize) ? m_Overrides->outlineFixedSize : (m_SourceAsset ? m_SourceAsset->outlineFixedSize : true); }
     bool GetOutlineXRay() const { return IsOverridden(MatField::OutlineXRay) ? m_Overrides->outlineXRay : (m_SourceAsset ? m_SourceAsset->outlineXRay : false); }
 
+    bool GetSubsurfScatterEnabled() const { return IsOverridden(MatField::SubsurfScatterEnabled) ? m_Overrides->subsurfScatterEnabled : (m_SourceAsset ? m_SourceAsset->subsurfScatterEnabled : false); }
+    float GetSubsurfScatterStrength() const { return IsOverridden(MatField::SubsurfScatterStrength) ? m_Overrides->subsurfScatterStrength : (m_SourceAsset ? m_SourceAsset->subsurfScatterStrength : 0.5f); }
+    bool GetSubsurfScatterSkinMode() const { return IsOverridden(MatField::SubsurfScatterSkinMode) ? m_Overrides->subsurfScatterSkinMode : (m_SourceAsset ? m_SourceAsset->subsurfScatterSkinMode : false); }
+
     bool UsesAlbedoMap() const { return IsOverridden(MatField::AlbedoTex) ? m_Overrides->useAlbedoMap : (m_SourceAsset ? m_SourceAsset->useAlbedoMap : false); }
     bool UsesNormalMap() const { return IsOverridden(MatField::NormalTex) ? m_Overrides->useNormalMap : (m_SourceAsset ? m_SourceAsset->useNormalMap : false); }
     bool UsesMetallicMap() const { return IsOverridden(MatField::MetallicTex) ? m_Overrides->useMetallicMap : (m_SourceAsset ? m_SourceAsset->useMetallicMap : false); }
@@ -194,6 +207,7 @@ public:
     bool UsesAOMap() const { return IsOverridden(MatField::AOTex) ? m_Overrides->useAOMap : (m_SourceAsset ? m_SourceAsset->useAOMap : false); }
     bool UsesHeightMap() const { return IsOverridden(MatField::HeightTex) ? m_Overrides->useHeightMap : (m_SourceAsset ? m_SourceAsset->useHeightMap : false); }
     bool UsesEmissiveMap() const { return IsOverridden(MatField::EmissiveTex) ? m_Overrides->useEmissiveMap : (m_SourceAsset ? m_SourceAsset->useEmissiveMap : false); }
+    bool UsesSubsurfScatterMap() const { return IsOverridden(MatField::SubsurfScatterTex) ? m_Overrides->useSubsurfScatterMap : (m_SourceAsset ? m_SourceAsset->useSubsurfScatterMap : false); }
 
     void ClearAlbedoColor() { ClearOverride(MatField::AlbedoColor); }
     void ClearEmissiveColor() { ClearOverride(MatField::EmissiveColor); }
@@ -231,6 +245,10 @@ public:
     void ClearOutlineWidth() { ClearOverride(MatField::OutlineWidth); }
     void ClearOutlineFixedSize() { ClearOverride(MatField::OutlineFixedSize); }
     void ClearOutlineXRay() { ClearOverride(MatField::OutlineXRay); }
+
+    void ClearSubsurfScatterEnabled() { ClearOverride(MatField::SubsurfScatterEnabled); }
+    void ClearSubsurfScatterStrength() { ClearOverride(MatField::SubsurfScatterStrength); }
+    void ClearSubsurfScatterSkinMode() { ClearOverride(MatField::SubsurfScatterSkinMode); }
 
     AssetUUID GetCustomShaderUUID() const
     {

@@ -42,6 +42,7 @@ public:
         m_ResolvedHeightTex = nullptr;
         m_ResolvedARMTex = nullptr;
         m_ResolvedEmissiveTex = nullptr;
+        m_ResolvedSubsurfScatterTex = nullptr;
         m_ResolvedCustomShader = nullptr;
     }
 
@@ -53,6 +54,7 @@ public:
     Ref<TextureAsset> GetHeightTexture() const;
     Ref<TextureAsset> GetARMTexture() const;
     Ref<TextureAsset> GetEmissiveTexture() const;
+    Ref<TextureAsset> GetSubsurfScatterTexture() const;
     Ref<ShaderAsset> GetCustomShaderAsset() const;
 
 private:
@@ -66,6 +68,7 @@ private:
     mutable Ref<TextureAsset> m_ResolvedHeightTex;
     mutable Ref<TextureAsset> m_ResolvedARMTex;
     mutable Ref<TextureAsset> m_ResolvedEmissiveTex;
+    mutable Ref<TextureAsset> m_ResolvedSubsurfScatterTex;
     mutable Ref<ShaderAsset> m_ResolvedCustomShader;
 };
 

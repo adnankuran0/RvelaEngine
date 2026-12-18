@@ -9,6 +9,7 @@ layout(std140, binding = 3) uniform MaterialUBO
     vec4 u_MatSurfaceParams;
     vec4 u_MatUVScaleOffset;
     uvec4 u_MatFlags;
+    vec4 u_MatSSSParams;
 };
 
 #define albedoColor         u_MatAlbedoColor
@@ -33,12 +34,17 @@ layout(std140, binding = 3) uniform MaterialUBO
 #define useHeightMap        ((u_MatFlags.x & 32u) != 0u)
 #define useARMMap           ((u_MatFlags.x & 64u) != 0u)
 #define invertHeight        ((u_MatFlags.x & 128u) != 0u)
-#define useEmissiveMap      ((u_MatFlags.x & 256u) != 0u)
+#define useEmissiveMap          ((u_MatFlags.x & 256u) != 0u)
+#define useSubsurfScatterMap    ((u_MatFlags.x & 512u) != 0u)
 
-#define shadingMode         int(u_MatFlags.y & 1u)
-#define receiveShadows      ((u_MatFlags.y & 2u) != 0u)
-#define useTriplanar        ((u_MatFlags.y & 4u) != 0u)
-#define useWorldTriplanar   ((u_MatFlags.y & 8u) != 0u)
+#define shadingMode             int(u_MatFlags.y & 1u)
+#define receiveShadows          ((u_MatFlags.y & 2u) != 0u)
+#define useTriplanar            ((u_MatFlags.y & 4u) != 0u)
+#define useWorldTriplanar       ((u_MatFlags.y & 8u) != 0u)
+#define subsurfScatterEnabled   ((u_MatFlags.y & 16u) != 0u)
+#define subsurfScatterSkinMode  ((u_MatFlags.y & 32u) != 0u)
+
+#define subsurfScatterStrength  u_MatSSSParams.x
 
 #define transparencyMode    int(u_MatFlags.z)
 #define billboardMode       int(u_MatFlags.w)

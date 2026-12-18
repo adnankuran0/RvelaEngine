@@ -131,6 +131,18 @@ public:
     void SetOutlineXRay(bool v) { m_Instance.SetOutlineXRay(v); }
     void ClearOutlineXRay() { m_Instance.ClearOutlineXRay(); }
 
+    bool GetSubsurfScatterEnabled() const { return m_Instance.GetSubsurfScatterEnabled(); }
+    void SetSubsurfScatterEnabled(bool v) { m_Instance.SetSubsurfScatterEnabled(v); }
+    void ClearSubsurfScatterEnabled() { m_Instance.ClearSubsurfScatterEnabled(); }
+
+    float GetSubsurfScatterStrength() const { return m_Instance.GetSubsurfScatterStrength(); }
+    void SetSubsurfScatterStrength(float v) { m_Instance.SetSubsurfScatterStrength(v); }
+    void ClearSubsurfScatterStrength() { m_Instance.ClearSubsurfScatterStrength(); }
+
+    bool GetSubsurfScatterSkinMode() const { return m_Instance.GetSubsurfScatterSkinMode(); }
+    void SetSubsurfScatterSkinMode(bool v) { m_Instance.SetSubsurfScatterSkinMode(v); }
+    void ClearSubsurfScatterSkinMode() { m_Instance.ClearSubsurfScatterSkinMode(); }
+
     bool IsUsingAlbedoMap() const { return m_Instance.UsesAlbedoMap(); }
     bool IsUsingNormalMap() const { return m_Instance.UsesNormalMap(); }
     bool IsUsingMetallicMap() const { return m_Instance.UsesMetallicMap(); }
@@ -139,6 +151,7 @@ public:
     bool IsUsingHeightMap() const { return m_Instance.UsesHeightMap(); }
     bool IsUsingARMMap() const { return m_Instance.UsesARMMap(); }
     bool IsUsingEmissiveMap() const { return m_Instance.UsesEmissiveMap(); }
+    bool IsUsingSubsurfScatterMap() const { return m_Instance.UsesSubsurfScatterMap(); }
 
     Ref<TextureAsset> GetAlbedoTexture() const { return m_Instance.GetAlbedoTexture(); }
     Ref<TextureAsset> GetNormalTexture() const { return m_Instance.GetNormalTexture(); }
@@ -148,6 +161,7 @@ public:
     Ref<TextureAsset> GetHeightTexture() const { return m_Instance.GetHeightTexture(); }
     Ref<TextureAsset> GetARMTexture() const { return m_Instance.GetARMTexture(); }
     Ref<TextureAsset> GetEmissiveTexture() const { return m_Instance.GetEmissiveTexture(); }
+    Ref<TextureAsset> GetSubsurfScatterTexture() const { return m_Instance.GetSubsurfScatterTexture(); }
 
     void SetAlbedoTexture(const AssetUUID& uuid) { m_Instance.SetAlbedoTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
     void SetNormalTexture(const AssetUUID& uuid) { m_Instance.SetNormalTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
@@ -157,6 +171,7 @@ public:
     void SetHeightTexture(const AssetUUID& uuid) { m_Instance.SetHeightTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
     void SetARMTexture(const AssetUUID& uuid) { m_Instance.SetARMTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
     void SetEmissiveTexture(const AssetUUID& uuid) { m_Instance.SetEmissiveTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
+    void SetSubsurfScatterTexture(const AssetUUID& uuid) { m_Instance.SetSubsurfScatterTexture(AssetManager::Get().GetAsset<TextureAsset>(uuid)); }
 
     void ClearAlbedoTexture() { m_Instance.ClearAlbedoTexture(); }
     void ClearNormalTexture() { m_Instance.ClearNormalTexture(); }
@@ -166,6 +181,7 @@ public:
     void ClearHeightTexture() { m_Instance.ClearHeightTexture(); }
     void ClearARMTexture() { m_Instance.ClearARMTexture(); }
     void ClearEmissiveTexture() { m_Instance.ClearEmissiveTexture(); }
+    void ClearSubsurfScatterTexture() { m_Instance.ClearSubsurfScatterTexture(); }
 
     bool GetUseARMMap() const { return m_Instance.GetUseARMMap(); }
     void SetUseARMMap(bool v) { m_Instance.SetUseARMMap(v); }

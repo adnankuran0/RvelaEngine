@@ -146,6 +146,7 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				if (inst.IsOverridden(MatField::ARMTex)) { asset->armTextureUUID = material.GetARMTexture() ? material.GetARMTexture()->GetUUID() : AssetUUID::Invalid(); asset->useARMMap = material.IsUsingARMMap(); }
 				if (inst.IsOverridden(MatField::UseARMMap)) { asset->useARMMap = material.GetUseARMMap(); }
 				if (inst.IsOverridden(MatField::EmissiveTex)) { asset->emissiveTextureUUID = material.GetEmissiveTexture() ? material.GetEmissiveTexture()->GetUUID() : AssetUUID::Invalid(); asset->useEmissiveMap = material.IsUsingEmissiveMap(); }
+				if (inst.IsOverridden(MatField::SubsurfScatterTex)) { asset->subsurfScatterTextureUUID = material.GetSubsurfScatterTexture() ? material.GetSubsurfScatterTexture()->GetUUID() : AssetUUID::Invalid(); asset->useSubsurfScatterMap = material.IsUsingSubsurfScatterMap(); }
 
 				if (inst.IsOverridden(MatField::CustomShader)) asset->customShaderUUID = material.GetCustomShaderUUID();
 				if (inst.IsOverridden(MatField::TextureFilterMode)) asset->samplerDesc.filter = material.GetTextureFilter();
@@ -156,6 +157,9 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				if (inst.IsOverridden(MatField::OutlineWidth)) asset->outlineWidth = material.GetOutlineWidth();
 				if (inst.IsOverridden(MatField::OutlineFixedSize)) asset->outlineFixedSize = material.GetOutlineFixedSize();
 				if (inst.IsOverridden(MatField::OutlineXRay)) asset->outlineXRay = material.GetOutlineXRay();
+				if (inst.IsOverridden(MatField::SubsurfScatterEnabled)) asset->subsurfScatterEnabled = material.GetSubsurfScatterEnabled();
+				if (inst.IsOverridden(MatField::SubsurfScatterStrength)) asset->subsurfScatterStrength = material.GetSubsurfScatterStrength();
+				if (inst.IsOverridden(MatField::SubsurfScatterSkinMode)) asset->subsurfScatterSkinMode = material.GetSubsurfScatterSkinMode();
 				for (const auto& [name, val] : inst.GetCustomUniformOverrides())
 				{
 					asset->customUniforms[name] = val;
@@ -654,6 +658,36 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				ImGui::SetNextItemWidth(intW);
 				if (ImGui::SliderFloat("##emint", &intensity, 0.0f, 20.0f, "%.1f")) material.SetEmissiveIntensity(intensity);
 				if (inst.IsOverridden(MatField::EmissiveIntensity)) RevertButton("R##emint", [&]() { material.ClearEmissiveIntensity(); });
+
+				UI::EndPropertyTable();
+			}
+		}
+
+		if (ImGui::CollapsingHeader("Subsurface Scattering##ssshdr"))
+		{
+			if (UI::BeginPropertyTable("SSSTable"))
+			{
+				UI::PropertyLabel("Enabled");
+				bool sssEnabled = material.GetSubsurfScatterEnabled();
+				if (ImGui::Checkbox("##sssenabled", &sssEnabled)) material.SetSubsurfScatterEnabled(sssEnabled);
+				if (inst.IsOverridden(MatField::SubsurfScatterEnabled)) RevertButton("R##sssenabled", [&]() { material.ClearSubsurfScatterEnabled(); });
+
+				if (sssEnabled)
+				{
+					UI::PropertyLabel("Strength");
+					float sssStrength = material.GetSubsurfScatterStrength();
+					float sssW = inst.IsOverridden(MatField::SubsurfScatterStrength) ? ImGui::GetContentRegionAvail().x - 26.0f : -FLT_MIN;
+					ImGui::SetNextItemWidth(sssW);
+					if (ImGui::SliderFloat("##sssstrength", &sssStrength, 0.0f, 1.0f, "%.2f")) material.SetSubsurfScatterStrength(sssStrength);
+					if (inst.IsOverridden(MatField::SubsurfScatterStrength)) RevertButton("R##sssstrength", [&]() { material.ClearSubsurfScatterStrength(); });
+
+					UI::PropertyLabel("Skin Mode");
+					bool sssSkinMode = material.GetSubsurfScatterSkinMode();
+					if (ImGui::Checkbox("##sssskinmode", &sssSkinMode)) material.SetSubsurfScatterSkinMode(sssSkinMode);
+					if (inst.IsOverridden(MatField::SubsurfScatterSkinMode)) RevertButton("R##sssskinmode", [&]() { material.ClearSubsurfScatterSkinMode(); });
+
+					TextureSlot("Strength Map", "sssmap", inst.IsOverridden(MatField::SubsurfScatterTex), material.GetSubsurfScatterTexture(), [&](AssetUUID u) { material.SetSubsurfScatterTexture(u); }, [&]() { material.ClearSubsurfScatterTexture(); });
+				}
 
 				UI::EndPropertyTable();
 			}

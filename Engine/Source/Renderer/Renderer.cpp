@@ -37,6 +37,7 @@ void Renderer::Init(GLFWwindow* window)
 
     ShaderManager::Add(Shader("PBR", ENGINE_PATH("Shaders\\pbr.glsl")));
     ShaderManager::Add(Shader("PBR_Skeletal", ENGINE_PATH("Shaders\\pbr.glsl"), { "SKELETAL" }));
+    ShaderManager::Add(Shader("SSSSS", ENGINE_PATH("Shaders\\sssss.glsl")));
 
     ShaderManager::Add(Shader("EntityBuffer", ENGINE_PATH("Shaders\\entityBuffer.glsl")));
     ShaderManager::Add(Shader("EntityBuffer_Skeletal", ENGINE_PATH("Shaders\\entityBuffer.glsl"), { "SKELETAL" }));

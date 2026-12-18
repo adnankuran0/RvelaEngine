@@ -96,6 +96,7 @@ layout(location = 0) out vec3 gNormal;
 layout(location = 1) out float gRoughness;
 layout(location = 2) out float gMetallic;
 layout(location = 3) out uint gEntityID;
+layout(location = 5) out float gSSS;
 
 uniform uint u_EntityID;
 uniform mat3 normalMatrix;
@@ -104,6 +105,7 @@ layout(binding = 0) uniform sampler2D albedoMap;
 layout(binding = 1) uniform sampler2D roughnessMap;
 layout(binding = 2) uniform sampler2D metallicMap;
 layout(binding = 3) uniform sampler2D normalMap;
+layout(binding = 6) uniform sampler2D subsurfScatterMap;
 
 void main()
 {
@@ -120,6 +122,7 @@ void main()
     vec3 worldNmap;
     float roughnessOut;
     float metallicOut;
+    float sssOut = 0.0;
 
     if (useTriplanar)
     {
@@ -150,6 +153,11 @@ void main()
 
         roughnessOut = useRoughnessMap ? (SampleTriplanar(roughnessMap, triP, triWeights, dPdx, dPdy).r * roughnessValue) : roughnessValue;
         metallicOut = useMetallicMap ? SampleTriplanar(metallicMap, triP, triWeights, dPdx, dPdy).r : metallicValue;
+        if (subsurfScatterEnabled)
+        {
+            float sssSample = useSubsurfScatterMap ? SampleTriplanar(subsurfScatterMap, triP, triWeights, dPdx, dPdy).r : 1.0;
+            sssOut = sssSample * subsurfScatterStrength;
+        }
     }
     else
     {
@@ -201,10 +209,27 @@ void main()
         metallicOut = useMetallicMap
             ? (useHeightMap ? textureGrad(metallicMap, mappedTexCoords, ddx, ddy).r : texture(metallicMap, mappedTexCoords).r)
             : metallicValue;
+        if (subsurfScatterEnabled)
+        {
+            float sssSample = useSubsurfScatterMap
+                ? (useHeightMap ? textureGrad(subsurfScatterMap, mappedTexCoords, ddx, ddy).r : texture(subsurfScatterMap, mappedTexCoords).r)
+                : 1.0;
+            sssOut = sssSample * subsurfScatterStrength;
+        }
     }
 
     gNormal = normalize(mat3(view) * worldNmap);
     gRoughness = clamp(roughnessOut, 0.04, 1.0);
     gMetallic = clamp(metallicOut, 0.0, 1.0);
     gEntityID = (v_InstanceIdx >= 0) ? u_Instances[v_InstanceIdx].entityId : u_EntityID;
+
+    float sssVal = clamp(sssOut, 0.0, 1.0);
+    if (!subsurfScatterEnabled || sssVal <= 0.001)
+    {
+        gSSS = 0.0;
+    }
+    else
+    {
+        gSSS = subsurfScatterSkinMode ? (0.5 + 0.5 * sssVal) : (0.5 * sssVal);
+    }
 }

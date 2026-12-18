@@ -16,6 +16,7 @@ struct alignas(16) GPUMaterialUBOData
     glm::vec4 surfaceParams{ 1.0f, 0.05f, 0.5f, 4.0f }; // x = normalScale, y = heightScale, z = alphaCutoff, w = triplanarSharpness
     glm::vec4 uvScaleOffset{ 1.0f, 1.0f, 0.0f, 0.0f }; // xy = UVScale, zw = UVOffset
     glm::uvec4 flags{ 0u }; // x = textureFlags, y = renderFlags, z = transparencyMode, w = billboardMode
+    glm::vec4 sssParams{ 0.5f, 0.0f, 0.0f, 0.0f };
 };
 
 struct GPUMaterial
@@ -36,6 +37,7 @@ struct GPUMaterial
     GLuint heightTexID = 0;
     GLuint armTexID = 0;
     GLuint emissiveTexID = 0;
+    GLuint subsurfScatterTexID = 0;
     unsigned int samplerID = 0;
     uint64_t samplerSettingsHash = 0;
 
@@ -51,6 +53,7 @@ struct GPUMaterial
     bool usesHeightMap = false;
     bool usesARMMap = false;
     bool usesEmissiveMap = false;
+    bool usesSubsurfScatterMap = false;
 
     void PackUBOData()
     {
@@ -59,6 +62,7 @@ struct GPUMaterial
         uboData.pbrParams = glm::vec4(data.metallic, data.roughness, data.ao, data.specular);
         uboData.surfaceParams = glm::vec4(data.normalScale, data.heightScale, data.alphaCutoff, data.triplanarSharpness);
         uboData.uvScaleOffset = glm::vec4(data.UVScale.x, data.UVScale.y, data.UVOffset.x, data.UVOffset.y);
+        uboData.sssParams = glm::vec4(data.subsurfScatterStrength, 0.0f, 0.0f, 0.0f);
 
         uint32_t texFlags = 0;
         if (usesAlbedoMap) texFlags |= (1u << 0);
@@ -70,12 +74,15 @@ struct GPUMaterial
         if (usesARMMap) texFlags |= (1u << 6);
         if (data.invertHeight) texFlags |= (1u << 7);
         if (usesEmissiveMap) texFlags |= (1u << 8);
+        if (usesSubsurfScatterMap) texFlags |= (1u << 9);
 
         uint32_t rFlags = 0;
         if (data.shadingMode == ShadingMode::Unshaded) rFlags |= (1u << 0);
         if (data.receiveShadows) rFlags |= (1u << 1);
         if (data.useTriplanar) rFlags |= (1u << 2);
         if (data.useWorldTriplanar) rFlags |= (1u << 3);
+        if (data.subsurfScatterEnabled) rFlags |= (1u << 4);
+        if (data.subsurfScatterSkinMode) rFlags |= (1u << 5);
 
         uboData.flags = glm::uvec4(
             texFlags,

@@ -27,6 +27,7 @@ enum class RenderTargetID : uint16_t
     DepthTexture,
     RoughnessTexture,
     MetallicTexture,
+    SSSTexture,
     EntityBuffer,
     EntityTexture,
     DirectionalShadowMap,

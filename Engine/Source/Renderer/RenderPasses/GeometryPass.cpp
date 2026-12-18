@@ -30,6 +30,7 @@ void GeometryPass::Init(const RenderContext& ctx, RenderFrame& frame)
         { FramebufferTextureFormat::R8,     FramebufferFilterMode::Nearest }, // Metallic
         { FramebufferTextureFormat::R32UI,  FramebufferFilterMode::Nearest }, // EntityID
         { FramebufferTextureFormat::RGBA16F, FramebufferFilterMode::Nearest }, // Terrain Albedo + AO
+        { FramebufferTextureFormat::R8,     FramebufferFilterMode::Nearest },
     };
     desc.hasDepth = true;
     desc.depthAttachment = { FramebufferTextureFormat::Depth32F };
@@ -42,6 +43,7 @@ void GeometryPass::Init(const RenderContext& ctx, RenderFrame& frame)
     frame.registry.Register(RenderTargetID::MetallicTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(2) });
     frame.registry.Register(RenderTargetID::EntityTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(3) });
     frame.registry.Register(RenderTargetID::AlbedoTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(4) });
+    frame.registry.Register(RenderTargetID::SSSTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(5) });
     frame.registry.Register(RenderTargetID::GBuffer, { RenderResourceType::Framebuffer, m_GBuffer.GetID() });
     frame.registry.Register(RenderTargetID::EntityBuffer, { RenderResourceType::Framebuffer, m_GBuffer.GetID() });
 }
@@ -58,6 +60,7 @@ void GeometryPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
     frame.registry.Register(RenderTargetID::MetallicTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(2) });
     frame.registry.Register(RenderTargetID::EntityTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(3) });
     frame.registry.Register(RenderTargetID::AlbedoTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(4) });
+    frame.registry.Register(RenderTargetID::SSSTexture, { RenderResourceType::Texture, m_GBuffer.GetColorAttachment(5) });
     frame.registry.Register(RenderTargetID::GBuffer, { RenderResourceType::Framebuffer, m_GBuffer.GetID() });
     frame.registry.Register(RenderTargetID::EntityBuffer, { RenderResourceType::Framebuffer, m_GBuffer.GetID() });
 }
@@ -71,8 +74,27 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     const float currentTime = static_cast<float>(Time::GetCurrentTime());
 
+    bool hasSSS = false;
+    auto checkSSS = [&](const auto& cmds) {
+        for (const auto& cmd : cmds)
+        {
+            if (!cmd.mesh || !cmd.material)
+                continue;
+            const auto& matData = cmd.material->data;
+            if (matData.subsurfScatterEnabled && matData.subsurfScatterStrength > 0.001f)
+            {
+                hasSSS = true;
+                return;
+            }
+        }
+    };
+    checkSSS(staticCommands);
+    if (!hasSSS)
+        checkSSS(skeletalCommands);
+    frame.hasSubsurfaceScattering = hasSSS;
+
     bool isEditMode = (ctx.profile != RenderProfile::RUNTIME && ctx.scene && ctx.scene->GetState() == SceneState::EDIT);
-    bool needsGBuffer = isEditMode;
+    bool needsGBuffer = isEditMode || hasSSS;
     if (!needsGBuffer && ctx.environment)
     {
         needsGBuffer = ctx.environment->SSAO ||
@@ -84,16 +106,19 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     m_GBuffer.BindViewport();
     GLuint clearEntityID = 0;
     GLfloat clearAlbedoAO[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    GLfloat clearSSS = 0.0f;
     if (needsGBuffer)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     else
         glClear(GL_DEPTH_BUFFER_BIT);
     glClearBufferuiv(GL_COLOR, 3, &clearEntityID);
     glClearBufferfv(GL_COLOR, 4, clearAlbedoAO);
+    glClearBufferfv(GL_COLOR, 5, &clearSSS);
 
+    GLenum gbufferMesh[6] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3, GL_NONE, GL_COLOR_ATTACHMENT5 };
     GLenum gbuffer4[4] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3 };
     GLenum gbuffer5[5] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3, GL_COLOR_ATTACHMENT4 };
-    glDrawBuffers(4, gbuffer4);
+    glDrawBuffers(6, gbufferMesh);
 
     if (!needsGBuffer)
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
@@ -119,6 +144,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         shader.setInt("metallicMap", 2);
         shader.setInt("normalMap", 3);
         shader.setInt("heightMap", 5);
+        shader.setInt("subsurfScatterMap", 6);
     };
 
     auto BindMaterialGBuffer = [&](const GPUMaterial& mat) {
@@ -128,6 +154,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         BindSlot(2, mat.usesMetallicMap, mat.metallicTexID, mat.samplerID);
         BindSlot(3, mat.usesNormalMap, mat.normalTexID, mat.samplerID);
         BindSlot(5, mat.usesHeightMap, mat.heightTexID, mat.samplerID);
+        BindSlot(6, mat.usesSubsurfScatterMap, mat.subsurfScatterTexID, mat.samplerID);
     };
 
     auto BindMaterialPicking = [&](Shader& shader, const GPUMaterial& mat) {
@@ -295,7 +322,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 }
             }
 
-            for (uint32_t s = 0; s < 6; ++s)
+            for (uint32_t s = 0; s < 7; ++s)
             {
                 state.BindSampler(s, 0);
                 state.BindTexture2D(s, 0);
@@ -408,7 +435,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             frame.stats.RecordDraw(command.mesh->indexCount);
         }
 
-        for (uint32_t s = 0; s < 6; ++s)
+        for (uint32_t s = 0; s < 7; ++s)
         {
             state.BindSampler(s, 0);
             state.BindTexture2D(s, 0);

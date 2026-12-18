@@ -71,6 +71,14 @@ Ref<TextureAsset> MaterialAsset::GetEmissiveTexture() const
     return m_ResolvedEmissiveTex;
 }
 
+Ref<TextureAsset> MaterialAsset::GetSubsurfScatterTexture() const
+{
+    if (!useSubsurfScatterMap || !subsurfScatterTextureUUID.IsValid()) return nullptr;
+    if (!m_ResolvedSubsurfScatterTex || m_ResolvedSubsurfScatterTex->GetUUID() != subsurfScatterTextureUUID)
+        m_ResolvedSubsurfScatterTex = AssetManager::Get().GetAsset<TextureAsset>(subsurfScatterTextureUUID);
+    return m_ResolvedSubsurfScatterTex;
+}
+
 Ref<ShaderAsset> MaterialAsset::GetCustomShaderAsset() const
 {
     if (!customShaderUUID.IsValid()) return nullptr;
@@ -134,6 +142,7 @@ MaterialData MaterialInstance::ResolveMaterialData() const
     if (IsOverridden(MatField::ARMTex)) { out.armTextureUUID = o.armTextureUUID; out.useARMMap = o.useARMMap; }
     if (IsOverridden(MatField::UseARMMap)) { out.useARMMap = o.useARMMap; }
     if (IsOverridden(MatField::EmissiveTex)) { out.emissiveTextureUUID = o.emissiveTextureUUID; out.useEmissiveMap = o.useEmissiveMap; }
+    if (IsOverridden(MatField::SubsurfScatterTex)) { out.subsurfScatterTextureUUID = o.subsurfScatterTextureUUID; out.useSubsurfScatterMap = o.useSubsurfScatterMap; }
 
     if (IsOverridden(MatField::TransparencyMode)) out.transparencyMode = o.transparencyMode;
     if (IsOverridden(MatField::BlendMode)) out.blendMode = o.blendMode;
@@ -156,6 +165,10 @@ MaterialData MaterialInstance::ResolveMaterialData() const
     if (IsOverridden(MatField::OutlineWidth)) out.outlineWidth = o.outlineWidth;
     if (IsOverridden(MatField::OutlineFixedSize)) out.outlineFixedSize = o.outlineFixedSize;
     if (IsOverridden(MatField::OutlineXRay)) out.outlineXRay = o.outlineXRay;
+
+    if (IsOverridden(MatField::SubsurfScatterEnabled)) out.subsurfScatterEnabled = o.subsurfScatterEnabled;
+    if (IsOverridden(MatField::SubsurfScatterStrength)) out.subsurfScatterStrength = o.subsurfScatterStrength;
+    if (IsOverridden(MatField::SubsurfScatterSkinMode)) out.subsurfScatterSkinMode = o.subsurfScatterSkinMode;
 
     if (o.customUniformOverrides)
     {
@@ -242,6 +255,13 @@ json MaterialInstance::SerializeOverrides() const
     if (IsOverridden(MatField::OutlineXRay))
         j["outlineXRay"] = o.outlineXRay;
 
+    if (IsOverridden(MatField::SubsurfScatterEnabled))
+        j["subsurfScatterEnabled"] = o.subsurfScatterEnabled;
+    if (IsOverridden(MatField::SubsurfScatterStrength))
+        j["subsurfScatterStrength"] = o.subsurfScatterStrength;
+    if (IsOverridden(MatField::SubsurfScatterSkinMode))
+        j["subsurfScatterSkinMode"] = o.subsurfScatterSkinMode;
+
     if (IsOverridden(MatField::AlbedoTex))
         j["albedoTex"] = o.albedoTex ? o.albedoTex->GetUUID().ToString() : "";
     if (IsOverridden(MatField::NormalTex))
@@ -260,6 +280,8 @@ json MaterialInstance::SerializeOverrides() const
         j["useARMMap"] = o.useARMMap;
     if (IsOverridden(MatField::EmissiveTex))
         j["emissiveTex"] = o.emissiveTex ? o.emissiveTex->GetUUID().ToString() : "";
+    if (IsOverridden(MatField::SubsurfScatterTex))
+        j["subsurfScatterTex"] = o.subsurfScatterTex ? o.subsurfScatterTex->GetUUID().ToString() : "";
 
     if (IsOverridden(MatField::CustomShader))
         j["customShader"] = o.customShaderUUID.ToString();
@@ -418,6 +440,19 @@ void MaterialInstance::DeserializeOverrides(const json& j)
         SetOutlineXRay(j["outlineXRay"].get<bool>());
     }
 
+    if (j.contains("subsurfScatterEnabled"))
+    {
+        SetSubsurfScatterEnabled(j["subsurfScatterEnabled"].get<bool>());
+    }
+    if (j.contains("subsurfScatterStrength"))
+    {
+        SetSubsurfScatterStrength(j["subsurfScatterStrength"].get<float>());
+    }
+    if (j.contains("subsurfScatterSkinMode"))
+    {
+        SetSubsurfScatterSkinMode(j["subsurfScatterSkinMode"].get<bool>());
+    }
+
     auto loadTex = [&](const char* key, auto setterFn)
     {
         if (!j.contains(key)) return;
@@ -445,6 +480,7 @@ void MaterialInstance::DeserializeOverrides(const json& j)
         SetUseARMMap(j["useARMMap"].get<bool>());
     }
     loadTex("emissiveTex", [&](Ref<TextureAsset> tex) { SetEmissiveTexture(tex); });
+    loadTex("subsurfScatterTex", [&](Ref<TextureAsset> tex) { SetSubsurfScatterTexture(tex); });
 
     if (j.contains("customShader"))
     {

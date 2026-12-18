@@ -57,6 +57,12 @@ bool MaterialSerializer::Save(const Ref<MaterialAsset>& asset, const std::filesy
     j["useEmissiveMap"] = asset->useEmissiveMap;
     if (asset->useEmissiveMap) j["emissiveTexture"] = asset->emissiveTextureUUID.ToString();
 
+    j["subsurfScatterEnabled"] = asset->subsurfScatterEnabled;
+    j["subsurfScatterStrength"] = asset->subsurfScatterStrength;
+    j["subsurfScatterSkinMode"] = asset->subsurfScatterSkinMode;
+    j["useSubsurfScatterMap"] = asset->useSubsurfScatterMap;
+    if (asset->useSubsurfScatterMap) j["subsurfScatterTexture"] = asset->subsurfScatterTextureUUID.ToString();
+
     j["emissiveColor"] = { asset->emissiveColor.r, asset->emissiveColor.g, asset->emissiveColor.b };
     j["emissiveIntensity"] = asset->emissiveIntensity;
     j["specular"] = asset->specular;
@@ -185,6 +191,13 @@ bool MaterialSerializer::Load(const Ref<MaterialAsset>& asset, const std::filesy
     asset->useEmissiveMap = j.value("useEmissiveMap", false);
     if (j.contains("emissiveTexture"))
         asset->emissiveTextureUUID = AssetUUID::FromString(j["emissiveTexture"].get<std::string>());
+
+    asset->subsurfScatterEnabled = j.value("subsurfScatterEnabled", false);
+    asset->subsurfScatterStrength = j.value("subsurfScatterStrength", 0.5f);
+    asset->subsurfScatterSkinMode = j.value("subsurfScatterSkinMode", false);
+    asset->useSubsurfScatterMap = j.value("useSubsurfScatterMap", false);
+    if (j.contains("subsurfScatterTexture"))
+        asset->subsurfScatterTextureUUID = AssetUUID::FromString(j["subsurfScatterTexture"].get<std::string>());
 
     if (j.contains("emissiveColor"))
     {

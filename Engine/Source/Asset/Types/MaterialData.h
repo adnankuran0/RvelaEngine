@@ -49,6 +49,10 @@ enum class MatField : uint8_t
     OutlineWidth,
     OutlineFixedSize,
     OutlineXRay,
+    SubsurfScatterEnabled,
+    SubsurfScatterStrength,
+    SubsurfScatterSkinMode,
+    SubsurfScatterTex,
     COUNT
 };
 
@@ -65,6 +69,7 @@ struct MaterialData
     AssetUUID heightTextureUUID = AssetUUID::Invalid();
     AssetUUID armTextureUUID = AssetUUID::Invalid();
     AssetUUID emissiveTextureUUID = AssetUUID::Invalid();
+    AssetUUID subsurfScatterTextureUUID = AssetUUID::Invalid();
 
     ShadingMode shadingMode = ShadingMode::Lit;
     bool receiveShadows = true;
@@ -100,6 +105,11 @@ struct MaterialData
     bool useHeightMap = false;
     bool useARMMap = false;
     bool useEmissiveMap = false;
+    bool useSubsurfScatterMap = false;
+
+    bool subsurfScatterEnabled = false;
+    float subsurfScatterStrength = 0.5f;
+    bool subsurfScatterSkinMode = false;
 
     SamplerDesc samplerDesc;
 

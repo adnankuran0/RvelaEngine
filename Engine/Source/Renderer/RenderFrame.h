@@ -44,6 +44,7 @@ public:
     InstanceBatchBuffer instanceBuffer;
     std::vector<GPUInstanceData> instanceScratch;
     RenderStats stats;
+    bool hasSubsurfaceScattering = false;
 
     void SortCommands()
     {
@@ -88,6 +89,7 @@ private:
         terrainCommands.clear();
         instanceScratch.clear();
         stats = {};
+        hasSubsurfaceScattering = false;
         stateCache.Reset();
     }
 };

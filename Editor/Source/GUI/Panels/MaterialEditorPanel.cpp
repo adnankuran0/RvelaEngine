@@ -775,6 +775,31 @@ void MaterialEditorPanel::Draw(Engine* engine)
         }
     }
 
+    if (ImGui::CollapsingHeader("Subsurface Scattering##ssshdr"))
+    {
+        if (UI::BeginPropertyTable("SSSTable"))
+        {
+            UI::PropertyLabel("Enabled");
+            if (ImGui::Checkbox("##sssenabled", &asset->subsurfScatterEnabled))
+                MarkDirty(engine);
+
+            if (asset->subsurfScatterEnabled)
+            {
+                UI::PropertyLabel("Strength");
+                if (ImGui::SliderFloat("##sssstrength", &asset->subsurfScatterStrength, 0.0f, 1.0f, "%.2f"))
+                    MarkDirty(engine);
+
+                UI::PropertyLabel("Skin Mode");
+                if (ImGui::Checkbox("##sssskinmode", &asset->subsurfScatterSkinMode))
+                    MarkDirty(engine);
+
+                DrawTextureSlot("Strength Map", "sssmap", asset->subsurfScatterTextureUUID, asset->useSubsurfScatterMap);
+            }
+
+            UI::EndPropertyTable();
+        }
+    }
+
     if (ImGui::CollapsingHeader("Sampler"))
     {
         if (UI::BeginPropertyTable("SamplerTable"))

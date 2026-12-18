@@ -10,6 +10,7 @@
 #include "Math/RvelaMath.h"
 #include "Renderer/RenderTypes.h"
 #include "Renderer/RenderPasses/LightingPass.h"
+#include "Renderer/RenderPasses/SSSSSPass.h"
 #include "Renderer/RenderPasses/SkyboxPass.h"
 #include "Renderer/RenderPasses/ShadowPass.h"
 #include "Renderer/RenderPasses/CompositePass.h"
@@ -51,6 +52,7 @@ RenderPipeline::RenderPipeline()
 	PushRenderPass(std::make_unique<SSAOPass>());
 	PushRenderPass(std::make_unique<ContactShadowPass>());
 	PushRenderPass(std::make_unique<LightingPass>());
+	PushRenderPass(std::make_unique<SSSSSPass>());
 	PushRenderPass(std::make_unique<SkyboxPass>());
 	PushRenderPass(std::make_unique<DecalPass>());
 	PushRenderPass(std::make_unique<SSGIPass>());

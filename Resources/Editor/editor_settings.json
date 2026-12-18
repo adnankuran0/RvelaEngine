@@ -3,43 +3,43 @@
         "farClip": 1000.0,
         "fov": 75.0,
         "mouseSensitivity": 0.07500000298023224,
-        "movementSpeed": 18.0,
+        "movementSpeed": 1.0,
         "nearClip": 0.10000000149011612,
         "orbitDistance": 2.1967520713806152,
         "orbitTarget": [
-            6.592513561248779,
-            0.9159873127937317,
-            -8.23347282409668
+            7.753127574920654,
+            1.1392160654067993,
+            -8.488987922668457
         ],
         "orthoSize": 3.5,
-        "pitch": -1.1988883018493652,
+        "pitch": -22.723926544189453,
         "position": [
-            5.825137138366699,
-            1.3951524496078491,
-            -6.231657981872559
+            6.985750675201416,
+            1.6183818578720093,
+            -6.487206935882568
         ],
         "positionSmoothness": 25.0,
         "projection": 0,
         "sprintSpeed": 5.0,
         "targetPosition": [
-            5.825137615203857,
-            1.3951524496078491,
-            -6.231658935546875
+            6.985751628875732,
+            1.6183818578720093,
+            -6.487207412719727
         ],
-        "yaw": 1785.873779296875
+        "yaw": 1608.8023681640625
     },
     "panels": {
-        "Animator": false,
-        "Asset Browser": false,
-        "Audio Mixer": false,
-        "Console": false,
-        "Environment": false,
-        "Import Settings": false,
-        "Inspector": false,
-        "Material Editor": false,
-        "Profiler": false,
+        "Animator": true,
+        "Asset Browser": true,
+        "Audio Mixer": true,
+        "Console": true,
+        "Environment": true,
+        "Import Settings": true,
+        "Inspector": true,
+        "Material Editor": true,
+        "Profiler": true,
         "Project Settings": false,
-        "Scene Hierarchy": false,
+        "Scene Hierarchy": true,
         "Viewport": true
     },
     "sceneCameras": {
@@ -126,22 +126,22 @@
         "C:\\Users\\adnan\\Desktop\\TerrainTest\\TerrainTest\\Assets\\2\\2.rscene": {
             "orbitDistance": 3.1650633811950684,
             "orbitTarget": [
-                10.481012344360352,
-                20.154531478881836,
-                78.92120361328125
+                9.37082576751709,
+                20.72071075439453,
+                75.50917053222656
             ],
-            "pitch": -13.625603675842285,
+            "pitch": 6.624393939971924,
             "position": [
-                9.425464630126953,
-                21.440649032592773,
-                76.22871398925781
+                8.31527328491211,
+                22.00682830810547,
+                72.81668090820313
             ],
             "targetPosition": [
-                9.425464630126953,
-                21.440649032592773,
-                76.22871398925781
+                8.315274238586426,
+                22.00682830810547,
+                72.81668090820313
             ],
-            "yaw": 6696.71044921875
+            "yaw": 6609.783203125
         },
         "C:\\Users\\adnan\\Desktop\\TerrainTest\\TerrainTest\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 8.17458724975586,
@@ -186,22 +186,22 @@
         "C:\\Users\\adnan\\Desktop\\manifestgame\\Assets\\Scenes\\Main.rscene": {
             "orbitDistance": 2.1967520713806152,
             "orbitTarget": [
-                6.592513561248779,
-                0.9159873127937317,
-                -8.23347282409668
+                7.753127574920654,
+                1.1392160654067993,
+                -8.488987922668457
             ],
-            "pitch": -1.1988883018493652,
+            "pitch": -22.723926544189453,
             "position": [
-                5.825137138366699,
-                1.3951524496078491,
-                -6.231657981872559
+                6.985750675201416,
+                1.6183818578720093,
+                -6.487206935882568
             ],
             "targetPosition": [
-                5.825137615203857,
-                1.3951524496078491,
-                -6.231658935546875
+                6.985751628875732,
+                1.6183818578720093,
+                -6.487207412719727
             ],
-            "yaw": 1785.873779296875
+            "yaw": 1608.8023681640625
         },
         "C:\\Users\\adnan\\Desktop\\manifestgame\\Assets\\Scenes\\waterShaderTest.rscene": {
             "orbitDistance": 3.1650631427764893,
