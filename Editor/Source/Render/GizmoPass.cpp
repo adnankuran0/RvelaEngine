@@ -11,6 +11,8 @@
 #include "Render/IconLibrary.h"
 #include "EditorSelection.h"
 #include "Animation/AnimationSystem.h"
+#include "Navigation/NavigationSystem.h"
+#include "Scene/Components/NavMeshSurfaceComponent.h"
 #include <unordered_set>
 
 using namespace rv;
@@ -49,6 +51,7 @@ void GizmoPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         return;
 
     DrawSelectionAABB(ctx, frame);
+    DrawNavMesh(ctx, frame);
 
     if (!s_Enabled)
         return;
@@ -1024,6 +1027,75 @@ void GizmoPass::DrawSkeleton(const RenderContext& ctx, RenderFrame& frame)
     DebugRenderer::Get().EndFrame(editorViewProj);
 
     glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void GizmoPass::DrawNavMesh(const RenderContext& ctx, RenderFrame& frame)
+{
+    if (!DebugRenderer::Get().GetSettings().drawNavMesh)
+    {
+        m_AutoBakeAttempted.clear();
+        return;
+    }
+
+    if (!ctx.scene || !ctx.camera)
+        return;
+
+    if (m_LastNavMeshScene != ctx.scene)
+    {
+        m_LastNavMeshScene = ctx.scene;
+        m_AutoBakeAttempted.clear();
+    }
+
+    auto* finalFboRes = frame.registry.Get(RenderTargetID::FinalFramebuffer);
+    auto* depthTexRes = frame.registry.Get(RenderTargetID::DepthTexture);
+    if (!finalFboRes || !depthTexRes)
+        return;
+
+    bool hasLines = false;
+    DebugRenderer::Get().BeginFrame();
+
+    auto view = ctx.scene->GetRegistry().view<NavMeshSurfaceComponent>();
+    for (auto entity : view)
+    {
+        if (!ctx.scene->IsEntityActive(entity))
+            continue;
+
+        auto& surface = view.get<NavMeshSurfaceComponent>(entity);
+        if (!surface.IsBaked())
+        {
+            if (m_AutoBakeAttempted.insert(static_cast<uint32_t>(entity)).second)
+                NavigationSystem::BakeSurface(*ctx.scene, surface);
+        }
+
+        if (!surface.IsBaked())
+            continue;
+
+        NavigationSystem::DrawDebugSurface(surface);
+        hasLines = true;
+    }
+
+    if (!hasLines)
+        return;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, finalFboRes->id);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexRes->id, 0);
+    glViewport(0, 0, ctx.viewportWidth, ctx.viewportHeight);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_CULL_FACE);
+
+    glm::mat4 editorViewProj = ctx.camera->GetProjectionMatrix() * ctx.camera->GetViewMatrix();
+    DebugRenderer::Get().EndFrame(editorViewProj);
+
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);

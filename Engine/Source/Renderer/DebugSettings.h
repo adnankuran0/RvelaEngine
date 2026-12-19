@@ -9,6 +9,7 @@ struct DebugSettings
 	bool drawInfiniteGrid = true;
 	bool drawLODLevels = false;
 	bool drawSkeleton = true;
+	bool drawNavMesh = false;
 };
 
 }

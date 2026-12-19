@@ -506,6 +506,8 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         if (ImGui::Checkbox("Draw LOD Levels", &debugSettings.drawLODLevels)) overlaysChanged = true;
         if (ImGui::Checkbox("Draw Skeleton", &debugSettings.drawSkeleton)) overlaysChanged = true;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Draw bones, spring bone chains and body colliders of the selected skeleton");
+        if (ImGui::Checkbox("Draw NavMesh", &debugSettings.drawNavMesh)) overlaysChanged = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Draw baked NavMesh surfaces in the viewport");
 
         ImGui::Spacing();
         ImGui::TextDisabled("Statistics");

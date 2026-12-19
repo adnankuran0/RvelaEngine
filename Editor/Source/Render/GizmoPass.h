@@ -2,8 +2,11 @@
 #include "Renderer/RenderPass.h"
 #include "Renderer/Texture.h"
 #include <glm/glm.hpp>
+#include <unordered_set>
 
 namespace rv {
+
+class Scene;
 
 enum class GizmoPriority : int
 {
@@ -35,6 +38,7 @@ public:
 
 private:
     void DrawSelectionAABB(const RenderContext& ctx, RenderFrame& frame);
+    void DrawNavMesh(const RenderContext& ctx, RenderFrame& frame);
     void DrawCameraFrustum(const RenderContext& ctx, RenderFrame& frame);
     void DrawDirectionalLightArrow(const RenderContext& ctx, RenderFrame& frame);
     void DrawSpotLightCone(const RenderContext& ctx, RenderFrame& frame);
@@ -52,6 +56,8 @@ private:
     unsigned int m_QuadVBO;
 
     glm::mat4 m_CameraFrustumProj;
+    const Scene* m_LastNavMeshScene = nullptr;
+    std::unordered_set<uint32_t> m_AutoBakeAttempted;
 };
 
 }

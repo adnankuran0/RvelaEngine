@@ -31,6 +31,7 @@ public:
     static bool SamplePositionOnSurface(const NavMeshSurfaceComponent& surface, const glm::vec3& pos, glm::vec3& outPos, const glm::vec3& extents = glm::vec3(2.0f, 4.0f, 2.0f));
     static bool RaycastOnSurface(const NavMeshSurfaceComponent& surface, const glm::vec3& start, const glm::vec3& end, glm::vec3& outHit);
     static std::vector<std::pair<glm::vec3, glm::vec3>> GetDebugLines(const NavMeshSurfaceComponent& surface);
+    static void DrawDebugSurface(const NavMeshSurfaceComponent& surface);
 
 private:
     Scene& m_Scene;

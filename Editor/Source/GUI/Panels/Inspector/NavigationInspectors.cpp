@@ -70,14 +70,8 @@ void NavigationInspectors::Draw(Scene& scene, entt::entity selectedEntity)
             UI::PropertyLabel("Auto Bake on Play");
             ImGui::Checkbox("##AutoBake", &ns.autoBakeOnPlay);
 
-            UI::PropertyLabel("Draw Debug Mesh");
-            ImGui::Checkbox("##DrawDebug", &ns.drawDebugMesh);
-
-            if (ns.drawDebugMesh)
-            {
-                UI::PropertyLabel("Debug Color");
-                ImGui::ColorEdit4("##DebugColor", &ns.debugColor.x, ImGuiColorEditFlags_NoInputs);
-            }
+            UI::PropertyLabel("Debug Color");
+            ImGui::ColorEdit4("##DebugColor", &ns.debugColor.x, ImGuiColorEditFlags_NoInputs);
 
             UI::EndPropertyTable();
         }

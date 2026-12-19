@@ -461,6 +461,59 @@ std::vector<std::pair<glm::vec3, glm::vec3>> NavigationSystem::GetDebugLines(con
     return lines;
 }
 
+void NavigationSystem::DrawDebugSurface(const NavMeshSurfaceComponent& surface)
+{
+    if (!surface.GetNavMesh() || !surface.IsBaked())
+        return;
+
+    const glm::vec4 fillColor(surface.debugColor.r, surface.debugColor.g, surface.debugColor.b, surface.debugColor.a * 0.35f);
+    const dtNavMesh* navMesh = surface.GetNavMesh();
+    auto& renderer = DebugRenderer::Get();
+
+    for (int i = 0; i < navMesh->getMaxTiles(); ++i)
+    {
+        const dtMeshTile* tile = navMesh->getTile(i);
+        if (!tile || !tile->header)
+            continue;
+
+        for (int p = 0; p < tile->header->polyCount; ++p)
+        {
+            const dtPoly* poly = &tile->polys[p];
+            if (poly->getType() == DT_POLYTYPE_OFFMESH_CONNECTION)
+                continue;
+
+            if (poly->vertCount >= 3)
+            {
+                const float* v0 = &tile->verts[poly->verts[0] * 3];
+                const glm::vec3 p0(v0[0], v0[1] + 0.04f, v0[2]);
+                for (int k = 1; k + 1 < poly->vertCount; ++k)
+                {
+                    const float* vk = &tile->verts[poly->verts[k] * 3];
+                    const float* vk1 = &tile->verts[poly->verts[k + 1] * 3];
+                    renderer.DrawSolidTriangle(
+                        p0,
+                        glm::vec3(vk[0], vk[1] + 0.04f, vk[2]),
+                        glm::vec3(vk1[0], vk1[1] + 0.04f, vk1[2]),
+                        fillColor
+                    );
+                }
+            }
+
+            for (int v = 0; v < poly->vertCount; ++v)
+            {
+                int nextV = (v + 1) % poly->vertCount;
+                const float* v0 = &tile->verts[poly->verts[v] * 3];
+                const float* v1 = &tile->verts[poly->verts[nextV] * 3];
+                renderer.DrawLine(
+                    glm::vec3(v0[0], v0[1] + 0.05f, v0[2]),
+                    glm::vec3(v1[0], v1[1] + 0.05f, v1[2]),
+                    surface.debugColor
+                );
+            }
+        }
+    }
+}
+
 std::vector<glm::vec3> NavigationSystem::FindPath(const glm::vec3& start, const glm::vec3& end)
 {
     auto surface = GetActiveSurface();
@@ -490,13 +543,22 @@ void NavigationSystem::Update(float dt)
     auto surface = GetActiveSurface();
 
     const bool isRuntime = (!Engine::Get() || !Engine::Get()->IsEditorMode());
-    const bool debugEnabled = !isRuntime && surface && surface->drawDebugMesh;
+    const bool debugEnabled = !isRuntime && DebugRenderer::Get().GetSettings().drawNavMesh;
 
-    if (debugEnabled && surface->IsBaked())
+    if (debugEnabled)
     {
-        const auto debugLines = GetDebugLines(*surface);
-        for (const auto& line : debugLines)
-            DebugRenderer::Get().DrawLine(line.first, line.second, surface->debugColor);
+        auto surfaceView = m_Scene.GetRegistry().view<NavMeshSurfaceComponent>();
+        for (auto entity : surfaceView)
+        {
+            if (!m_Scene.IsEntityActive(entity))
+                continue;
+
+            const auto& s = surfaceView.get<NavMeshSurfaceComponent>(entity);
+            if (!s.IsBaked())
+                continue;
+
+            DrawDebugSurface(s);
+        }
     }
 
     if (!surface || !surface->IsValid())
