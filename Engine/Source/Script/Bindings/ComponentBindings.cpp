@@ -16,6 +16,7 @@ using PointLightHandle = ComponentHandle<PointLightComponent>;
 using SpotLightHandle = ComponentHandle<SpotLightComponent>;
 using MeshRendererHandle = ComponentHandle<MeshRendererComponent>;
 using SkeletalMeshRendererHandle = ComponentHandle<SkeletalMeshRendererComponent>;
+using BlendShapeHandle = ComponentHandle<BlendShapeComponent>;
 using MaterialHandle = ComponentHandle<MaterialComponent>;
 using DecalHandle = ComponentHandle<DecalComponent>;
 using ParticleEmitterHandle = ComponentHandle<ParticleEmitterComponent>;
@@ -235,6 +236,36 @@ void LuaBindings::RegisterComponents(sol::state& lua)
             [](SkeletalMeshRendererHandle& h) { return h.Get() ? h.Get()->IsCastShadow() : false; },
             [](SkeletalMeshRendererHandle& h, bool v) { if (auto* c = h.Get()) c->SetCastShadow(v); }
         )
+    );
+
+    lua.new_usertype<BlendShapeHandle>("BlendShapeComponent",
+        "IsValid", &BlendShapeHandle::IsValid,
+        "SetWeight", [](BlendShapeHandle& h, const std::string& name, float weight) {
+            if (auto* c = h.Get()) c->SetWeight(name, weight);
+        },
+        "GetWeight", [](BlendShapeHandle& h, const std::string& name) -> float {
+            return h.Get() ? h.Get()->GetWeight(name) : 0.0f;
+        },
+        "HasShape", [](BlendShapeHandle& h, const std::string& name) -> bool {
+            return h.Get() ? h.Get()->HasShape(name) : false;
+        },
+        "ResetAll", [](BlendShapeHandle& h) {
+            if (auto* c = h.Get()) c->ResetAllWeights();
+        },
+        "GetNames", [](BlendShapeHandle& h, sol::this_state s) -> sol::table {
+            sol::state_view luaView(s);
+            sol::table result = luaView.create_table();
+            if (auto* c = h.Get())
+            {
+                int idx = 1;
+                for (const auto& entry : c->shapes)
+                    result[idx++] = entry.name;
+            }
+            return result;
+        },
+        "GetCount", [](BlendShapeHandle& h) -> int {
+            return h.Get() ? static_cast<int>(h.Get()->shapes.size()) : 0;
+        }
     );
 
     lua.new_usertype<MaterialHandle>("MaterialComponent",

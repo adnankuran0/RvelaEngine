@@ -161,6 +161,7 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             else if (type == "SpotLight") return e.HasComponent<SpotLightComponent>();
             else if (type == "MeshRenderer") return e.HasComponent<MeshRendererComponent>();
             else if (type == "SkeletalMeshRenderer") return e.HasComponent<SkeletalMeshRendererComponent>();
+            else if (type == "BlendShape") return e.HasComponent<BlendShapeComponent>();
             else if (type == "Material") return e.HasComponent<MaterialComponent>();
             else if (type == "Decal") return e.HasComponent<DecalComponent>();
             else if (type == "Rigidbody") return e.HasComponent<RigidbodyComponent>();
@@ -213,6 +214,9 @@ void LuaBindings::RegisterCoreTypes(sol::state& lua)
             }
             else if (type == "SkeletalMeshRenderer") {
                 return sol::make_object(lua, ComponentHandle<SkeletalMeshRendererComponent>{ e });
+            }
+            else if (type == "BlendShape") {
+                return sol::make_object(lua, ComponentHandle<BlendShapeComponent>{ e });
             }
             else if (type == "Material") {
                 return sol::make_object(lua, ComponentHandle<MaterialComponent>{ e });

@@ -129,6 +129,64 @@ std::vector<SkeletalVertex> SkeletalMeshImporter::ProcessVertices(
     return vertices;
 }
 
+std::vector<BlendShapeData> SkeletalMeshImporter::ProcessBlendShapes(aiMesh* mesh) const
+{
+    std::vector<BlendShapeData> result;
+    if (!mesh || mesh->mNumAnimMeshes == 0 || !mesh->mAnimMeshes)
+        return result;
+
+    result.reserve(mesh->mNumAnimMeshes);
+    const bool baseHasNormals = mesh->HasNormals();
+
+    for (unsigned int t = 0; t < mesh->mNumAnimMeshes; ++t)
+    {
+        aiAnimMesh* am = mesh->mAnimMeshes[t];
+        BlendShapeData shape;
+        if (am && am->mName.length > 0)
+            shape.name = am->mName.C_Str();
+        else
+            shape.name = "BlendShape_" + std::to_string(t);
+
+        if (!am || !am->HasPositions() || am->mNumVertices != mesh->mNumVertices)
+        {
+            LOG_WARN("Skeletal mesh '{}': anim mesh '{}' (index {}) vertex count mismatch or missing positions (got {}, expected {})",
+                mesh->mName.C_Str(), shape.name, t, am ? am->mNumVertices : 0, mesh->mNumVertices);
+            result.push_back(std::move(shape));
+            continue;
+        }
+
+        const bool hasNormals = baseHasNormals && am->HasNormals();
+
+        for (unsigned int v = 0; v < mesh->mNumVertices; ++v)
+        {
+            const aiVector3D& basePos = mesh->mVertices[v];
+            const aiVector3D& targetPos = am->mVertices[v];
+            glm::vec3 dPos(targetPos.x - basePos.x, targetPos.y - basePos.y, targetPos.z - basePos.z);
+
+            glm::vec3 dNrm(0.0f);
+            if (hasNormals)
+            {
+                const aiVector3D& baseNrm = mesh->mNormals[v];
+                const aiVector3D& targetNrm = am->mNormals[v];
+                dNrm = glm::vec3(targetNrm.x - baseNrm.x, targetNrm.y - baseNrm.y, targetNrm.z - baseNrm.z);
+            }
+
+            if (glm::dot(dPos, dPos) > 1e-10f || glm::dot(dNrm, dNrm) > 1e-10f)
+            {
+                BlendShapeDelta delta;
+                delta.vertexIndex = v;
+                delta.deltaPosition = dPos;
+                delta.deltaNormal = dNrm;
+                shape.deltas.push_back(delta);
+            }
+        }
+
+        result.push_back(std::move(shape));
+    }
+
+    return result;
+}
+
 void SkeletalMeshImporter::OptimizeMesh(
     std::vector<SkeletalVertex>& outVertices,
     std::vector<unsigned int>& outIndices) const
@@ -174,7 +232,8 @@ bool SkeletalMeshImporter::WriteMeshCache(
     const std::string& meshName,
     const std::vector<SkeletalVertex>& vertices,
     const std::vector<unsigned int>& indices,
-    const AABB& aabb) const
+    const AABB& aabb,
+    const std::vector<BlendShapeData>& blendShapes) const
 {
     std::filesystem::create_directories(outPath.parent_path());
 
@@ -186,6 +245,7 @@ bool SkeletalMeshImporter::WriteMeshCache(
     }
 
     SkeletalMeshCacheHeader header{};
+    header.version = SKMESH_CACHE_VERSION;
     header.vertexCount = static_cast<uint32_t>(vertices.size());
     header.indexCount = static_cast<uint32_t>(indices.size());
 
@@ -200,6 +260,24 @@ bool SkeletalMeshImporter::WriteMeshCache(
         vertices.size() * sizeof(SkeletalVertex));
     file.write(reinterpret_cast<const char*>(indices.data()),
         indices.size() * sizeof(unsigned int));
+
+    uint32_t blendShapeCount = static_cast<uint32_t>(blendShapes.size());
+    file.write(reinterpret_cast<const char*>(&blendShapeCount), sizeof(blendShapeCount));
+    for (const auto& shape : blendShapes)
+    {
+        uint32_t shapeNameLen = static_cast<uint32_t>(shape.name.size());
+        file.write(reinterpret_cast<const char*>(&shapeNameLen), sizeof(shapeNameLen));
+        if (shapeNameLen > 0)
+            file.write(shape.name.data(), shapeNameLen);
+
+        uint32_t deltaCount = static_cast<uint32_t>(shape.deltas.size());
+        file.write(reinterpret_cast<const char*>(&deltaCount), sizeof(deltaCount));
+        if (deltaCount > 0)
+        {
+            file.write(reinterpret_cast<const char*>(shape.deltas.data()),
+                deltaCount * sizeof(BlendShapeDelta));
+        }
+    }
 
     return file.good();
 }
@@ -256,15 +334,20 @@ bool SkeletalMeshImporter::ImportFromScene(
 
         auto vertices = ProcessVertices(mesh, boneNameToIndex);
         auto indices = ProcessIndices(mesh);
+        auto blendShapes = ProcessBlendShapes(mesh);
         if (vertices.empty() || indices.empty())
         {
             LOG_WARN("Skeletal Mesh '{}' (index {}) has no valid vertices or triangles, skipping.", meshName, i);
             outSkeletalMeshMap.erase(i);
             continue;
         }
-        if (optimize)
+        if (optimize && blendShapes.empty())
         {
             OptimizeMesh(vertices, indices);
+        }
+        else if (optimize && !blendShapes.empty())
+        {
+            meshopt_optimizeVertexCache(indices.data(), indices.data(), indices.size(), vertices.size());
         }
         if (vertices.empty() || indices.empty())
         {
@@ -276,7 +359,7 @@ bool SkeletalMeshImporter::ImportFromScene(
         aiVector3D mn = mesh->mAABB.mMin, mx = mesh->mAABB.mMax;
         AABB aabb(glm::vec3(mn.x, mn.y, mn.z), glm::vec3(mx.x, mx.y, mx.z));
 
-        if (!WriteMeshCache(cachePath, meshName, vertices, indices, aabb))
+        if (!WriteMeshCache(cachePath, meshName, vertices, indices, aabb, blendShapes))
         {
             LOG_ERROR("Failed to write skeletal mesh cache for mesh {}", i);
             outSkeletalMeshMap.erase(i);

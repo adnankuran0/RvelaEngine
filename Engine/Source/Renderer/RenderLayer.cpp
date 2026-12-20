@@ -299,6 +299,7 @@ void RenderLayer::CollectSkeletalMeshes(Scene* scene)
 	Camera* camera = m_Context.camera;
 	glm::vec3 camPos = camera->Position;
 	auto& resMgr = Renderer::GetResourceManager();
+	bool anyMorphDispatched = false;
 
 	auto skeletalView = scene->GetRegistry().view<TransformComponent, SkeletalMeshComponent, SkeletalMeshRendererComponent, MaterialComponent>(entt::exclude<ParticleEmitterComponent>);
 	for (auto entity : skeletalView)
@@ -322,7 +323,37 @@ void RenderLayer::CollectSkeletalMeshes(Scene* scene)
 		if (!skeletonComp)
 			continue;
 
-		if (auto meshAsset = meshComp.GetMesh())
+		const BlendShapeComponent* blendComp = scene->FindComponentInHierarchy<BlendShapeComponent>(entity);
+		auto meshAsset = meshComp.GetMesh();
+		if (meshAsset && meshAsset->HasBlendShapes() && blendComp)
+		{
+			const bool hasNonZero = blendComp->HasAnyNonZeroWeight();
+			if (hasNonZero)
+			{
+				const bool needsUpdate = !skelRenderer.morphState
+					|| !skelRenderer.morphState->hasActiveMorph
+					|| skelRenderer.morphState->lastAppliedVersion != blendComp->version;
+				if (needsUpdate)
+				{
+					const auto& blendShapes = meshAsset->GetBlendShapes();
+					std::vector<float> weights(blendShapes.size(), 0.0f);
+					for (size_t i = 0; i < blendShapes.size(); ++i)
+						weights[i] = blendComp->GetWeight(blendShapes[i].name);
+					if (skelRenderer.UpdateBlendShapes(meshAsset, weights, blendComp->version, true))
+						anyMorphDispatched = true;
+				}
+			}
+			else
+			{
+				skelRenderer.UpdateBlendShapes(meshAsset, {}, blendComp->version, false);
+			}
+		}
+		else
+		{
+			skelRenderer.UpdateBlendShapes(meshAsset, {}, 0, false);
+		}
+
+		if (meshAsset)
 		{
 			if (!skeletonComp->skinningPalette.empty())
 			{
@@ -344,7 +375,7 @@ void RenderLayer::CollectSkeletalMeshes(Scene* scene)
 		cmd.worldMatrix = transform.GetWorldMatrix();
 		cmd.normalMatrix = transform.GetNormalMatrix();
 		cmd.worldAABB = skelRenderer.worldAABB;
-		cmd.mesh = skelRenderer.gpuMesh;
+		cmd.mesh = skelRenderer.GetActiveGPUMesh();
 		cmd.material = gpuMat;
 		cmd.boneMatrices = skeletonComp->skinningPalette.empty() ? nullptr : skeletonComp->skinningPalette.data();
 		cmd.boneCount = static_cast<uint32_t>(skeletonComp->skinningPalette.size());
@@ -378,6 +409,13 @@ void RenderLayer::CollectSkeletalMeshes(Scene* scene)
 			m_RenderPipeline->m_RenderFrame.skeletalTransparentCommands.push_back(cmd);
 		else
 			m_RenderPipeline->m_RenderFrame.skeletalOpaqueCommands.push_back(cmd);
+	}
+
+	if (anyMorphDispatched)
+	{
+		glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT);
+		for (GLuint b = 0; b < 5; ++b)
+			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, b, 0);
 	}
 }
 

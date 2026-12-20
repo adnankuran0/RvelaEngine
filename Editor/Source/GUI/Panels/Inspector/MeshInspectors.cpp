@@ -11,10 +11,13 @@
 #include "Animation/HumanoidProfile.h"
 #include "Animation/SpringBoneProfile.h"
 #include "RigAutoSetup.h"
+#include "Scene/Components/BlendShapeComponent.h"
 #include "Scene/Components/SpringBoneComponent.h"
 #include "Scene/Components/IKComponent.h"
 #include "Scene/Components/BoneAttachmentComponent.h"
 #include "AssetImporters/SkeletonSerializer.h"
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <vector>
@@ -782,6 +785,78 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 
 				ImGui::EndChild();
 			}
+		}
+	});
+
+	UI::DrawComponent<BlendShapeComponent>("Blend Shapes", registry, selectedEntity, [&registry, selectedEntity](BlendShapeComponent& bsComp)
+	{
+		bool changed = false;
+
+		ImGui::TextDisabled("%zu shapes", bsComp.shapes.size());
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Reset All"))
+		{
+			bsComp.ResetAllWeights();
+			changed = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Scan Meshes"))
+		{
+			const uint64_t prevVer = bsComp.version;
+			bsComp.SyncFromHierarchy(registry, selectedEntity);
+			if (bsComp.version != prevVer)
+				changed = true;
+		}
+
+		static char s_BlendShapeFilter[128] = "";
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##BlendShapeFilter", "Search blend shapes...", s_BlendShapeFilter, sizeof(s_BlendShapeFilter));
+
+		std::string filterLower(s_BlendShapeFilter);
+		std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(),
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+		const bool useScrollChild = bsComp.shapes.size() > 10;
+		if (useScrollChild)
+			ImGui::BeginChild("##BlendShapeScroll", ImVec2(0.0f, 300.0f), true);
+
+		if (bsComp.shapes.empty())
+		{
+			ImGui::TextDisabled("No blend shapes found. Click 'Scan Meshes' or reimport the model.");
+		}
+		else if (UI::BeginPropertyTable("BlendShapeCompTable"))
+		{
+			for (size_t i = 0; i < bsComp.shapes.size(); ++i)
+			{
+				auto& entry = bsComp.shapes[i];
+				if (!filterLower.empty())
+				{
+					std::string nameLower = entry.name;
+					std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(),
+						[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					if (nameLower.find(filterLower) == std::string::npos)
+						continue;
+				}
+
+				ImGui::PushID(static_cast<int>(i));
+				UI::PropertyLabel(entry.name.c_str());
+				if (ImGui::SliderFloat("##Weight", &entry.weight, 0.0f, 1.0f, "%.2f"))
+				{
+					++bsComp.version;
+					changed = true;
+				}
+				ImGui::PopID();
+			}
+			UI::EndPropertyTable();
+		}
+
+		if (useScrollChild)
+			ImGui::EndChild();
+
+		if (changed)
+		{
+			if (Scene* s = InspectorContext::GetScene())
+				s->SetDirty(true);
 		}
 	});
 

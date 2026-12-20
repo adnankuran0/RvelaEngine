@@ -31,6 +31,8 @@ private:
 
     std::vector<unsigned int> ProcessIndices(aiMesh* mesh) const;
 
+    std::vector<BlendShapeData> ProcessBlendShapes(aiMesh* mesh) const;
+
     void OptimizeMesh(
         std::vector<SkeletalVertex>& outVertices,
         std::vector<unsigned int>& outIndices) const;
@@ -40,7 +42,8 @@ private:
         const std::string& meshName,
         const std::vector<SkeletalVertex>& vertices,
         const std::vector<unsigned int>& indices,
-        const AABB& aabb) const;
+        const AABB& aabb,
+        const std::vector<BlendShapeData>& blendShapes) const;
 };
 
 }

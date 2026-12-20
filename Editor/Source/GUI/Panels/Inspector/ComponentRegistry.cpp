@@ -4,6 +4,7 @@
 #include "Scene/Components.h"
 #include "Scene/Scene.h"
 #include "Scene/Components/SkeletonComponent.h"
+#include "Scene/Components/BlendShapeComponent.h"
 #include "Scene/Components/SpringBoneComponent.h"
 #include "Scene/Components/IKComponent.h"
 #include "Scene/Components/BoneAttachmentComponent.h"
@@ -128,6 +129,7 @@ const std::vector<ComponentEntry>& ComponentRegistry::GetEntries()
         // Animation
         MakeEntry<AnimatorComponent>("Animator", "Animation", EditorIcon::AnimLib),
         MakeEntry<SkeletonComponent>("Skeleton", "Animation", EditorIcon::Skeleton),
+        MakeEntry<BlendShapeComponent>("Blend Shape", "Animation", EditorIcon::Skeleton),
         MakeEntry<SpringBoneComponent>("Spring Bone", "Animation", EditorIcon::Skeleton),
         MakeEntry<IKComponent>("IK", "Animation", EditorIcon::Skeleton),
         MakeEntry<BoneAttachmentComponent>("Bone Attachment", "Animation", EditorIcon::Skeleton),

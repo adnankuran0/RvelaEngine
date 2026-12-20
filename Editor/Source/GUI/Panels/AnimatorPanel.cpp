@@ -7,6 +7,7 @@
 #include "Animation/AnimationSystem.h"
 #include "Animation/BonePropertyTrack.h"
 #include "Scene/Components/SkeletonComponent.h"
+#include "Scene/Components/BlendShapeComponent.h"
 #include "Scene/Components/TagComponent.h"
 #include "AssetImporters/AnimationLibrarySerializer.h"
 #include "Asset/AssetManager.h"
@@ -418,6 +419,12 @@ void AnimatorPanel::Draw(Engine* engine)
                 for (const auto& [p, b] : regBinding.GetVec3Bindings()) categorize(p, b, Animation::PropertyType::Vec3);
                 for (const auto& [p, b] : regBinding.GetVec4Bindings()) categorize(p, b, Animation::PropertyType::Vec4);
                 for (const auto& [p, b] : regBinding.GetQuatBindings()) categorize(p, b, Animation::PropertyType::Quat);
+
+                if (const auto* bsComp = registry.try_get<BlendShapeComponent>(subEntity))
+                {
+                    for (const auto& entry : bsComp->shapes)
+                        compMap["BlendShapeComponent"].push_back({ Animation::PropertyType::Float, "BlendShapeComponent." + entry.name });
+                }
 
                 for (const auto& [compName, props] : compMap) {
                     if (ImGui::BeginMenu(compName.c_str())) {

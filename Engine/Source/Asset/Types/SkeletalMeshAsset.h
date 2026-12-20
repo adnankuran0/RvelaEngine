@@ -6,6 +6,20 @@
 
 namespace rv {
 
+struct BlendShapeDelta
+{
+    uint32_t vertexIndex = 0;
+    glm::vec3 deltaPosition{ 0.0f };
+    glm::vec3 deltaNormal{ 0.0f };
+};
+static_assert(sizeof(BlendShapeDelta) == 28, "BlendShapeDelta must be 28 bytes packed");
+
+struct BlendShapeData
+{
+    std::string name;
+    std::vector<BlendShapeDelta> deltas;
+};
+
 struct SkeletalVertex
 {
     glm::vec3 position;
@@ -44,12 +58,18 @@ public:
     AABB CalculateAnimatedAABB(const std::vector<glm::mat4>& skinningPalette) const;
     void ComputeBoneBounds();
 
+    const std::vector<BlendShapeData>& GetBlendShapes() const { return m_BlendShapes; }
+    uint32_t GetBlendShapeCount() const { return static_cast<uint32_t>(m_BlendShapes.size()); }
+    bool HasBlendShapes() const { return !m_BlendShapes.empty(); }
+    int32_t FindBlendShapeIndex(const std::string& name) const;
+
     void CopyFrom(const SkeletalMeshAsset& other)
     {
         m_Vertices = other.m_Vertices;
         m_Indices = other.m_Indices;
         m_LocalAABB = other.m_LocalAABB;
         m_MeshName = other.m_MeshName;
+        m_BlendShapes = other.m_BlendShapes;
         m_BoneBounds = other.m_BoneBounds;
         m_UnweightedBounds = other.m_UnweightedBounds;
         m_HasUnweighted = other.m_HasUnweighted;
@@ -64,6 +84,7 @@ private:
     std::vector<unsigned int>   m_Indices;
     AABB m_LocalAABB;
     std::string m_MeshName;
+    std::vector<BlendShapeData> m_BlendShapes;
 
     std::vector<BoneBound> m_BoneBounds;
     AABB m_UnweightedBounds;

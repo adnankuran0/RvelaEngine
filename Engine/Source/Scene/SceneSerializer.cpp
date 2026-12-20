@@ -490,6 +490,8 @@ json SceneSerializer::SerializeEntity(Scene& scene, entt::entity e, bool seriali
         j["SkeletalMeshRendererComponent"] = scene.GetComponent<SkeletalMeshRendererComponent>(e).Serialize();
     if (scene.HasComponent<SkeletonComponent>(e))
         j["SkeletonComponent"] = scene.GetComponent<SkeletonComponent>(e).Serialize();
+    if (scene.HasComponent<BlendShapeComponent>(e))
+        j["BlendShapeComponent"] = scene.GetComponent<BlendShapeComponent>(e).Serialize();
     if (scene.HasComponent<SpringBoneComponent>(e))
         j["SpringBoneComponent"] = scene.GetComponent<SpringBoneComponent>(e).Serialize();
     if (scene.HasComponent<IKComponent>(e))
@@ -675,6 +677,8 @@ void SceneSerializer::DeserializeEntityComponents(Scene& scene, entt::entity han
 
     if (entityJson.contains("SkeletonComponent"))
         scene.AddComponent<SkeletonComponent>(handle).Deserialize(entityJson["SkeletonComponent"]);
+    if (entityJson.contains("BlendShapeComponent"))
+        scene.AddComponent<BlendShapeComponent>(handle).Deserialize(entityJson["BlendShapeComponent"]);
     if (entityJson.contains("SpringBoneComponent"))
         scene.AddComponent<SpringBoneComponent>(handle).Deserialize(entityJson["SpringBoneComponent"]);
     if (entityJson.contains("IKComponent"))

@@ -7,6 +7,7 @@
 #include "Scene/Components/SkeletalMeshRendererComponent.h"
 #include "Scene/Components/CameraComponent.h"
 #include "Scene/Components/MaterialComponent.h"
+#include "Scene/Components/BlendShapeComponent.h"
 
 namespace rv {
 
@@ -107,6 +108,16 @@ void RegisterSceneAnimationBindings()
         [](entt::registry& reg, entt::entity e) { return reg.any_of<MaterialComponent>(e); },
         [](entt::registry& reg, entt::entity e, float val) { reg.get<MaterialComponent>(e).SetRoughness(val); },
         [](entt::registry& reg, entt::entity e) { return reg.get<MaterialComponent>(e).GetRoughness(); }
+    );
+
+    registry.RegisterPrefix<float>("BlendShapeComponent.",
+        [](entt::registry& reg, entt::entity e) { return reg.any_of<BlendShapeComponent>(e); },
+        [](entt::registry& reg, entt::entity e, const std::string& shapeName, float val) {
+            reg.get<BlendShapeComponent>(e).SetWeight(shapeName, val);
+        },
+        [](entt::registry& reg, entt::entity e, const std::string& shapeName) {
+            return reg.get<BlendShapeComponent>(e).GetWeight(shapeName);
+        }
     );
 }
 

@@ -4,7 +4,7 @@
 namespace rv {
 
 constexpr uint32_t MAGIC_SKMESH = 0x524D534B; // "RMSK"
-constexpr uint16_t SKMESH_CACHE_VERSION = 1;
+constexpr uint16_t SKMESH_CACHE_VERSION = 2;
 
 #pragma pack(push, 1)
     struct SkeletalMeshCacheHeader

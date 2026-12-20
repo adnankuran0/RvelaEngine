@@ -22,6 +22,7 @@
 #include "Scene/Components/SkeletalMeshComponent.h"
 #include "Scene/Components/SkeletalMeshRendererComponent.h"
 #include "Scene/Components/SkeletonComponent.h"
+#include "Scene/Components/BlendShapeComponent.h"
 #include "Scene/Components/SpringBoneComponent.h"
 #include "Scene/Components/IKComponent.h"
 #include "Scene/Components/BoneAttachmentComponent.h"
@@ -66,6 +67,7 @@ enum class ComponentType
 	SkeletalMeshComponent,
 	SkeletalMeshMeshRenderer,
 	SkeletonComponent,
+	BlendShapeComponent,
 	UICanvas,
 	RectTransform,
 	UIImage,

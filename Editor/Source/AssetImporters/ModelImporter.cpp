@@ -17,6 +17,7 @@
 #include "Scene/Components/SkeletonComponent.h"
 #include "Scene/Components/SkeletalMeshComponent.h"
 #include "Scene/Components/SkeletalMeshRendererComponent.h"
+#include "Scene/Components/BlendShapeComponent.h"
 #include "Scene/Components/PrefabComponent.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
@@ -1450,6 +1451,35 @@ AssetUUID ModelImporter::ConstructPrefab(
     else if (result.animLibUUID.IsValid())
     {
         prefabScene.AddComponent<AnimatorComponent>(rootEntity, result.animLibUUID);
+    }
+
+    if (!result.skeletalMeshUUIDs.empty())
+    {
+        std::vector<std::string> blendShapeNames;
+        std::unordered_set<std::string> seenBlendShapes;
+        for (unsigned int meshIdx = 0; meshIdx < scene->mNumMeshes; ++meshIdx)
+        {
+            if (result.skeletalMeshUUIDs.find(meshIdx) == result.skeletalMeshUUIDs.end())
+                continue;
+            const aiMesh* mesh = scene->mMeshes[meshIdx];
+            if (!mesh || mesh->mNumAnimMeshes == 0 || !mesh->mAnimMeshes)
+                continue;
+            for (unsigned int t = 0; t < mesh->mNumAnimMeshes; ++t)
+            {
+                const aiAnimMesh* am = mesh->mAnimMeshes[t];
+                std::string shapeName = (am && am->mName.length > 0)
+                    ? std::string(am->mName.C_Str())
+                    : ("BlendShape_" + std::to_string(t));
+                if (seenBlendShapes.insert(shapeName).second)
+                    blendShapeNames.push_back(std::move(shapeName));
+            }
+        }
+        if (!blendShapeNames.empty())
+        {
+            auto& bsComp = prefabScene.AddComponent<BlendShapeComponent>(rootEntity);
+            for (const auto& shapeName : blendShapeNames)
+                bsComp.EnsureShape(shapeName);
+        }
     }
 
     if (scene->mRootNode)

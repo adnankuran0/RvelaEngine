@@ -10,6 +10,27 @@
 
 using namespace rv;
 
+GPUMesh::~GPUMesh()
+{
+    ReleaseMorphBuffers();
+}
+
+void GPUMesh::ReleaseMorphBuffers()
+{
+    if (morphOffsetsSSBO != 0)
+    {
+        glDeleteBuffers(1, &morphOffsetsSSBO);
+        morphOffsetsSSBO = 0;
+    }
+    if (morphDeltasSSBO != 0)
+    {
+        glDeleteBuffers(1, &morphDeltasSSBO);
+        morphDeltasSSBO = 0;
+    }
+}
+
+static_assert(sizeof(SkeletalVertex) == 76, "SkeletalVertex must be 76 bytes (19 uints) to match blendshapeMorph.glsl");
+
 GPUResourceManager::~GPUResourceManager()
 {
     Shutdown();
@@ -314,6 +335,70 @@ std::shared_ptr<GPUMesh> GPUResourceManager::GetOrUploadSkeletalMesh(const Ref<S
     gpuMesh->EBO.Bind();
 
     gpuMesh->VAO.Unbind();
+
+    gpuMesh->vertexCount = asset->GetVertexCount();
+    gpuMesh->blendShapeCount = asset->GetBlendShapeCount();
+
+    if (asset->HasBlendShapes())
+    {
+        const uint32_t vCount = asset->GetVertexCount();
+        const auto& blendShapes = asset->GetBlendShapes();
+
+        std::vector<uint32_t> counts(vCount, 0);
+        for (const auto& shape : blendShapes)
+        {
+            for (const auto& delta : shape.deltas)
+            {
+                if (delta.vertexIndex < vCount)
+                    ++counts[delta.vertexIndex];
+            }
+        }
+
+        std::vector<uint32_t> offsets(static_cast<size_t>(vCount) + 1, 0);
+        for (uint32_t v = 0; v < vCount; ++v)
+            offsets[v + 1] = offsets[v] + counts[v];
+
+        const uint32_t totalDeltas = offsets[vCount];
+        std::vector<GPUMorphDelta> flatDeltas(totalDeltas);
+        std::vector<uint32_t> writeCursor = offsets;
+
+        for (uint32_t s = 0; s < static_cast<uint32_t>(blendShapes.size()); ++s)
+        {
+            for (const auto& delta : blendShapes[s].deltas)
+            {
+                if (delta.vertexIndex >= vCount)
+                    continue;
+                uint32_t dst = writeCursor[delta.vertexIndex]++;
+                GPUMorphDelta gpuDelta{};
+                gpuDelta.shapeIndex = s;
+                gpuDelta.dx = delta.deltaPosition.x;
+                gpuDelta.dy = delta.deltaPosition.y;
+                gpuDelta.dz = delta.deltaPosition.z;
+                gpuDelta.nx = delta.deltaNormal.x;
+                gpuDelta.ny = delta.deltaNormal.y;
+                gpuDelta.nz = delta.deltaNormal.z;
+                gpuDelta.pad = 0;
+                flatDeltas[dst] = gpuDelta;
+            }
+        }
+
+        glGenBuffers(1, &gpuMesh->morphOffsetsSSBO);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, gpuMesh->morphOffsetsSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, offsets.size() * sizeof(uint32_t), offsets.data(), GL_STATIC_DRAW);
+
+        glGenBuffers(1, &gpuMesh->morphDeltasSSBO);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, gpuMesh->morphDeltasSSBO);
+        if (!flatDeltas.empty())
+        {
+            glBufferData(GL_SHADER_STORAGE_BUFFER, flatDeltas.size() * sizeof(GPUMorphDelta), flatDeltas.data(), GL_STATIC_DRAW);
+        }
+        else
+        {
+            GPUMorphDelta dummy{};
+            glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(GPUMorphDelta), &dummy, GL_STATIC_DRAW);
+        }
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    }
 
     m_MeshLRU.push_front(uuid);
     m_MeshLRUPos[uuid] = m_MeshLRU.begin();

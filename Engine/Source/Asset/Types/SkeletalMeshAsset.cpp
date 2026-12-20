@@ -120,3 +120,13 @@ AABB SkeletalMeshAsset::CalculateAnimatedAABB(const std::vector<glm::mat4>& skin
 
     return animatedAABB;
 }
+
+int32_t SkeletalMeshAsset::FindBlendShapeIndex(const std::string& name) const
+{
+    for (size_t i = 0; i < m_BlendShapes.size(); ++i)
+    {
+        if (m_BlendShapes[i].name == name)
+            return static_cast<int32_t>(i);
+    }
+    return -1;
+}

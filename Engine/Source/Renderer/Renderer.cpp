@@ -64,6 +64,7 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("Velocity", ENGINE_PATH("Shaders\\velocity.glsl")));
     ShaderManager::Add(Shader("TAA", ENGINE_PATH("Shaders\\taa.glsl")));
     ShaderManager::Add(Shader("DoFAutoFocus", ENGINE_PATH("Shaders\\dofAutoFocus.glsl")));
+    ShaderManager::Add(Shader("BlendShapeMorph", ENGINE_PATH("Shaders\\blendshapeMorph.glsl")));
     ShaderManager::Add(Shader("DoFCoC", ENGINE_PATH("Shaders\\dofCoC.glsl")));
     ShaderManager::Add(Shader("DoFDownsample", ENGINE_PATH("Shaders\\dofDownsample.glsl")));
     ShaderManager::Add(Shader("DoFNearDilation", ENGINE_PATH("Shaders\\dofNearDilation.glsl")));
