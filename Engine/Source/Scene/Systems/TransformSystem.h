@@ -10,6 +10,7 @@ class TransformSystem
 public:
     TransformSystem(Scene& scene) : m_Scene(scene) {}
     void Update();
+    void UpdateWithAlpha(float alpha);
 
     void SetParent(entt::entity child, entt::entity parent);
     void SetParentKeepLocal(entt::entity child, entt::entity parent);

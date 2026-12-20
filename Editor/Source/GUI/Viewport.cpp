@@ -234,7 +234,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
         }
         else
         {
-            if (engine->GetActiveScene().GetState() == SceneState::EDIT)
+            if (curState == SceneState::EDIT || curState == SceneState::PAUSE)
             {
                 if (ImGui::IsWindowFocused() || ImGui::IsWindowHovered())
                 {
@@ -270,11 +270,12 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                 m_InitialRectTransforms.clear();
             }
         }
-        if(engine->GetActiveScene().GetState() == SceneState::EDIT)
+        if (curState == SceneState::EDIT || curState == SceneState::PAUSE)
         {
             DrawToolbar(engine, displayPos, displaySize);
             DrawOrientationGizmo(engine, displayPos, displaySize);
-            DrawPrefabBanner(engine, displayPos, displaySize);
+            if (curState == SceneState::EDIT)
+                DrawPrefabBanner(engine, displayPos, displaySize);
         }
 
         const bool terrainBrushActive = !suppressViewportEditing &&
@@ -545,7 +546,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
             {
                 const float statsW = 240.0f;
                 const float statsH = 260.0f;
-                float statsY = (engine->GetActiveScene().GetState() == SceneState::EDIT) ? 115.0f : 14.0f;
+                float statsY = (engine->GetActiveScene().GetState() == SceneState::EDIT || engine->GetActiveScene().GetState() == SceneState::PAUSE) ? 115.0f : 14.0f;
                 isOverStats = m_ContextMenuMousePos.x >= (displayPos.x + displaySize.x - statsW - 14.0f) &&
                     m_ContextMenuMousePos.x <= (displayPos.x + displaySize.x - 14.0f) &&
                     m_ContextMenuMousePos.y >= (displayPos.y + statsY) &&

@@ -261,7 +261,7 @@ Camera* Engine::GetCamera() noexcept
 	Scene& scene = m_SceneManager.GetActiveScene();
 	Camera* sceneCamera = scene.GetCameraSystem().GetActiveCamera();
 
-	bool useOverride = (m_CameraOverride != nullptr) && (scene.GetState() == SceneState::EDIT || !sceneCamera);
+	bool useOverride = (m_CameraOverride != nullptr) && (scene.GetState() == SceneState::EDIT || scene.GetState() == SceneState::PAUSE || !sceneCamera);
 
 	return useOverride ? m_CameraOverride : sceneCamera;
 }

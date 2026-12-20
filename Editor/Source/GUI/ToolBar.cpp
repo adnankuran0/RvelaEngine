@@ -110,29 +110,58 @@ void ToolBar::Draw(Engine& engine)
 
         ImGui::SameLine();
 
-        // Pause Button
+        // Pause / Step Button
         bool isPaused = (scene.GetState() == SceneState::PAUSE);
         if (isPaused)
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.05f, 1.0f)); // Amber glow
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.46f, 0.08f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.48f, 0.32f, 0.04f, 1.0f));
+
+            ImVec2 stepBtnPos = ImGui::GetCursorScreenPos();
+            if (ImGui::Button("##StepBtn", button_size))
+            {
+                EditorActions::StepScene(engine);
+            }
+            {
+                const float cx = stepBtnPos.x + button_size.x * 0.5f;
+                const float cy = stepBtnPos.y + button_size.y * 0.5f;
+                const float halfH = 6.0f;
+                const ImU32 iconCol = ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                drawList->AddTriangleFilled(
+                    ImVec2(cx - 5.5f, cy - halfH),
+                    ImVec2(cx - 5.5f, cy + halfH),
+                    ImVec2(cx + 2.5f, cy),
+                    iconCol
+                );
+                drawList->AddRectFilled(
+                    ImVec2(cx + 3.5f, cy - halfH),
+                    ImVec2(cx + 6.0f, cy + halfH),
+                    iconCol,
+                    1.0f
+                );
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Step Scene (F8)");
+            }
         }
         else
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.40f, 0.30f, 0.05f, 0.5f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.38f, 0.05f, 0.8f));
-        }
 
-        if (ImGui::ImageButton("##PauseBtn", pauseIcon, icon_size, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tintWhite))
-        {
-            EditorActions::PauseScene(engine);
-        }
-        ImGui::PopStyleColor(3);
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::SetTooltip(isPaused ? "Paused" : "Pause Scene (F6)");
+            if (ImGui::ImageButton("##PauseBtn", pauseIcon, icon_size, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tintWhite))
+            {
+                EditorActions::PauseScene(engine);
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Pause Scene (F6)");
+            }
         }
 
         ImGui::SameLine();

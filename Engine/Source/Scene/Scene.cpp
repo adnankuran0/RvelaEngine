@@ -233,15 +233,20 @@ void Scene::Update()
     if (m_State == SceneState::PLAY)
         OnUpdate(dt);
 
-    m_Environment.UpdateDynamicSky(*this, dt);
+    if (m_State != SceneState::PAUSE)
+        m_Environment.UpdateDynamicSky(*this, dt);
 
     m_TransformSystem->Update();
     m_PhysicsSystem->Update();
     m_CameraSystem->Update();
     m_AudioSystem->Update(dt);
-    m_ParticleSystem->Update(dt);
-    m_AnimationSystem->Update(dt);
-    m_NavigationSystem->Update(dt);
+
+    if (m_State != SceneState::PAUSE)
+    {
+        m_ParticleSystem->Update(dt);
+        m_AnimationSystem->Update(dt);
+        m_NavigationSystem->Update(dt);
+    }
 
     m_isUpdating = false;
     FlushDestroyQueue();
@@ -267,6 +272,36 @@ void Scene::LateUpdate()
 
     m_isUpdating = false;
     FlushDestroyQueue();
+}
+
+void Scene::Step()
+{
+    if (m_State != SceneState::PAUSE)
+        return;
+
+    m_State = SceneState::PLAY;
+    const float dt = Time::GetFixedDeltaTime();
+
+    m_isUpdating = true;
+
+    OnUpdate(dt);
+    m_Environment.UpdateDynamicSky(*this, dt);
+    m_TransformSystem->Update();
+    m_PhysicsSystem->Update();
+    m_CameraSystem->Update();
+    m_AudioSystem->Update(dt);
+    m_ParticleSystem->Update(dt);
+    m_AnimationSystem->Update(dt);
+    m_NavigationSystem->Update(dt);
+
+    OnFixedUpdate(dt);
+    OnLateUpdate(dt);
+    m_TransformSystem->UpdateWithAlpha(1.0f);
+
+    m_isUpdating = false;
+    FlushDestroyQueue();
+
+    m_State = SceneState::PAUSE;
 }
 
 Entity Scene::CreateEntityRaw()

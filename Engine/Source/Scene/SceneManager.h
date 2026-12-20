@@ -48,6 +48,7 @@ public:
 
     void PlayScene();
     void PauseScene();
+    void StepScene();
     void StopScene();
 
     bool HasSceneSnapshot() const { return m_HasSnapshot; }

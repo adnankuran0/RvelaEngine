@@ -47,7 +47,7 @@ void GizmoPass::Init(const RenderContext& ctx, RenderFrame& frame)
 
 void GizmoPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 {
-    if (ctx.scene->GetState() != SceneState::EDIT)
+    if (ctx.scene->GetState() != SceneState::EDIT && ctx.scene->GetState() != SceneState::PAUSE)
         return;
 
     DrawSelectionAABB(ctx, frame);

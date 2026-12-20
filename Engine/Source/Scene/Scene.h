@@ -77,6 +77,7 @@ public:
     void Update();
     void FixedUpdate();
     void LateUpdate();
+    void Step();
 
     void InstantiateAutoloads();
     bool IsAutoloadEntity(entt::entity entity) const;

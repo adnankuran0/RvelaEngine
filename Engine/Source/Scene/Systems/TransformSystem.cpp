@@ -19,6 +19,13 @@ void TransformSystem::Update()
     UpdateNodeRecursive(m_Scene.GetRootEntity(), glm::mat4(1.0f), false);
 }
 
+void TransformSystem::UpdateWithAlpha(float alpha)
+{
+    InterpolateRigidbodies(alpha);
+    InterpolateCharacterBodies(alpha);
+    UpdateNodeRecursive(m_Scene.GetRootEntity(), glm::mat4(1.0f), false);
+}
+
 void rv::TransformSystem::InterpolatePhysicsBodies()
 {
     float alpha = Time::GetInterpolationAlpha();

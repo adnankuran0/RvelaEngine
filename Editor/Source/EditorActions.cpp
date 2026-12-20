@@ -489,6 +489,11 @@ void EditorActions::PauseScene(Engine& engine)
     engine.GetSceneManager().PauseScene();
 }
 
+void EditorActions::StepScene(Engine& engine)
+{
+    engine.GetSceneManager().StepScene();
+}
+
 void EditorActions::StopScene(Engine& engine)
 {
     engine.GetSceneManager().StopScene();

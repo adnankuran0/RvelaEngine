@@ -61,7 +61,7 @@ void SelectedEntityMaskPass::OnResize(uint32_t width, uint32_t height, RenderFra
 }
 
 void SelectedEntityMaskPass::Execute(const RenderContext& ctx, RenderFrame& frame) {
-    if (ctx.scene->GetState() != SceneState::EDIT)
+    if (ctx.scene->GetState() != SceneState::EDIT && ctx.scene->GetState() != SceneState::PAUSE)
         return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_Framebuffer);

@@ -51,7 +51,7 @@ void Viewport::DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySiz
 
     bool canDrawGizmo = m_DrawGizmos &&
         hasTransform &&
-        scene.GetState() == SceneState::EDIT;
+        (scene.GetState() == SceneState::EDIT || scene.GetState() == SceneState::PAUSE);
     if (!canDrawGizmo)
     {
         m_WasGizmoUsing = false;
@@ -806,7 +806,8 @@ entt::entity Viewport::ResolveRootEntity(Engine* engine, entt::entity entity) co
 
 void Viewport::HandleSelection(Engine* engine, ImVec2& displayPos, ImVec2& displaySize)
 {
-    if (engine->GetActiveScene().GetState() != SceneState::EDIT)
+    const SceneState state = engine->GetActiveScene().GetState();
+    if (state != SceneState::EDIT && state != SceneState::PAUSE)
     {
         m_SelectionBoxPotential = false;
         m_SelectionBoxActive = false;
@@ -850,7 +851,7 @@ void Viewport::HandleSelection(Engine* engine, ImVec2& displayPos, ImVec2& displ
     {
         const float statsW = 240.0f;
         const float statsH = 260.0f;
-        float statsY = (engine->GetActiveScene().GetState() == SceneState::EDIT) ? 115.0f : 14.0f;
+        float statsY = (state == SceneState::EDIT || state == SceneState::PAUSE) ? 115.0f : 14.0f;
         isOverStats = mousePos.x >= (displayPos.x + displaySize.x - statsW - 14.0f) &&
             mousePos.x <= (displayPos.x + displaySize.x - 14.0f) &&
             mousePos.y >= (displayPos.y + statsY) &&

@@ -39,6 +39,7 @@ public:
 
     static void PlayScene(Engine& engine);
     static void PauseScene(Engine& engine);
+    static void StepScene(Engine& engine);
     static void StopScene(Engine& engine);
     static void TogglePlayScene(Engine& engine);
 

@@ -219,6 +219,15 @@ void SceneManager::PauseScene()
         m_CurrentScene->SetState(SceneState::PAUSE);
 }
 
+void SceneManager::StepScene()
+{
+    if (!m_CurrentScene)
+        return;
+
+    if (m_CurrentScene->GetState() == SceneState::PAUSE)
+        m_CurrentScene->Step();
+}
+
 void SceneManager::StopScene()
 {
     m_HasPendingScene = false;

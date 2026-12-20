@@ -21,10 +21,12 @@
 #include "GUI/EditorModal.h"
 #include "GUI/EditorToast.h"
 #include "Scene/Components/TransformComponent.h"
+#include "Scene/Systems/CameraSystem.h"
 #include "AssetImporters/PrefabImporter.h"
 #include "AssetImporters/ModelImporter.h"
 #include "AssetImporters/TextureImporter.h"
 #include "AssetImporters/MeshImporter.h"
+#include <cmath>
 #include <memory>
 #include "Event/Event.h"
 #include "Event/KeyEvents.h"
@@ -215,8 +217,45 @@ void EditorLayer::OnUpdate()
         m_PlayModeSavedCamera.right = m_EditorCamera.Right;
         m_HasPlayModeSavedCamera = true;
     }
+    else if (m_PrevSceneState == SceneState::PLAY && currentSceneState == SceneState::PAUSE)
+    {
+        Input::SetGameplayInputEnabled(false);
+        Input::ForceMouseMode(Input::MouseMode::VISIBLE);
+
+        Camera* gameCam = activeScene.GetCameraSystem().GetActiveCamera();
+        if (gameCam)
+        {
+            m_EditorCamera.Position = gameCam->Position;
+            m_EditorCamera.targetPosition = gameCam->Position;
+            m_EditorCamera.Front = glm::length(gameCam->Front) > 0.0001f ? glm::normalize(gameCam->Front) : glm::vec3(0.0f, 0.0f, -1.0f);
+            m_EditorCamera.Up = glm::length(gameCam->Up) > 0.0001f ? glm::normalize(gameCam->Up) : glm::vec3(0.0f, 1.0f, 0.0f);
+            m_EditorCamera.Right = glm::length(gameCam->Right) > 0.0001f ? glm::normalize(gameCam->Right) : glm::vec3(1.0f, 0.0f, 0.0f);
+            m_EditorCamera.Yaw = glm::degrees(std::atan2(m_EditorCamera.Front.z, m_EditorCamera.Front.x));
+            m_EditorCamera.Pitch = glm::degrees(std::asin(glm::clamp(m_EditorCamera.Front.y, -1.0f, 1.0f)));
+            m_EditorCamera.orbitDistance = 5.0f;
+            m_EditorCamera.orbitTarget = m_EditorCamera.Position + m_EditorCamera.Front * m_EditorCamera.orbitDistance;
+            m_EditorCamera.ResetMotion();
+            m_EditorCamera.UpdateFrustum();
+        }
+    }
+    else if (m_PrevSceneState == SceneState::PAUSE && currentSceneState == SceneState::PLAY)
+    {
+        if (m_EditorCameraNavigation != EditorCamera::NavigationMode::None)
+        {
+            m_EditorCamera.EndMouseCapture(m_Engine->GetWindow().GetGLFWWindow());
+            m_EditorCameraNavigation = EditorCamera::NavigationMode::None;
+        }
+        m_RightClickPending = false;
+    }
     else if (stoppedPlay)
     {
+        if (m_EditorCameraNavigation != EditorCamera::NavigationMode::None)
+        {
+            m_EditorCamera.EndMouseCapture(m_Engine->GetWindow().GetGLFWWindow());
+            m_EditorCameraNavigation = EditorCamera::NavigationMode::None;
+        }
+        m_RightClickPending = false;
+
         if (m_HasPlayModeSavedCamera)
         {
             m_EditorCamera.Position = m_PlayModeSavedCamera.position;
@@ -244,21 +283,24 @@ void EditorLayer::OnUpdate()
         }
     }
 
-    if (currentSceneState == SceneState::EDIT)
+    if (currentSceneState == SceneState::EDIT || currentSceneState == SceneState::PAUSE)
     {
         m_EditorCamera.Update(m_EditorCameraNavigation);
 
-        std::string currentScenePath = activeScene.GetPath();
-        if (currentScenePath != m_CurrentScenePath)
+        if (currentSceneState == SceneState::EDIT)
         {
-            if (!m_CurrentScenePath.empty())
+            std::string currentScenePath = activeScene.GetPath();
+            if (currentScenePath != m_CurrentScenePath)
             {
-                EditorSettings::Get().SaveCameraForScene(m_CurrentScenePath, m_EditorCamera);
-            }
-            m_CurrentScenePath = currentScenePath;
-            if (!m_CurrentScenePath.empty())
-            {
-                EditorSettings::Get().LoadCameraForScene(m_CurrentScenePath, m_EditorCamera);
+                if (!m_CurrentScenePath.empty())
+                {
+                    EditorSettings::Get().SaveCameraForScene(m_CurrentScenePath, m_EditorCamera);
+                }
+                m_CurrentScenePath = currentScenePath;
+                if (!m_CurrentScenePath.empty())
+                {
+                    EditorSettings::Get().LoadCameraForScene(m_CurrentScenePath, m_EditorCamera);
+                }
             }
         }
     }
@@ -340,11 +382,13 @@ bool EditorLayer::IsCursorOverViewport() const
 
 void EditorLayer::OnEvent(Event& event)
 {
+    const SceneState eventSceneState = m_Engine->GetActiveScene().GetState();
+    const bool canNavigateCamera = (eventSceneState == SceneState::EDIT || eventSceneState == SceneState::PAUSE);
     switch (event.GetEventType())
     {
     case EventType::MouseButtonPressed:
     {
-        if (m_Engine->GetActiveScene().GetState() == SceneState::EDIT)
+        if (canNavigateCamera)
         {
             if (auto* mouseEvent = static_cast<MouseButtonPressedEvent*>(&event))
             {
@@ -392,7 +436,7 @@ void EditorLayer::OnEvent(Event& event)
     }
     case EventType::MouseButtonReleased:
     {
-        if (m_Engine->GetActiveScene().GetState() == SceneState::EDIT)
+        if (canNavigateCamera)
         {
             if (auto* mouseEvent = static_cast<MouseButtonReleasedEvent*>(&event))
             {
@@ -420,7 +464,7 @@ void EditorLayer::OnEvent(Event& event)
     {
         if (MouseMovedEvent* mouseEvent = static_cast<MouseMovedEvent*>(&event))
         {
-            if (m_Engine->GetActiveScene().GetState() == SceneState::EDIT)
+            if (canNavigateCamera)
             {
                 if (m_RightClickPending)
                 {
@@ -462,7 +506,7 @@ void EditorLayer::OnEvent(Event& event)
     }
     case EventType::KeyPressed:
     {
-        if (m_Engine->GetActiveScene().GetState() == SceneState::EDIT && m_RightClickPending)
+        if (canNavigateCamera && m_RightClickPending)
         {
             m_RightClickPending = false;
             m_EditorCameraNavigation = EditorCamera::NavigationMode::FreeLook;
@@ -872,6 +916,10 @@ void EditorLayer::HandleShortcuts()
         if (Input::IsKeyJustPressed(KeyCode::F6))
         {
             EditorActions::PauseScene(*m_Engine);
+        }
+        if (Input::IsKeyJustPressed(KeyCode::F8))
+        {
+            EditorActions::StepScene(*m_Engine);
         }
         if (Input::IsKeyJustPressed(KeyCode::F7))
         {

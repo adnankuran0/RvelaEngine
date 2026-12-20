@@ -15,7 +15,7 @@ void OutlinePass::Init(const RenderContext& ctx, RenderFrame& frame)
 }
 
 void OutlinePass::Execute(const RenderContext& ctx, RenderFrame& frame) {
-    if (!m_HasSelection || ctx.scene->GetState() != SceneState::EDIT)
+    if (!m_HasSelection || (ctx.scene->GetState() != SceneState::EDIT && ctx.scene->GetState() != SceneState::PAUSE))
         return;
 
     auto* maskRes = frame.registry.Get(RenderTargetID::SelectedEntityMask);
