@@ -760,6 +760,10 @@ void EditorLayer::HandleShortcuts()
             {
                 EditorUtils::AlignSelectedWithView(*m_Engine);
             }
+            if (!isEditMode && !isShift && Input::IsKeyJustPressed(KeyCode::S))
+            {
+                EditorActions::SavePlayModeChanges(*m_Engine);
+            }
         }
         else if (isShift)
         {

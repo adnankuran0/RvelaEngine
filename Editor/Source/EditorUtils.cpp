@@ -27,6 +27,7 @@
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/SceneTreeComponent.h"
 #include "Scene/Components/UUIDComponent.h"
+#include "Scene/SceneSerializer.h"
 #include "Scene/Components/MeshRendererComponent.h"
 #include "Scene/Components/ColliderComponents.h"
 #include "Physics/PhysicsSystem.h"
@@ -271,6 +272,123 @@ bool EditorUtils::SaveScene(Engine& engine)
     {
         return SaveSceneAs(engine);
     }
+}
+
+bool EditorUtils::SavePlayModeChanges(Engine& engine)
+{
+    Scene& activeScene = engine.GetActiveScene();
+    const SceneState state = activeScene.GetState();
+    if (state != SceneState::PLAY && state != SceneState::PAUSE)
+    {
+        LOG_WARN("Play mode save can only be used in PLAY or PAUSE mode.");
+        return false;
+    }
+
+    const std::string& path = activeScene.GetPath();
+    if (path.empty())
+    {
+        LOG_WARN("Cannot save play mode changes: scene has no file path.");
+        return false;
+    }
+
+    SceneManager& sceneManager = engine.GetSceneManager();
+    if (!sceneManager.HasSceneSnapshot())
+    {
+        LOG_WARN("Cannot save play mode changes: no pre-play snapshot available.");
+        return false;
+    }
+
+    TerrainInspectors::SaveDirtyTerrainAssets(activeScene);
+
+    json liveJson = SceneSerializer::SerializeScene(activeScene);
+
+    std::unordered_map<EntityUUID, const json*> liveEntitiesByUUID;
+    if (liveJson.contains("Entities") && liveJson["Entities"].is_array())
+    {
+        for (const auto& ent : liveJson["Entities"])
+        {
+            if (ent.contains("UUID") && ent["UUID"].is_number_unsigned())
+                liveEntitiesByUUID[ent["UUID"].get<EntityUUID>()] = &ent;
+        }
+    }
+
+    json mergedJson = sceneManager.GetSceneSnapshot();
+    if (liveJson.contains("Environment"))
+        mergedJson["Environment"] = liveJson["Environment"];
+
+    auto isTransformOverride = [](const json& op) -> bool {
+        if (!op.is_object() || !op.contains("path") || !op["path"].is_string())
+            return false;
+        const std::string& p = op["path"].get_ref<const std::string&>();
+        return p.find("/Transform") != std::string::npos;
+    };
+
+    if (mergedJson.contains("Entities") && mergedJson["Entities"].is_array())
+    {
+        for (auto& snapEntity : mergedJson["Entities"])
+        {
+            if (!snapEntity.contains("UUID") || !snapEntity["UUID"].is_number_unsigned())
+                continue;
+
+            const EntityUUID uuid = snapEntity["UUID"].get<EntityUUID>();
+            auto it = liveEntitiesByUUID.find(uuid);
+            if (it == liveEntitiesByUUID.end())
+                continue;
+
+            const json& liveEntity = *it->second;
+            json mergedEntity = liveEntity;
+
+            // Preserve pre-play Transform and parent hierarchy
+            if (snapEntity.contains("Transform"))
+                mergedEntity["Transform"] = snapEntity["Transform"];
+            else
+                mergedEntity.erase("Transform");
+
+            if (snapEntity.contains("ParentUUID"))
+                mergedEntity["ParentUUID"] = snapEntity["ParentUUID"];
+            else
+                mergedEntity.erase("ParentUUID");
+
+            // For prefab instances, exclude runtime Transform overrides and keep pre-play ones
+            if (snapEntity.contains("Prefab"))
+            {
+                json filteredOverrides = json::array();
+                if (mergedEntity.contains("Overrides") && mergedEntity["Overrides"].is_array())
+                {
+                    for (const auto& op : mergedEntity["Overrides"])
+                    {
+                        if (!isTransformOverride(op))
+                            filteredOverrides.push_back(op);
+                    }
+                }
+                if (snapEntity.contains("Overrides") && snapEntity["Overrides"].is_array())
+                {
+                    for (const auto& op : snapEntity["Overrides"])
+                    {
+                        if (isTransformOverride(op))
+                            filteredOverrides.push_back(op);
+                    }
+                }
+                if (!filteredOverrides.empty())
+                    mergedEntity["Overrides"] = std::move(filteredOverrides);
+                else
+                    mergedEntity.erase("Overrides");
+            }
+
+            snapEntity = std::move(mergedEntity);
+        }
+    }
+
+    std::ofstream ofs(path);
+    if (!ofs.is_open())
+        return false;
+
+    ofs << mergedJson.dump(4);
+    ofs.close();
+
+    sceneManager.UpdateSceneSnapshot(std::move(mergedJson), path, false);
+    activeScene.SetDirty(false);
+    return true;
 }
 
 bool EditorUtils::SaveSceneAs(Engine& engine)

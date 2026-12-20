@@ -601,4 +601,30 @@ bool EditorActions::SaveSceneAs(Engine& engine)
     return false;
 }
 
+bool EditorActions::SavePlayModeChanges(Engine& engine)
+{
+    Scene& activeScene = engine.GetActiveScene();
+    const SceneState state = activeScene.GetState();
+    if (state != SceneState::PLAY && state != SceneState::PAUSE)
+    {
+        LOG_WARN("Play mode save can only be used in PLAY or PAUSE mode.");
+        return false;
+    }
+
+    if (activeScene.GetPath().empty())
+    {
+        LOG_WARN("Cannot save play mode changes: scene has no file path.");
+        EditorToast::Warning("Cannot save play mode changes: scene has no file path");
+        return false;
+    }
+
+    if (EditorUtils::SavePlayModeChanges(engine))
+    {
+        engine.GetProjectManager().SaveActiveProject();
+        EditorToast::Success("Play mode changes saved (excluding Transform)");
+        return true;
+    }
+    return false;
+}
+
 }

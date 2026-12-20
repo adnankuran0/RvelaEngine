@@ -50,6 +50,16 @@ public:
     void PauseScene();
     void StopScene();
 
+    bool HasSceneSnapshot() const { return m_HasSnapshot; }
+    const json& GetSceneSnapshot() const { return m_SceneSnapshot; }
+    void UpdateSceneSnapshot(json snapshot, const std::string& path, bool isDirty = false)
+    {
+        m_SceneSnapshot = std::move(snapshot);
+        m_SnapshotScenePath = path;
+        m_SnapshotIsDirty = isDirty;
+        m_HasSnapshot = true;
+    }
+
     void SaveScene(const std::string& path);
     void SaveScene(Scene& scene, const std::string& path);
     bool LoadScene(const std::string& path);

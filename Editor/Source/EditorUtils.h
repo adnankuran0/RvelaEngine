@@ -17,6 +17,7 @@ public:
 	static void OpenScene(Engine& engine);
 	static bool SaveScene(Engine& engine);
 	static bool SaveSceneAs(Engine& engine);
+	static bool SavePlayModeChanges(Engine& engine);
 	static void OpenVSCodeWorkspace();
 	static std::filesystem::path FindRuntimeExecutable();
 	static bool LaunchRuntime(const std::filesystem::path& projectPath, std::string* outError = nullptr);

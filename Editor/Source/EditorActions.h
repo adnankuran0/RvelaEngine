@@ -49,6 +49,7 @@ public:
     static void OpenScene(Engine& engine);
     static bool SaveScene(Engine& engine);
     static bool SaveSceneAs(Engine& engine);
+    static bool SavePlayModeChanges(Engine& engine);
 };
 
 }
