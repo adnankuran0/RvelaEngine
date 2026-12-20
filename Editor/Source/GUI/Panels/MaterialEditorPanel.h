@@ -5,10 +5,18 @@
 #include "Core/Ref.h"
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace rv {
 
 class Engine;
+
+struct MaterialEditTarget
+{
+    AssetUUID uuid;
+    Ref<MaterialAsset> asset;
+    std::filesystem::path path;
+};
 
 class MaterialEditorPanel : public EditorPanel
 {
@@ -20,24 +28,26 @@ public:
 
     static void OpenMaterial(AssetUUID uuid);
     static void OpenMaterial(const std::filesystem::path& path);
+    static void OpenMaterials(const std::vector<AssetUUID>& uuids);
     static void SetMaterial(AssetUUID uuid);
+    static void SetMaterials(const std::vector<AssetUUID>& uuids);
     static AssetUUID GetCurrentMaterialUUID();
     static void Reset();
 
 private:
     void LoadMaterial(AssetUUID uuid);
-    bool SaveCurrentMaterial();
-    void RevertCurrentMaterial();
+    void LoadMaterials(const std::vector<AssetUUID>& uuids);
+    bool SaveCurrentMaterials();
+    void RevertCurrentMaterials();
     void MarkDirty(Engine* engine);
+    bool IsMultiEdit() const { return m_Targets.size() > 1; }
 
     static MaterialEditorPanel* s_Instance;
 
     bool m_IsDirty = false;
     bool m_AutoSave = false;
 
-    AssetUUID m_CurrentMaterialUUID;
-    Ref<MaterialAsset> m_CurrentMaterial;
-    std::filesystem::path m_CurrentMaterialPath;
+    std::vector<MaterialEditTarget> m_Targets;
 };
 
-} // namespace rv
+}

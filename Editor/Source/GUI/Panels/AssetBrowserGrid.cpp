@@ -15,6 +15,27 @@ namespace rv::AssetBrowserInternal {
 
 namespace {
 
+void SyncMaterialEditorFromSelection(const AssetBrowserState& state)
+{
+    if (state.selectedPaths.empty())
+        return;
+
+    std::vector<AssetUUID> uuids;
+    uuids.reserve(state.selectedPaths.size());
+    for (const auto& p : state.selectedPaths)
+    {
+        if (std::filesystem::is_directory(p) || p.extension() != ".rmat")
+            return;
+        AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(p.string());
+        if (!uuid.IsValid())
+            return;
+        uuids.push_back(uuid);
+    }
+
+    if (!uuids.empty())
+        MaterialEditorPanel::SetMaterials(uuids);
+}
+
 std::string ToLowerCopy(std::string_view sv)
 {
     std::string out(sv);
@@ -614,6 +635,7 @@ void RenderGridContent(
                 }
                 state.lastSelectedIndex = static_cast<int>(i);
                 state.deselectOthersOnMouseRelease = false;
+                SyncMaterialEditorFromSelection(state);
             }
             else if (io.KeyShift)
             {
@@ -638,8 +660,7 @@ void RenderGridContent(
                 if (!item.isDirectory)
                 {
                     ImportSettingsPanel::SetInspectedAsset(item.path);
-                    if (item.path.extension() == ".rmat")
-                        MaterialEditorPanel::SetMaterial(EditorUtils::ReadUUIDFromMeta(item.path.string()));
+                    SyncMaterialEditorFromSelection(state);
                 }
             }
             else
@@ -655,6 +676,7 @@ void RenderGridContent(
                     state.deselectOthersOnMouseRelease = false;
                     if (!item.isDirectory)
                         ImportSettingsPanel::SetInspectedAsset(item.path);
+                    SyncMaterialEditorFromSelection(state);
                 }
                 else
                 {
@@ -755,6 +777,7 @@ void RenderGridContent(
             state.selectedFileSize = 0;
             state.lastSelectedIndex = -1;
         }
+        SyncMaterialEditorFromSelection(state);
     }
 
     if (state.deselectOthersOnMouseRelease)
@@ -775,6 +798,7 @@ void RenderGridContent(
                 state.selectedIsDir = tgt.isDirectory;
                 state.selectedFileSize = tgt.fileSize;
                 state.lastSelectedIndex = state.deselectTargetIndex;
+                SyncMaterialEditorFromSelection(state);
             }
             state.deselectOthersOnMouseRelease = false;
             state.deselectTargetIndex = -1;
@@ -837,6 +861,7 @@ void RenderGridContent(
                 state.selectedIsDir = itemsToShow.front().isDirectory;
                 state.selectedFileSize = itemsToShow.front().fileSize;
                 state.lastSelectedIndex = 0;
+                SyncMaterialEditorFromSelection(state);
             }
         }
 

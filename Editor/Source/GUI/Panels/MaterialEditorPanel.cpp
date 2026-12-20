@@ -9,6 +9,7 @@
 #include "Renderer/Renderer.h"
 #include "Asset/Types/TextureAsset.h"
 #include "AssetImporters/MaterialSerializer.h"
+#include "GUI/MultiEditUI.h"
 #include "GUI/Panels/Inspector/InspectorUIUtils.h"
 #include "GUI/Panels/ThumbnailCache.h"
 #include "GUI/Panels/AssetBrowserPanel.h"
@@ -19,6 +20,7 @@
 #include "GUI/EditorToast.h"
 #include <array>
 #include <algorithm>
+#include <unordered_set>
 
 namespace rv {
 
@@ -48,6 +50,15 @@ void MaterialEditorPanel::OpenMaterial(const std::filesystem::path& path)
     }
 }
 
+void MaterialEditorPanel::OpenMaterials(const std::vector<AssetUUID>& uuids)
+{
+    if (s_Instance)
+    {
+        s_Instance->LoadMaterials(uuids);
+        s_Instance->Open();
+    }
+}
+
 void MaterialEditorPanel::SetMaterial(AssetUUID uuid)
 {
     if (s_Instance)
@@ -56,18 +67,26 @@ void MaterialEditorPanel::SetMaterial(AssetUUID uuid)
     }
 }
 
+void MaterialEditorPanel::SetMaterials(const std::vector<AssetUUID>& uuids)
+{
+    if (s_Instance)
+    {
+        s_Instance->LoadMaterials(uuids);
+    }
+}
+
 AssetUUID MaterialEditorPanel::GetCurrentMaterialUUID()
 {
-    return s_Instance ? s_Instance->m_CurrentMaterialUUID : AssetUUID::Invalid();
+    if (!s_Instance || s_Instance->m_Targets.empty())
+        return AssetUUID::Invalid();
+    return s_Instance->m_Targets.front().uuid;
 }
 
 void MaterialEditorPanel::Reset()
 {
     if (s_Instance)
     {
-        s_Instance->m_CurrentMaterialUUID = AssetUUID::Invalid();
-        s_Instance->m_CurrentMaterial = nullptr;
-        s_Instance->m_CurrentMaterialPath.clear();
+        s_Instance->m_Targets.clear();
         s_Instance->m_IsDirty = false;
     }
 }
@@ -76,67 +95,131 @@ void MaterialEditorPanel::LoadMaterial(AssetUUID uuid)
 {
     if (!uuid.IsValid())
     {
-        m_CurrentMaterialUUID = AssetUUID::Invalid();
-        m_CurrentMaterial = nullptr;
-        m_CurrentMaterialPath.clear();
+        m_Targets.clear();
         m_IsDirty = false;
         return;
     }
 
-    if (m_CurrentMaterialUUID == uuid && m_CurrentMaterial)
+    if (m_Targets.size() == 1 && m_Targets[0].uuid == uuid && m_Targets[0].asset)
         return;
 
-    m_CurrentMaterialUUID = uuid;
-    m_CurrentMaterialPath = AssetManager::Get().GetRegistry().GetPath(uuid);
-    m_CurrentMaterial = AssetManager::Get().GetAsset<MaterialAsset>(uuid);
+    LoadMaterials({ uuid });
+}
+
+void MaterialEditorPanel::LoadMaterials(const std::vector<AssetUUID>& uuids)
+{
+    std::vector<AssetUUID> uniqueUUIDs;
+    uniqueUUIDs.reserve(uuids.size());
+    std::unordered_set<AssetUUID> seen;
+    for (const auto& uuid : uuids)
+    {
+        if (uuid.IsValid() && seen.insert(uuid).second)
+            uniqueUUIDs.push_back(uuid);
+    }
+
+    if (uniqueUUIDs.empty())
+    {
+        m_Targets.clear();
+        m_IsDirty = false;
+        return;
+    }
+
+    if (uniqueUUIDs.size() == m_Targets.size())
+    {
+        bool same = true;
+        for (size_t i = 0; i < uniqueUUIDs.size(); ++i)
+        {
+            if (m_Targets[i].uuid != uniqueUUIDs[i] || !m_Targets[i].asset)
+            {
+                same = false;
+                break;
+            }
+        }
+        if (same)
+            return;
+    }
+
+    m_Targets.clear();
+    m_Targets.reserve(uniqueUUIDs.size());
+
+    auto& assetMgr = AssetManager::Get();
+    auto& registry = assetMgr.GetRegistry();
+
+    for (const auto& uuid : uniqueUUIDs)
+    {
+        auto path = registry.GetPath(uuid);
+        auto asset = assetMgr.GetAsset<MaterialAsset>(uuid);
+        if (asset)
+            m_Targets.push_back({ uuid, asset, path });
+    }
+
     m_IsDirty = false;
 }
 
-bool MaterialEditorPanel::SaveCurrentMaterial()
+bool MaterialEditorPanel::SaveCurrentMaterials()
 {
-    if (!m_CurrentMaterial || m_CurrentMaterialPath.empty())
+    if (m_Targets.empty())
         return false;
 
-    bool success = MaterialSerializer::Save(m_CurrentMaterial, m_CurrentMaterialPath);
-    if (success)
+    bool allSucceeded = true;
+    for (const auto& target : m_Targets)
     {
-        m_IsDirty = false;
-        ThumbnailCache::Get().Invalidate(m_CurrentMaterialPath);
+        if (!target.asset || target.path.empty())
+        {
+            allSucceeded = false;
+            continue;
+        }
+
+        if (MaterialSerializer::Save(target.asset, target.path))
+            ThumbnailCache::Get().Invalidate(target.path);
+        else
+            allSucceeded = false;
     }
-    return success;
+
+    if (allSucceeded)
+        m_IsDirty = false;
+    return allSucceeded;
 }
 
-void MaterialEditorPanel::RevertCurrentMaterial()
+void MaterialEditorPanel::RevertCurrentMaterials()
 {
-    if (!m_CurrentMaterial || m_CurrentMaterialPath.empty())
-        return;
-
-    MaterialSerializer::Load(m_CurrentMaterial, m_CurrentMaterialPath);
+    for (const auto& target : m_Targets)
+    {
+        if (target.asset && !target.path.empty())
+        {
+            MaterialSerializer::Load(target.asset, target.path);
+            target.asset->BumpVersion();
+        }
+    }
     m_IsDirty = false;
 }
 
 void MaterialEditorPanel::MarkDirty(Engine* engine)
 {
     m_IsDirty = true;
-    if (m_CurrentMaterial)
-        m_CurrentMaterial->BumpVersion();
+    std::unordered_set<AssetUUID> dirtyUUIDs;
+    dirtyUUIDs.reserve(m_Targets.size());
 
-    if (m_AutoSave)
+    for (const auto& target : m_Targets)
     {
-        SaveCurrentMaterial();
+        if (target.asset)
+            target.asset->BumpVersion();
+        if (target.uuid.IsValid())
+            dirtyUUIDs.insert(target.uuid);
     }
 
-    if (engine && m_CurrentMaterialUUID.IsValid())
+    if (m_AutoSave)
+        SaveCurrentMaterials();
+
+    if (engine && !dirtyUUIDs.empty())
     {
         auto& reg = engine->GetActiveScene().GetRegistry();
         auto view = reg.view<MaterialComponent>();
         for (auto e : view)
         {
             auto& mc = view.get<MaterialComponent>(e);
-            if (mc.GetMaterialUUID() == m_CurrentMaterialUUID)
-            {
+            if (dirtyUUIDs.find(mc.GetMaterialUUID()) != dirtyUUIDs.end())
                 mc.GetInstance().RebuildCache();
-            }
         }
     }
 }
@@ -146,7 +229,14 @@ void MaterialEditorPanel::Draw(Engine* engine)
     if (!m_IsOpen)
         return;
 
-    if (!m_CurrentMaterial || m_CurrentMaterialPath.empty() || !std::filesystem::exists(m_CurrentMaterialPath))
+    m_Targets.erase(
+        std::remove_if(m_Targets.begin(), m_Targets.end(), [](const MaterialEditTarget& t) {
+            return !t.asset || t.path.empty() || !std::filesystem::exists(t.path);
+        }),
+        m_Targets.end()
+    );
+
+    if (m_Targets.empty())
     {
         auto selected = AssetBrowserPanel::GetSelectedPrimaryPath();
         if (!selected.empty() && std::filesystem::exists(selected) && !std::filesystem::is_directory(selected))
@@ -155,16 +245,12 @@ void MaterialEditorPanel::Draw(Engine* engine)
             {
                 AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(selected.string());
                 if (uuid.IsValid())
-                {
                     LoadMaterial(uuid);
-                }
             }
         }
     }
 
-    std::string title = "Material Editor";
-    title += "###MaterialEditor";
-
+    std::string title = "Material Editor###MaterialEditor";
     ImGui::SetNextWindowSize(ImVec2(420.0f, 600.0f), ImGuiCond_FirstUseEver);
 
     if (!ImGui::Begin(title.c_str(), nullptr, ImGuiWindowFlags_MenuBar))
@@ -182,15 +268,13 @@ void MaterialEditorPanel::Draw(Engine* engine)
             {
                 AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
                 if (uuid.IsValid())
-                {
                     LoadMaterial(uuid);
-                }
             }
         }
         ImGui::EndDragDropTarget();
     }
 
-    if (!m_CurrentMaterial)
+    if (m_Targets.empty())
     {
         ImVec2 size = ImGui::GetContentRegionAvail();
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (size.y * 0.35f));
@@ -204,19 +288,23 @@ void MaterialEditorPanel::Draw(Engine* engine)
         return;
     }
 
-    {
-        std::string selectorLabel = m_CurrentMaterialPath.stem().string();
+    const bool multiEdit = IsMultiEdit();
 
+    {
         float availWidth = ImGui::GetContentRegionAvail().x;
-        float saveBtnWidth = 55.0f;
+        float saveBtnWidth = multiEdit ? 66.0f : 55.0f;
+        float revertBtnWidth = multiEdit ? 74.0f : 0.0f;
         float autoSaveWidth = 90.0f;
         float spacing = 4.0f;
-        float slotWidth = std::max(120.0f, availWidth - saveBtnWidth - autoSaveWidth - (spacing * 2.0f));
+        float extraButtonsWidth = multiEdit ? (revertBtnWidth + spacing) : 0.0f;
+        float slotWidth = std::max(100.0f, availWidth - saveBtnWidth - autoSaveWidth - extraButtonsWidth - (spacing * 2.0f));
+
+        std::string selectorLabel = multiEdit
+            ? ("Editing " + std::to_string(m_Targets.size()) + " Materials")
+            : m_Targets.front().path.stem().string();
 
         if (ImGui::Button(selectorLabel.c_str(), ImVec2(slotWidth, 24.0f)))
-        {
             ImGui::OpenPopup("SelectMatEditorPopup");
-        }
 
         if (ImGui::BeginDragDropTarget())
         {
@@ -227,22 +315,46 @@ void MaterialEditorPanel::Draw(Engine* engine)
                 {
                     AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
                     if (uuid.IsValid())
-                    {
                         LoadMaterial(uuid);
-                    }
                 }
             }
             ImGui::EndDragDropTarget();
         }
 
         ImGui::SameLine(0, spacing);
-        ImGui::BeginDisabled(m_CurrentMaterial == nullptr);
-        if (ImGui::Button("Save", ImVec2(saveBtnWidth, 24.0f)))
+        if (ImGui::Button(multiEdit ? "Save All" : "Save", ImVec2(saveBtnWidth, 24.0f)))
         {
-            if (SaveCurrentMaterial())
-                EditorToast::Success("Material saved");
+            if (SaveCurrentMaterials())
+                EditorToast::Success(multiEdit ? "Materials saved" : "Material saved");
         }
-        ImGui::EndDisabled();
+
+        if (multiEdit)
+        {
+            ImGui::SameLine(0, spacing);
+            if (ImGui::Button("Revert All", ImVec2(revertBtnWidth, 24.0f)))
+            {
+                RevertCurrentMaterials();
+                if (engine)
+                {
+                    std::unordered_set<AssetUUID> revertedUUIDs;
+                    revertedUUIDs.reserve(m_Targets.size());
+                    for (const auto& target : m_Targets)
+                    {
+                        if (target.uuid.IsValid())
+                            revertedUUIDs.insert(target.uuid);
+                    }
+                    auto& reg = engine->GetActiveScene().GetRegistry();
+                    auto view = reg.view<MaterialComponent>();
+                    for (auto e : view)
+                    {
+                        auto& mc = view.get<MaterialComponent>(e);
+                        if (revertedUUIDs.find(mc.GetMaterialUUID()) != revertedUUIDs.end())
+                            mc.GetInstance().RebuildCache();
+                    }
+                }
+                EditorToast::Success("Materials reverted");
+            }
+        }
 
         ImGui::SameLine(0, spacing);
         ImGui::Checkbox("Autosave", &m_AutoSave);
@@ -272,7 +384,7 @@ void MaterialEditorPanel::Draw(Engine* engine)
                 if (!filterStr.empty() && itemLower.find(filterStr) == std::string::npos)
                     continue;
 
-                bool isSelected = (m_CurrentMaterialUUID == item.uuid);
+                bool isSelected = (!multiEdit && m_Targets.front().uuid == item.uuid);
                 std::string displayLabel = item.name + " (" + item.path + ")";
                 if (ImGui::Selectable(displayLabel.c_str(), isSelected))
                 {
@@ -291,12 +403,12 @@ void MaterialEditorPanel::Draw(Engine* engine)
     ImGui::Separator();
     ImGui::Spacing();
 
+    if (!multiEdit)
     {
         ImTextureID matThumb = 0;
-        if (!m_CurrentMaterialPath.empty())
-        {
-            matThumb = ThumbnailCache::Get().GetThumbnail(m_CurrentMaterialPath);
-        }
+        const auto& matPath = m_Targets.front().path;
+        if (!matPath.empty())
+            matThumb = ThumbnailCache::Get().GetThumbnail(matPath);
 
         float previewSize = 48.0f;
         float startY = ImGui::GetCursorPosY();
@@ -307,47 +419,62 @@ void MaterialEditorPanel::Draw(Engine* engine)
             ImGui::SameLine(0.0f, 10.0f);
         }
 
-        std::string matName = m_CurrentMaterialPath.stem().string();
+        std::string matName = matPath.stem().string();
         if (matThumb != 0)
-        {
             ImGui::SetCursorPosY(startY + (previewSize - ImGui::GetTextLineHeight()) * 0.5f);
-        }
         ImGui::TextUnformatted(matName.c_str());
         if (matThumb != 0)
-        {
             ImGui::SetCursorPosY(startY + previewSize);
-        }
+    }
+    else
+    {
+        ImGui::TextDisabled("%zu materials selected (mixed fields show '-')", m_Targets.size());
     }
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
-    auto* asset = m_CurrentMaterial.get();
-
-    auto DrawTextureSlot = [&](const char* label, const char* idSuffix, AssetUUID& texUUID, bool& useMap) {
+    auto DrawMultiTextureSlot = [&](const char* label, const char* idSuffix,
+        auto getUUID, auto setTex)
+    {
+        auto mv = UI::EvaluateMultiValue(m_Targets, getUUID);
+        AssetUUID slotUUID = mv.isMixed ? AssetUUID::Invalid() : mv.value;
         UI::PropertyLabel(label);
-        if (UI::DrawTextureSlot(idSuffix, "None (Drop Texture)", texUUID))
+        if (UI::DrawTextureSlot(idSuffix, mv.isMixed ? "Mixed (Drop Texture)" : "None (Drop Texture)", slotUUID))
         {
-            useMap = texUUID.IsValid();
+            UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) {
+                setTex(t.asset.get(), slotUUID);
+            });
             MarkDirty(engine);
         }
     };
+
+    auto shaderMV = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->customShaderUUID; });
+    const bool shaderMixed = shaderMV.isMixed;
+    const bool hasCommonCustomShader = !shaderMixed && shaderMV.value.IsValid();
 
     {
         if (UI::BeginPropertyTable("MatShaderTable"))
         {
             UI::PropertyLabel("Shader");
             std::string shaderBtnLabel = "Default (PBR)";
-            if (asset->customShaderUUID.IsValid())
+            if (shaderMixed)
             {
-                auto sPath = AssetManager::Get().GetRegistry().GetPath(asset->customShaderUUID);
-                if (!sPath.empty()) shaderBtnLabel = sPath.filename().string();
-                else shaderBtnLabel = "Shader Asset";
+                shaderBtnLabel = "Mixed";
+            }
+            else if (shaderMV.value.IsValid())
+            {
+                auto sPath = AssetManager::Get().GetRegistry().GetPath(shaderMV.value);
+                if (!sPath.empty())
+                    shaderBtnLabel = sPath.filename().string();
+                else
+                    shaderBtnLabel = "Shader Asset";
             }
 
-            float sClearWidth = asset->customShaderUUID.IsValid() ? 26.0f : 0.0f;
-            float sSlotWidth = asset->customShaderUUID.IsValid() ? ImGui::GetContentRegionAvail().x - sClearWidth : -FLT_MIN;
+            const bool showClear = shaderMixed || shaderMV.value.IsValid();
+            float sClearWidth = showClear ? 26.0f : 0.0f;
+            float sSlotWidth = showClear ? ImGui::GetContentRegionAvail().x - sClearWidth : -FLT_MIN;
 
             ImGui::Button(shaderBtnLabel.c_str(), ImVec2(sSlotWidth, 22.0f));
             if (ImGui::BeginDragDropTarget())
@@ -360,8 +487,10 @@ void MaterialEditorPanel::Draw(Engine* engine)
                         AssetUUID uuid = EditorUtils::ReadUUIDFromMeta(pathStr);
                         if (uuid.IsValid())
                         {
-                            asset->customShaderUUID = uuid;
-                            asset->customUniforms.clear();
+                            UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) {
+                                t.asset->customShaderUUID = uuid;
+                                t.asset->customUniforms.clear();
+                            });
                             MarkDirty(engine);
                         }
                     }
@@ -369,13 +498,15 @@ void MaterialEditorPanel::Draw(Engine* engine)
                 ImGui::EndDragDropTarget();
             }
 
-            if (asset->customShaderUUID.IsValid())
+            if (showClear)
             {
                 ImGui::SameLine();
                 if (ImGui::Button("X##matshaderclear", ImVec2(sClearWidth - 4.0f, 22.0f)))
                 {
-                    asset->customShaderUUID = AssetUUID::Invalid();
-                    asset->customUniforms.clear();
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) {
+                        t.asset->customShaderUUID = AssetUUID::Invalid();
+                        t.asset->customUniforms.clear();
+                    });
                     MarkDirty(engine);
                 }
             }
@@ -383,9 +514,14 @@ void MaterialEditorPanel::Draw(Engine* engine)
             UI::EndPropertyTable();
         }
 
-        if (asset->customShaderUUID.IsValid())
+        if (shaderMixed)
         {
-            Ref<ShaderAsset> shaderAsset = AssetManager::Get().GetAsset<ShaderAsset>(asset->customShaderUUID);
+            ImGui::Spacing();
+            ImGui::TextDisabled("Select materials with the same shader or assign a common shader above to edit shader parameters.");
+        }
+        else if (hasCommonCustomShader)
+        {
+            Ref<ShaderAsset> shaderAsset = AssetManager::Get().GetAsset<ShaderAsset>(shaderMV.value);
             if (shaderAsset)
             {
                 ImGui::Spacing();
@@ -404,7 +540,7 @@ void MaterialEditorPanel::Draw(Engine* engine)
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Recompile##matshaderrecompile"))
                 {
-                    auto sPath = AssetManager::Get().GetRegistry().GetPath(asset->customShaderUUID);
+                    auto sPath = AssetManager::Get().GetRegistry().GetPath(shaderMV.value);
                     shaderAsset->ReloadSource(sPath);
                     Renderer::GetResourceManager().GetOrCompileShader(shaderAsset);
                 }
@@ -425,25 +561,24 @@ void MaterialEditorPanel::Draw(Engine* engine)
                             if (uDef.engineTexture != EngineTextureType::None)
                                 continue;
 
-                            UI::PropertyLabel(uDef.displayName.c_str());
-                            CustomUniformValue uVal;
-                            auto it = asset->customUniforms.find(uDef.name);
-                            if (it != asset->customUniforms.end())
-                            {
-                                uVal = it->second;
-                            }
-                            else
-                            {
-                                uVal.type = uDef.type;
-                                uVal.floatVal = uDef.floatVal;
-                                uVal.intVal = uDef.intVal;
-                                uVal.boolVal = uDef.boolVal;
-                                uVal.vec2Val = uDef.vec2Val;
-                                uVal.vec3Val = uDef.vec3Val;
-                                uVal.vec4Val = uDef.vec4Val;
-                                uVal.textureUUID = uDef.textureUUID;
-                            }
+                            auto getUniform = [&](const MaterialEditTarget& t) {
+                                CustomUniformValue v;
+                                auto it = t.asset->customUniforms.find(uDef.name);
+                                if (it != t.asset->customUniforms.end())
+                                    return it->second;
+                                v.type = uDef.type;
+                                v.floatVal = uDef.floatVal;
+                                v.intVal = uDef.intVal;
+                                v.boolVal = uDef.boolVal;
+                                v.vec2Val = uDef.vec2Val;
+                                v.vec3Val = uDef.vec3Val;
+                                v.vec4Val = uDef.vec4Val;
+                                v.textureUUID = uDef.textureUUID;
+                                return v;
+                            };
 
+                            UI::PropertyLabel(uDef.displayName.c_str());
+                            CustomUniformValue uVal = getUniform(m_Targets[0]);
                             bool changed = false;
                             std::string uId = "##cu_" + uDef.name;
 
@@ -451,67 +586,73 @@ void MaterialEditorPanel::Draw(Engine* engine)
                             {
                             case ShaderUniformType::Float:
                             {
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).floatVal; });
+                                uVal.floatVal = mv.value;
                                 if (uDef.hasRange)
-                                {
-                                    if (ImGui::SliderFloat(uId.c_str(), &uVal.floatVal, uDef.minVal, uDef.maxVal))
-                                        changed = true;
-                                }
+                                    changed = UI::MixedSliderFloat(uId.c_str(), uVal.floatVal, uDef.minVal, uDef.maxVal, mv.isMixed);
                                 else
-                                {
-                                    if (ImGui::DragFloat(uId.c_str(), &uVal.floatVal, 0.05f))
-                                        changed = true;
-                                }
+                                    changed = UI::MixedDragFloat(uId.c_str(), uVal.floatVal, 0.05f, 0.0f, 0.0f, mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Int:
                             {
-                                if (ImGui::DragInt(uId.c_str(), &uVal.intVal))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).intVal; });
+                                uVal.intVal = mv.value;
+                                changed = UI::MixedDragInt(uId.c_str(), uVal.intVal, 1.0f, 0, 0, mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Bool:
                             {
-                                if (ImGui::Checkbox(uId.c_str(), &uVal.boolVal))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).boolVal; });
+                                uVal.boolVal = mv.value;
+                                changed = UI::MixedCheckbox(uId.c_str(), uVal.boolVal, mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Vec2:
                             {
-                                if (ImGui::DragFloat2(uId.c_str(), &uVal.vec2Val[0], 0.05f))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).vec2Val; });
+                                uVal.vec2Val = mv.value;
+                                changed = UI::MixedDragFloat2(uId.c_str(), &uVal.vec2Val[0], 0.05f, mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Color3:
                             {
-                                if (ImGui::ColorEdit3(uId.c_str(), &uVal.vec3Val[0]))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).vec3Val; });
+                                uVal.vec3Val = mv.value;
+                                changed = UI::MixedColorEdit3(uId.c_str(), &uVal.vec3Val[0], mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Vec3:
                             {
-                                if (ImGui::DragFloat3(uId.c_str(), &uVal.vec3Val[0], 0.05f))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).vec3Val; });
+                                uVal.vec3Val = mv.value;
+                                changed = UI::MixedDragFloat3(uId.c_str(), &uVal.vec3Val[0], 0.05f, mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Color4:
                             {
-                                if (ImGui::ColorEdit4(uId.c_str(), &uVal.vec4Val[0]))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).vec4Val; });
+                                uVal.vec4Val = mv.value;
+                                changed = UI::MixedColorEdit4(uId.c_str(), &uVal.vec4Val[0], mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Vec4:
                             {
-                                if (ImGui::DragFloat4(uId.c_str(), &uVal.vec4Val[0], 0.05f))
-                                    changed = true;
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).vec4Val; });
+                                uVal.vec4Val = mv.value;
+                                changed = UI::MixedDragFloat4(uId.c_str(), &uVal.vec4Val[0], 0.05f, mv.isMixed);
                                 break;
                             }
                             case ShaderUniformType::Texture2D:
                             {
-                                std::string texLabel = "Texture";
-                                if (uVal.textureUUID.IsValid())
+                                auto mv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) { return getUniform(t).textureUUID; });
+                                uVal.textureUUID = mv.value;
+                                std::string texLabel = mv.isMixed ? "Mixed" : "Texture";
+                                if (!mv.isMixed && uVal.textureUUID.IsValid())
                                 {
                                     std::string fn = EditorUtils::GetAssetFileName(uVal.textureUUID);
-                                    if (!fn.empty()) texLabel = fn;
+                                    if (!fn.empty())
+                                        texLabel = fn;
                                 }
                                 ImGui::Button((texLabel + uId).c_str(), ImVec2(-FLT_MIN, 22.0f));
                                 if (ImGui::BeginDragDropTarget())
@@ -539,7 +680,9 @@ void MaterialEditorPanel::Draw(Engine* engine)
 
                             if (changed)
                             {
-                                asset->customUniforms[uDef.name] = uVal;
+                                UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) {
+                                    t.asset->customUniforms[uDef.name] = uVal;
+                                });
                                 MarkDirty(engine);
                             }
                         }
@@ -550,463 +693,539 @@ void MaterialEditorPanel::Draw(Engine* engine)
         }
     }
 
-    if (!asset->customShaderUUID.IsValid())
+    if (!shaderMixed && !shaderMV.value.IsValid())
     {
-    if (ImGui::CollapsingHeader("Transparency##transphdr"))
-    {
-        if (UI::BeginPropertyTable("TransparencyTable"))
+        if (ImGui::CollapsingHeader("Transparency##transphdr"))
         {
-            UI::PropertyLabel("Mode");
-            const char* transModes[] = { "Opaque", "Alpha", "Alpha Scissor", "Depth Prepass" };
-            int currentTransMode = static_cast<int>(asset->transparencyMode);
-            if (ImGui::Combo("##tmode", &currentTransMode, transModes, 4))
+            if (UI::BeginPropertyTable("TransparencyTable"))
             {
-                asset->transparencyMode = static_cast<TransparencyMode>(currentTransMode);
-                MarkDirty(engine);
-            }
-
-            if (asset->transparencyMode == TransparencyMode::AlphaScissor || asset->transparencyMode == TransparencyMode::DepthPrepass)
-            {
-                UI::PropertyLabel("Alpha Cutoff");
-                if (ImGui::SliderFloat("##acutoff", &asset->alphaCutoff, 0.0f, 1.0f, "%.2f"))
+                UI::PropertyLabel("Mode");
+                const char* transModes[] = { "Opaque", "Alpha", "Alpha Scissor", "Depth Prepass" };
+                auto tmodeMV = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->transparencyMode); });
+                if (UI::MixedCombo("##tmode", tmodeMV.value, transModes, 4, tmodeMV.isMixed))
                 {
-                    MarkDirty(engine);
-                }
-            }
-
-            if (asset->transparencyMode == TransparencyMode::Alpha || asset->transparencyMode == TransparencyMode::DepthPrepass)
-            {
-                UI::PropertyLabel("Blend Mode");
-                const char* blendModes[] = { "Mix", "Add", "Subtract", "Multiply" };
-                int currentBlendMode = static_cast<int>(asset->blendMode);
-                if (ImGui::Combo("##bmode", &currentBlendMode, blendModes, 4))
-                {
-                    asset->blendMode = static_cast<BlendMode>(currentBlendMode);
+                    auto mode = static_cast<TransparencyMode>(tmodeMV.value);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->transparencyMode = mode; });
                     MarkDirty(engine);
                 }
 
-                UI::PropertyLabel("Render Queue Offset");
-                if (ImGui::DragInt("##rqoffset", &asset->renderQueueOffset, 1.0f, -100, 100))
+                const bool showCutoff = !tmodeMV.isMixed && (static_cast<TransparencyMode>(tmodeMV.value) == TransparencyMode::AlphaScissor || static_cast<TransparencyMode>(tmodeMV.value) == TransparencyMode::DepthPrepass);
+                if (showCutoff)
                 {
-                    MarkDirty(engine);
+                    UI::PropertyLabel("Alpha Cutoff");
+                    auto mv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->alphaCutoff; });
+                    if (UI::MixedSliderFloat("##acutoff", mv.value, 0.0f, 1.0f, mv.isMixed, "%.2f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->alphaCutoff = mv.value; });
+                        MarkDirty(engine);
+                    }
                 }
-            }
 
-            UI::PropertyLabel("Cull Mode");
-            const char* cullModes[] = { "Back", "Front", "Disabled" };
-            int currentCullMode = static_cast<int>(asset->cullMode);
-            if (ImGui::Combo("##cmode", &currentCullMode, cullModes, 3))
-            {
-                asset->cullMode = static_cast<CullMode>(currentCullMode);
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Shading##shadinghdr"))
-    {
-        if (UI::BeginPropertyTable("ShadingTable"))
-        {
-            UI::PropertyLabel("Shading Mode");
-            const char* shadingModes[] = { "Lit", "Toon", "Unshaded" };
-            constexpr ShadingMode kShadingModeOrder[] = { ShadingMode::Lit, ShadingMode::Toon, ShadingMode::Unshaded };
-            int currentShadingMode = 0;
-            for (int i = 0; i < 3; ++i)
-            {
-                if (kShadingModeOrder[i] == asset->shadingMode)
+                const bool showBlend = !tmodeMV.isMixed && (static_cast<TransparencyMode>(tmodeMV.value) == TransparencyMode::Alpha || static_cast<TransparencyMode>(tmodeMV.value) == TransparencyMode::DepthPrepass);
+                if (showBlend)
                 {
-                    currentShadingMode = i;
-                    break;
+                    UI::PropertyLabel("Blend Mode");
+                    const char* blendModes[] = { "Mix", "Add", "Subtract", "Multiply" };
+                    auto bmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->blendMode); });
+                    if (UI::MixedCombo("##bmode", bmv.value, blendModes, 4, bmv.isMixed))
+                    {
+                        auto mode = static_cast<BlendMode>(bmv.value);
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->blendMode = mode; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Render Queue Offset");
+                    auto rqmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->renderQueueOffset; });
+                    if (UI::MixedDragInt("##rqoffset", rqmv.value, 1.0f, -100, 100, rqmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->renderQueueOffset = rqmv.value; });
+                        MarkDirty(engine);
+                    }
                 }
-            }
-            if (ImGui::Combo("##smode", &currentShadingMode, shadingModes, 3))
-            {
-                asset->shadingMode = kShadingModeOrder[currentShadingMode];
-                MarkDirty(engine);
-            }
 
-            if (asset->shadingMode == ShadingMode::Lit || asset->shadingMode == ShadingMode::Toon)
-            {
-                UI::PropertyLabel("Receive Shadows");
-                if (ImGui::Checkbox("##rshadows", &asset->receiveShadows))
+                UI::PropertyLabel("Cull Mode");
+                const char* cullModes[] = { "Back", "Front", "Disabled" };
+                auto cmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->cullMode); });
+                if (UI::MixedCombo("##cmode", cmv.value, cullModes, 3, cmv.isMixed))
                 {
-                    MarkDirty(engine);
-                }
-            }
-
-            if (asset->shadingMode == ShadingMode::Toon)
-            {
-                UI::PropertyLabel("Shade Color");
-                float shCol[3] = { asset->toonShadeColor.r, asset->toonShadeColor.g, asset->toonShadeColor.b };
-                if (ImGui::ColorEdit3("##toonshadecol", shCol))
-                {
-                    asset->toonShadeColor = glm::vec3(shCol[0], shCol[1], shCol[2]);
+                    auto mode = static_cast<CullMode>(cmv.value);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->cullMode = mode; });
                     MarkDirty(engine);
                 }
 
-                UI::PropertyLabel("Shadow Threshold");
-                if (ImGui::SliderFloat("##toonthresh", &asset->toonThreshold, -1.0f, 1.0f, "%.2f"))
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Shading##shadinghdr"))
+        {
+            if (UI::BeginPropertyTable("ShadingTable"))
+            {
+                UI::PropertyLabel("Shading Mode");
+                const char* shadingModes[] = { "Lit", "Toon", "Unshaded" };
+                constexpr ShadingMode kShadingModeOrder[] = { ShadingMode::Lit, ShadingMode::Toon, ShadingMode::Unshaded };
+                auto smv = UI::EvaluateMultiValue(m_Targets, [&](const MaterialEditTarget& t) {
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        if (kShadingModeOrder[i] == t.asset->shadingMode)
+                            return i;
+                    }
+                    return 0;
+                });
+                if (UI::MixedCombo("##smode", smv.value, shadingModes, 3, smv.isMixed))
                 {
+                    auto mode = kShadingModeOrder[smv.value];
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->shadingMode = mode; });
                     MarkDirty(engine);
                 }
 
-                UI::PropertyLabel("Shadow Smoothness");
-                if (ImGui::SliderFloat("##toonsmooth", &asset->toonSmoothness, 0.001f, 1.0f, "%.3f"))
+                const bool showReceiveShadows = !smv.isMixed && (kShadingModeOrder[smv.value] == ShadingMode::Lit || kShadingModeOrder[smv.value] == ShadingMode::Toon);
+                if (showReceiveShadows)
                 {
-                    MarkDirty(engine);
+                    UI::PropertyLabel("Receive Shadows");
+                    auto rsmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->receiveShadows; });
+                    if (UI::MixedCheckbox("##rshadows", rsmv.value, rsmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->receiveShadows = rsmv.value; });
+                        MarkDirty(engine);
+                    }
                 }
 
-                UI::PropertyLabel("Specular Strength");
-                if (ImGui::SliderFloat("##toonspec", &asset->toonSpecularStrength, 0.0f, 2.0f, "%.2f"))
+                if (!smv.isMixed && kShadingModeOrder[smv.value] == ShadingMode::Toon)
                 {
-                    MarkDirty(engine);
+                    UI::PropertyLabel("Shade Color");
+                    auto scmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->toonShadeColor; });
+                    if (UI::MixedColorEdit3("##toonshadecol", &scmv.value[0], scmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->toonShadeColor = scmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Shadow Threshold");
+                    auto thmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->toonThreshold; });
+                    if (UI::MixedSliderFloat("##toonthresh", thmv.value, -1.0f, 1.0f, thmv.isMixed, "%.2f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->toonThreshold = thmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Shadow Smoothness");
+                    auto smthmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->toonSmoothness; });
+                    if (UI::MixedSliderFloat("##toonsmooth", smthmv.value, 0.001f, 1.0f, smthmv.isMixed, "%.3f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->toonSmoothness = smthmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Specular Strength");
+                    auto spcmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->toonSpecularStrength; });
+                    if (UI::MixedSliderFloat("##toonspec", spcmv.value, 0.0f, 2.0f, spcmv.isMixed, "%.2f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->toonSpecularStrength = spcmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Rim Color");
+                    auto rcmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->toonRimColor; });
+                    if (UI::MixedColorEdit3("##toonrimcol", &rcmv.value[0], rcmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->toonRimColor = rcmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Rim Strength");
+                    auto rstr = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->toonRimStrength; });
+                    if (UI::MixedSliderFloat("##toonrimstr", rstr.value, 0.0f, 2.0f, rstr.isMixed, "%.2f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->toonRimStrength = rstr.value; });
+                        MarkDirty(engine);
+                    }
                 }
 
-                UI::PropertyLabel("Rim Color");
-                float rimCol[3] = { asset->toonRimColor.r, asset->toonRimColor.g, asset->toonRimColor.b };
-                if (ImGui::ColorEdit3("##toonrimcol", rimCol))
-                {
-                    asset->toonRimColor = glm::vec3(rimCol[0], rimCol[1], rimCol[2]);
-                    MarkDirty(engine);
-                }
-
-                UI::PropertyLabel("Rim Strength");
-                if (ImGui::SliderFloat("##toonrimstr", &asset->toonRimStrength, 0.0f, 2.0f, "%.2f"))
-                {
-                    MarkDirty(engine);
-                }
+                UI::EndPropertyTable();
             }
-
-            UI::EndPropertyTable();
         }
-    }
 
-    if (ImGui::CollapsingHeader("Albedo"))
-    {
-        if (UI::BeginPropertyTable("AlbedoTable"))
+        if (ImGui::CollapsingHeader("Albedo"))
         {
-            DrawTextureSlot("Texture", "alb", asset->albedoTextureUUID, asset->useAlbedoMap);
-
-            UI::PropertyLabel("Color");
-            float col[4] = { asset->albedoColor.r, asset->albedoColor.g, asset->albedoColor.b, asset->albedoColor.a };
-            if (ImGui::ColorEdit4("##albedocol", col))
+            if (UI::BeginPropertyTable("AlbedoTable"))
             {
-                asset->albedoColor = glm::vec4(col[0], col[1], col[2], col[3]);
-                MarkDirty(engine);
-            }
+                DrawMultiTextureSlot("Texture", "alb",
+                    [](const MaterialEditTarget& t) { return t.asset->albedoTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->albedoTextureUUID = u; a->useAlbedoMap = u.IsValid(); });
 
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Normal"))
-    {
-        if (UI::BeginPropertyTable("NormalTable"))
-        {
-            DrawTextureSlot("Texture", "nrm", asset->normalTextureUUID, asset->useNormalMap);
-
-            UI::PropertyLabel("Scale");
-            if (ImGui::SliderFloat("##nrmscl", &asset->normalScale, -10.0f, 10.0f, "%.2f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Roughness##rhdr"))
-    {
-        if (UI::BeginPropertyTable("RoughnessTable"))
-        {
-            DrawTextureSlot("Texture", "rgh", asset->roughnessTextureUUID, asset->useRoughnessMap);
-
-            UI::PropertyLabel("Roughness");
-            if (ImGui::SliderFloat("##rghval", &asset->roughness, 0.0f, 1.0f, "%.2f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Metallic##mhdr"))
-    {
-        if (UI::BeginPropertyTable("MetallicTable"))
-        {
-            DrawTextureSlot("Texture", "mtl", asset->metallicTextureUUID, asset->useMetallicMap);
-
-            UI::PropertyLabel("Metallic");
-            if (ImGui::SliderFloat("##mtlval", &asset->metallic, 0.0f, 1.0f, "%.2f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::PropertyLabel("Specular");
-            if (ImGui::SliderFloat("##spcval", &asset->specular, 0.0f, 1.0f, "%.2f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Displacement"))
-    {
-        if (UI::BeginPropertyTable("HeightTable"))
-        {
-            DrawTextureSlot("Texture", "hgt", asset->heightTextureUUID, asset->useHeightMap);
-
-            UI::PropertyLabel("Scale");
-            if (ImGui::SliderFloat("##hgtscl", &asset->heightScale, 0.0f, 0.5f, "%.3f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::PropertyLabel("Invert Height");
-            if (ImGui::Checkbox("##invhgt", &asset->invertHeight))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("AO##aohdr"))
-    {
-        if (UI::BeginPropertyTable("AOTable"))
-        {
-            DrawTextureSlot("Texture", "ao", asset->aoTextureUUID, asset->useAOMap);
-
-            UI::PropertyLabel("AO");
-            if (ImGui::SliderFloat("##aoval", &asset->ao, 0.0f, 1.0f, "%.2f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("ARM##armhdr"))
-    {
-        if (UI::BeginPropertyTable("ARMTable"))
-        {
-            UI::PropertyLabel("Use ARM Map");
-            if (ImGui::Checkbox("##usearm", &asset->useARMMap))
-            {
-                MarkDirty(engine);
-            }
-
-            DrawTextureSlot("ARM Map", "arm", asset->armTextureUUID, asset->useARMMap);
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Emissive"))
-    {
-        if (UI::BeginPropertyTable("EmissiveTable"))
-        {
-            DrawTextureSlot("Emissive Map", "emissive", asset->emissiveTextureUUID, asset->useEmissiveMap);
-
-            UI::PropertyLabel("Color");
-            float col[3] = { asset->emissiveColor.r, asset->emissiveColor.g, asset->emissiveColor.b };
-            if (ImGui::ColorEdit3("##emcol", col))
-            {
-                asset->emissiveColor = glm::vec3(col[0], col[1], col[2]);
-                MarkDirty(engine);
-            }
-
-            UI::PropertyLabel("Intensity");
-            if (ImGui::SliderFloat("##emint", &asset->emissiveIntensity, 0.0f, 20.0f, "%.1f"))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Subsurface Scattering##ssshdr"))
-    {
-        if (UI::BeginPropertyTable("SSSTable"))
-        {
-            UI::PropertyLabel("Enabled");
-            if (ImGui::Checkbox("##sssenabled", &asset->subsurfScatterEnabled))
-                MarkDirty(engine);
-
-            if (asset->subsurfScatterEnabled)
-            {
-                UI::PropertyLabel("Strength");
-                if (ImGui::SliderFloat("##sssstrength", &asset->subsurfScatterStrength, 0.0f, 1.0f, "%.2f"))
-                    MarkDirty(engine);
-
-                UI::PropertyLabel("Skin Mode");
-                if (ImGui::Checkbox("##sssskinmode", &asset->subsurfScatterSkinMode))
-                    MarkDirty(engine);
-
-                DrawTextureSlot("Strength Map", "sssmap", asset->subsurfScatterTextureUUID, asset->useSubsurfScatterMap);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Sampler"))
-    {
-        if (UI::BeginPropertyTable("SamplerTable"))
-        {
-            UI::PropertyLabel("Filter");
-            const char* filterOptions[] = {
-                "Default",
-                "Nearest",
-                "Linear",
-                "Nearest Mipmap",
-                "Linear Mipmap"
-            };
-            int currentFilter = static_cast<int>(asset->samplerDesc.filter);
-            if (ImGui::Combo("##TextureFilter", &currentFilter, filterOptions, IM_ARRAYSIZE(filterOptions)))
-            {
-                asset->samplerDesc.filter = static_cast<TextureFilter>(currentFilter);
-                MarkDirty(engine);
-            }
-
-            UI::PropertyLabel("Repeat");
-            const char* wrapOptions[] = {
-                "Default",
-                "Repeat",
-                "Mirror Repeat",
-                "Clamp to Edge",
-                "Clamp to Border",
-                "Mirror Clamp to Edge"
-            };
-            int currentWrap = static_cast<int>(asset->samplerDesc.repeat);
-            if (ImGui::Combo("##TextureWrap", &currentWrap, wrapOptions, IM_ARRAYSIZE(wrapOptions)))
-            {
-                asset->samplerDesc.repeat = static_cast<TextureWrap>(currentWrap);
-                MarkDirty(engine);
-            }
-
-            UI::PropertyLabel("Anisotropy");
-            const char* anisoOptions[] = {
-                "Default",
-                "Disabled",
-                "2x",
-                "4x",
-                "8x",
-                "16x"
-            };
-            int currentAniso = static_cast<int>(asset->samplerDesc.aniso);
-            if (ImGui::Combo("##TextureAniso", &currentAniso, anisoOptions, IM_ARRAYSIZE(anisoOptions)))
-            {
-                asset->samplerDesc.aniso = static_cast<TextureAnisotropy>(currentAniso);
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Billboard##billboardhdr"))
-    {
-        if (UI::BeginPropertyTable("BillboardTable"))
-        {
-            UI::PropertyLabel("Mode");
-            const char* billboardModes[] = { "Disabled", "Spherical", "Cylindrical" };
-            int currentBillboardMode = static_cast<int>(asset->billboardMode);
-            if (ImGui::Combo("##bbmode", &currentBillboardMode, billboardModes, 3))
-            {
-                asset->billboardMode = static_cast<BillboardMode>(currentBillboardMode);
-                MarkDirty(engine);
-            }
-
-            UI::EndPropertyTable();
-        }
-    }
-
-    if (ImGui::CollapsingHeader("Outline##outlinehdr"))
-    {
-        if (UI::BeginPropertyTable("OutlineTable"))
-        {
-            UI::PropertyLabel("Enabled");
-            if (ImGui::Checkbox("##hasoutline", &asset->hasOutline))
-                MarkDirty(engine);
-
-            if (asset->hasOutline)
-            {
                 UI::PropertyLabel("Color");
-                float col[4] = { asset->outlineColor.r, asset->outlineColor.g, asset->outlineColor.b, asset->outlineColor.a };
-                if (ImGui::ColorEdit4("##outlinecol", col))
+                auto mv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->albedoColor; });
+                if (UI::MixedColorEdit4("##albedocol", &mv.value[0], mv.isMixed))
                 {
-                    asset->outlineColor = glm::vec4(col[0], col[1], col[2], col[3]);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->albedoColor = mv.value; });
                     MarkDirty(engine);
                 }
 
-                UI::PropertyLabel("Width");
-                if (ImGui::DragFloat("##outlinewidth", &asset->outlineWidth, 0.1f, 0.5f, 10.0f, "%.1f px"))
-                    MarkDirty(engine);
-
-                UI::PropertyLabel("Fixed Size");
-                if (ImGui::Checkbox("##outlinefixedsize", &asset->outlineFixedSize))
-                    MarkDirty(engine);
-
-                UI::PropertyLabel("X-Ray");
-                if (ImGui::Checkbox("##outlinexray", &asset->outlineXRay))
-                    MarkDirty(engine);
+                UI::EndPropertyTable();
             }
-
-            UI::EndPropertyTable();
         }
-    }
 
-    if (ImGui::CollapsingHeader("UV##uvhdr"))
-    {
-        if (UI::BeginPropertyTable("UVTable"))
+        if (ImGui::CollapsingHeader("Normal"))
         {
-            UI::PropertyLabel("UV Offset");
-            if (ImGui::DragFloat2("##uvoff", &asset->UVOffset[0], 0.05f))
+            if (UI::BeginPropertyTable("NormalTable"))
             {
-                MarkDirty(engine);
-            }
+                DrawMultiTextureSlot("Texture", "nrm",
+                    [](const MaterialEditTarget& t) { return t.asset->normalTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->normalTextureUUID = u; a->useNormalMap = u.IsValid(); });
 
-            UI::PropertyLabel("UV Scale");
-            if (ImGui::DragFloat2("##uvscl", &asset->UVScale[0], 0.05f))
-            {
-                MarkDirty(engine);
-            }
-
-            UI::PropertyLabel("Triplanar");
-            if (ImGui::Checkbox("##triplanar", &asset->useTriplanar))
-            {
-                MarkDirty(engine);
-            }
-
-            if (asset->useTriplanar)
-            {
-                UI::PropertyLabel("World Triplanar");
-                if (ImGui::Checkbox("##worldtriplanar", &asset->useWorldTriplanar))
+                UI::PropertyLabel("Scale");
+                auto mv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->normalScale; });
+                if (UI::MixedSliderFloat("##nrmscl", mv.value, -10.0f, 10.0f, mv.isMixed, "%.2f"))
                 {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->normalScale = mv.value; });
                     MarkDirty(engine);
                 }
 
-                UI::PropertyLabel("Triplanar Sharpness");
-                if (ImGui::SliderFloat("##triplanarsharpness", &asset->triplanarSharpness, 1.0f, 16.0f, "%.2f"))
-                {
-                    MarkDirty(engine);
-                }
+                UI::EndPropertyTable();
             }
-
-            UI::EndPropertyTable();
         }
 
-    }
+        if (ImGui::CollapsingHeader("Roughness##rhdr"))
+        {
+            if (UI::BeginPropertyTable("RoughnessTable"))
+            {
+                DrawMultiTextureSlot("Texture", "rgh",
+                    [](const MaterialEditTarget& t) { return t.asset->roughnessTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->roughnessTextureUUID = u; a->useRoughnessMap = u.IsValid(); });
 
+                UI::PropertyLabel("Roughness");
+                auto mv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->roughness; });
+                if (UI::MixedSliderFloat("##rghval", mv.value, 0.0f, 1.0f, mv.isMixed, "%.2f"))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->roughness = mv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Metallic##mhdr"))
+        {
+            if (UI::BeginPropertyTable("MetallicTable"))
+            {
+                DrawMultiTextureSlot("Texture", "mtl",
+                    [](const MaterialEditTarget& t) { return t.asset->metallicTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->metallicTextureUUID = u; a->useMetallicMap = u.IsValid(); });
+
+                UI::PropertyLabel("Metallic");
+                auto mmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->metallic; });
+                if (UI::MixedSliderFloat("##mtlval", mmv.value, 0.0f, 1.0f, mmv.isMixed, "%.2f"))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->metallic = mmv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Specular");
+                auto smv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->specular; });
+                if (UI::MixedSliderFloat("##spcval", smv.value, 0.0f, 1.0f, smv.isMixed, "%.2f"))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->specular = smv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Displacement"))
+        {
+            if (UI::BeginPropertyTable("HeightTable"))
+            {
+                DrawMultiTextureSlot("Texture", "hgt",
+                    [](const MaterialEditTarget& t) { return t.asset->heightTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->heightTextureUUID = u; a->useHeightMap = u.IsValid(); });
+
+                UI::PropertyLabel("Scale");
+                auto smv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->heightScale; });
+                if (UI::MixedSliderFloat("##hgtscl", smv.value, 0.0f, 0.5f, smv.isMixed, "%.3f"))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->heightScale = smv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Invert Height");
+                auto imv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->invertHeight; });
+                if (UI::MixedCheckbox("##invhgt", imv.value, imv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->invertHeight = imv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("AO##aohdr"))
+        {
+            if (UI::BeginPropertyTable("AOTable"))
+            {
+                DrawMultiTextureSlot("Texture", "ao",
+                    [](const MaterialEditTarget& t) { return t.asset->aoTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->aoTextureUUID = u; a->useAOMap = u.IsValid(); });
+
+                UI::PropertyLabel("AO");
+                auto mv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->ao; });
+                if (UI::MixedSliderFloat("##aoval", mv.value, 0.0f, 1.0f, mv.isMixed, "%.2f"))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->ao = mv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("ARM##armhdr"))
+        {
+            if (UI::BeginPropertyTable("ARMTable"))
+            {
+                UI::PropertyLabel("Use ARM Map");
+                auto mv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->useARMMap; });
+                if (UI::MixedCheckbox("##usearm", mv.value, mv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->useARMMap = mv.value; });
+                    MarkDirty(engine);
+                }
+
+                DrawMultiTextureSlot("ARM Map", "arm",
+                    [](const MaterialEditTarget& t) { return t.asset->armTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->armTextureUUID = u; a->useARMMap = u.IsValid(); });
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Emissive"))
+        {
+            if (UI::BeginPropertyTable("EmissiveTable"))
+            {
+                DrawMultiTextureSlot("Emissive Map", "emissive",
+                    [](const MaterialEditTarget& t) { return t.asset->emissiveTextureUUID; },
+                    [](MaterialAsset* a, AssetUUID u) { a->emissiveTextureUUID = u; a->useEmissiveMap = u.IsValid(); });
+
+                UI::PropertyLabel("Color");
+                auto cmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->emissiveColor; });
+                if (UI::MixedColorEdit3("##emcol", &cmv.value[0], cmv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->emissiveColor = cmv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Intensity");
+                auto imv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->emissiveIntensity; });
+                if (UI::MixedSliderFloat("##emint", imv.value, 0.0f, 20.0f, imv.isMixed, "%.1f"))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->emissiveIntensity = imv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Subsurface Scattering##ssshdr"))
+        {
+            if (UI::BeginPropertyTable("SSSTable"))
+            {
+                UI::PropertyLabel("Enabled");
+                auto emv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->subsurfScatterEnabled; });
+                if (UI::MixedCheckbox("##sssenabled", emv.value, emv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->subsurfScatterEnabled = emv.value; });
+                    MarkDirty(engine);
+                }
+
+                if (!emv.isMixed && emv.value)
+                {
+                    UI::PropertyLabel("Strength");
+                    auto smv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->subsurfScatterStrength; });
+                    if (UI::MixedSliderFloat("##sssstrength", smv.value, 0.0f, 1.0f, smv.isMixed, "%.2f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->subsurfScatterStrength = smv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Skin Mode");
+                    auto skmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->subsurfScatterSkinMode; });
+                    if (UI::MixedCheckbox("##sssskinmode", skmv.value, skmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->subsurfScatterSkinMode = skmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    DrawMultiTextureSlot("Strength Map", "sssmap",
+                        [](const MaterialEditTarget& t) { return t.asset->subsurfScatterTextureUUID; },
+                        [](MaterialAsset* a, AssetUUID u) { a->subsurfScatterTextureUUID = u; a->useSubsurfScatterMap = u.IsValid(); });
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Sampler"))
+        {
+            if (UI::BeginPropertyTable("SamplerTable"))
+            {
+                UI::PropertyLabel("Filter");
+                const char* filterOptions[] = { "Default", "Nearest", "Linear", "Nearest Mipmap", "Linear Mipmap" };
+                auto fmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->samplerDesc.filter); });
+                if (UI::MixedCombo("##TextureFilter", fmv.value, filterOptions, IM_ARRAYSIZE(filterOptions), fmv.isMixed))
+                {
+                    auto f = static_cast<TextureFilter>(fmv.value);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->samplerDesc.filter = f; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Repeat");
+                const char* wrapOptions[] = { "Default", "Repeat", "Mirror Repeat", "Clamp to Edge", "Clamp to Border", "Mirror Clamp to Edge" };
+                auto wmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->samplerDesc.repeat); });
+                if (UI::MixedCombo("##TextureWrap", wmv.value, wrapOptions, IM_ARRAYSIZE(wrapOptions), wmv.isMixed))
+                {
+                    auto w = static_cast<TextureWrap>(wmv.value);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->samplerDesc.repeat = w; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Anisotropy");
+                const char* anisoOptions[] = { "Default", "Disabled", "2x", "4x", "8x", "16x" };
+                auto amv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->samplerDesc.aniso); });
+                if (UI::MixedCombo("##TextureAniso", amv.value, anisoOptions, IM_ARRAYSIZE(anisoOptions), amv.isMixed))
+                {
+                    auto a = static_cast<TextureAnisotropy>(amv.value);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->samplerDesc.aniso = a; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Billboard##billboardhdr"))
+        {
+            if (UI::BeginPropertyTable("BillboardTable"))
+            {
+                UI::PropertyLabel("Mode");
+                const char* billboardModes[] = { "Disabled", "Spherical", "Cylindrical" };
+                auto bmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return static_cast<int>(t.asset->billboardMode); });
+                if (UI::MixedCombo("##bbmode", bmv.value, billboardModes, 3, bmv.isMixed))
+                {
+                    auto m = static_cast<BillboardMode>(bmv.value);
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->billboardMode = m; });
+                    MarkDirty(engine);
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Outline##outlinehdr"))
+        {
+            if (UI::BeginPropertyTable("OutlineTable"))
+            {
+                UI::PropertyLabel("Enabled");
+                auto omv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->hasOutline; });
+                if (UI::MixedCheckbox("##hasoutline", omv.value, omv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->hasOutline = omv.value; });
+                    MarkDirty(engine);
+                }
+
+                if (!omv.isMixed && omv.value)
+                {
+                    UI::PropertyLabel("Color");
+                    auto cmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->outlineColor; });
+                    if (UI::MixedColorEdit4("##outlinecol", &cmv.value[0], cmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->outlineColor = cmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Width");
+                    auto wmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->outlineWidth; });
+                    if (UI::MixedDragFloat("##outlinewidth", wmv.value, 0.1f, 0.5f, 10.0f, wmv.isMixed, "%.1f px"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->outlineWidth = wmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Fixed Size");
+                    auto fmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->outlineFixedSize; });
+                    if (UI::MixedCheckbox("##outlinefixedsize", fmv.value, fmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->outlineFixedSize = fmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("X-Ray");
+                    auto xmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->outlineXRay; });
+                    if (UI::MixedCheckbox("##outlinexray", xmv.value, xmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->outlineXRay = xmv.value; });
+                        MarkDirty(engine);
+                    }
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("UV##uvhdr"))
+        {
+            if (UI::BeginPropertyTable("UVTable"))
+            {
+                UI::PropertyLabel("UV Offset");
+                auto omv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->UVOffset; });
+                if (UI::MixedDragFloat2("##uvoff", &omv.value[0], 0.05f, omv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->UVOffset = omv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("UV Scale");
+                auto smv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->UVScale; });
+                if (UI::MixedDragFloat2("##uvscl", &smv.value[0], 0.05f, smv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->UVScale = smv.value; });
+                    MarkDirty(engine);
+                }
+
+                UI::PropertyLabel("Triplanar");
+                auto tmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->useTriplanar; });
+                if (UI::MixedCheckbox("##triplanar", tmv.value, tmv.isMixed))
+                {
+                    UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->useTriplanar = tmv.value; });
+                    MarkDirty(engine);
+                }
+
+                if (!tmv.isMixed && tmv.value)
+                {
+                    UI::PropertyLabel("World Triplanar");
+                    auto wtmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->useWorldTriplanar; });
+                    if (UI::MixedCheckbox("##worldtriplanar", wtmv.value, wtmv.isMixed))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->useWorldTriplanar = wtmv.value; });
+                        MarkDirty(engine);
+                    }
+
+                    UI::PropertyLabel("Triplanar Sharpness");
+                    auto tsmv = UI::EvaluateMultiValue(m_Targets, [](const MaterialEditTarget& t) { return t.asset->triplanarSharpness; });
+                    if (UI::MixedSliderFloat("##triplanarsharpness", tsmv.value, 1.0f, 16.0f, tsmv.isMixed, "%.2f"))
+                    {
+                        UI::ApplyToAll(m_Targets, [&](MaterialEditTarget& t) { t.asset->triplanarSharpness = tsmv.value; });
+                        MarkDirty(engine);
+                    }
+                }
+
+                UI::EndPropertyTable();
+            }
+        }
     }
 
     ImGui::End();

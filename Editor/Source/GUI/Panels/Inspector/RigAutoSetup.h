@@ -163,7 +163,6 @@ namespace RigAutoSetup
             || !f.rightFootBone.empty();
     }
 
-    // Assigns Foot IK bone names only; leaves numeric parameters at their defaults.
     inline FootIKAutoSetupResult AutoSetupFootIK(const SkeletonAsset& skel, FootIKSettings& outSettings, AutoSetupMode mode = AutoSetupMode::Replace)
     {
         FootIKAutoSetupResult result;
@@ -258,8 +257,6 @@ namespace RigAutoSetup
         return !profile.groups.empty() || !profile.colliders.empty();
     }
 
-    // Attempts to build a wildcard pattern covering a set of root bone names
-    // without matching any non-root bone in the skeleton.
     inline std::string TryBuildCleanWildcardPattern(const SkeletonAsset& skel, const std::vector<uint32_t>& rootIndices)
     {
         if (rootIndices.size() < 2)
@@ -367,7 +364,6 @@ namespace RigAutoSetup
         for (uint32_t i = 0; i < boneCount; ++i)
             categories[i] = classifyBone(i);
 
-        // Collect root bones grouped by category
         std::map<SpringCategory, std::vector<uint32_t>> rootsByCategory;
         for (uint32_t i = 0; i < boneCount; ++i)
         {
@@ -457,7 +453,6 @@ namespace RigAutoSetup
             }
         }
 
-        // Estimate character height for proportional body colliders
         float minY = 1e9f;
         float maxY = -1e9f;
         for (uint32_t i = 0; i < boneCount; ++i)
@@ -568,6 +563,6 @@ namespace RigAutoSetup
         return result;
     }
 
-} // namespace RigAutoSetup
+}
 
-} // namespace rv
+}
