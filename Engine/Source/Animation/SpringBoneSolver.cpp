@@ -557,7 +557,7 @@ void SpringBoneSolver::Update(
 
             bs.tipWorldPos = originWorld + simDir * worldBoneLen;
 
-            if (!resolvedColliders.empty())
+            if (grp.collisionRadius > 0.0f && !resolvedColliders.empty())
             {
                 ResolveColliders(originWorld, bs.tipWorldPos, worldBoneLen, grp.collisionRadius * entityScale, resolvedColliders);
                 glm::vec3 colVec = bs.tipWorldPos - originWorld;

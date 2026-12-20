@@ -44,14 +44,14 @@ struct SpringBoneGroup
         switch (preset)
         {
         case SpringBonePreset::Hair:
-            stiffness = 28.0f;
-            tipStiffnessScale = 0.45f;
-            damping = 3.5f;
-            inertia = 1.0f;
-            gravity = 9.81f;
-            maxAngleDeg = 60.0f;
-            collisionRadius = 0.025f;
-            tipLength = 0.16f;
+            stiffness = 160.0f;
+            tipStiffnessScale = 0.8f;
+            damping = 10.0f;
+            inertia = 0.4f;
+            gravity = 1.5f;
+            maxAngleDeg = 12.0f;
+            collisionRadius = 0.0f;
+            tipLength = 0.06f;
             allowStretch = false;
             maxStretch = 0.0f;
             break;
@@ -68,16 +68,16 @@ struct SpringBoneGroup
             maxStretch = 0.0f;
             break;
         case SpringBonePreset::SoftBody:
-            stiffness = 160.0f;
-            tipStiffnessScale = 0.8f;
-            damping = 10.0f;
-            inertia = 0.4f;
-            gravity = 1.5f;
-            maxAngleDeg = 12.0f;
+            stiffness = 300.0f;
+            tipStiffnessScale = 0.65f;
+            damping = 9.0f;
+            inertia = 0.5f;
+            gravity = 0.0f;
+            maxAngleDeg = 26.0f;
             collisionRadius = 0.0f;
-            tipLength = 0.06f;
-            allowStretch = false;
-            maxStretch = 0.0f;
+            tipLength = 0.08f;
+            allowStretch = true;
+            maxStretch = 0.005f;
             break;
         case SpringBonePreset::Custom:
         default:

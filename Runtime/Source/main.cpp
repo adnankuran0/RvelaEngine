@@ -236,11 +236,11 @@ int main(int argc, char** argv)
 		engine.GetWindow().SetCursorIcon(customCursorArg);
 	}
 
-	engine.GetActiveScene().SetState(rv::SceneState::PLAY);
-
 	engine.PushLayer(new rv::RuntimeBlitLayer(&engine));
 
 	engine.GetWindow().Show();
+
+	engine.GetActiveScene().SetState(rv::SceneState::PLAY);
 
 	try
 	{

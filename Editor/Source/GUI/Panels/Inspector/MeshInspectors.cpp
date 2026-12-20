@@ -10,6 +10,7 @@
 #include "Animation/AnimationSystem.h"
 #include "Animation/HumanoidProfile.h"
 #include "Animation/SpringBoneProfile.h"
+#include "RigAutoSetup.h"
 #include "Scene/Components/SpringBoneComponent.h"
 #include "Scene/Components/IKComponent.h"
 #include "Scene/Components/BoneAttachmentComponent.h"
@@ -467,6 +468,47 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				if (ImGui::Checkbox("Enable Spring Bones", &sb.enabled))
 					sbDirty = true;
 
+				auto runSpringBoneAutoSetup = [&](AutoSetupMode mode)
+				{
+					auto res = RigAutoSetup::AutoSetupSpringBones(*skelAsset, sb, mode);
+					sbDirty = true;
+					if (!registry.all_of<SpringBoneComponent>(selectedEntity))
+						registry.emplace<SpringBoneComponent>(selectedEntity);
+					LOG_INFO("Auto Setup Spring Bones: +{} groups, +{} colliders", res.groupsAdded, res.collidersAdded);
+				};
+
+				if (ImGui::Button("Auto Setup Spring Bones", ImVec2(-FLT_MIN, 24.0f)))
+				{
+					if (RigAutoSetup::HasExistingSpringBoneSetup(sb))
+						ImGui::OpenPopup("AutoSetupSpringBonesConfirm");
+					else
+						runSpringBoneAutoSetup(AutoSetupMode::Replace);
+				}
+
+				if (ImGui::BeginPopupModal("AutoSetupSpringBonesConfirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+				{
+					ImGui::TextUnformatted("Existing Spring Bone groups or colliders were found.");
+					ImGui::TextUnformatted("How would you like to apply Auto Setup?");
+					ImGui::Spacing();
+					if (ImGui::Button("Replace", ImVec2(110.0f, 0.0f)))
+					{
+						runSpringBoneAutoSetup(AutoSetupMode::Replace);
+						ImGui::CloseCurrentPopup();
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Merge (Add Missing)", ImVec2(150.0f, 0.0f)))
+					{
+						runSpringBoneAutoSetup(AutoSetupMode::Merge);
+						ImGui::CloseCurrentPopup();
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Cancel", ImVec2(90.0f, 0.0f)))
+					{
+						ImGui::CloseCurrentPopup();
+					}
+					ImGui::EndPopup();
+				}
+
 				if (ImGui::Button("Save Spring Bones to .rskeleton", ImVec2(-FLT_MIN, 24.0f)))
 				{
 					std::filesystem::path skelPath = EditorUtils::GetAssetSourcePath(skelComp.GetSkeletonID());
@@ -913,6 +955,57 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 		if (ImGui::CollapsingHeader("Foot IK", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			auto& f = ik.footIK;
+			const bool hasValidSkeleton = (skelAsset && skelAsset->IsValid());
+			auto runFootIKAutoSetup = [&](AutoSetupMode mode)
+			{
+				if (!hasValidSkeleton)
+					return;
+				auto res = RigAutoSetup::AutoSetupFootIK(*skelAsset, f, mode);
+				changed = true;
+				LOG_INFO("Auto Setup Foot IK: {} bones assigned", res.bonesAssigned);
+			};
+
+			if (!hasValidSkeleton)
+				ImGui::BeginDisabled();
+			if (ImGui::Button("Auto Setup Foot IK", ImVec2(-FLT_MIN, 24.0f)))
+			{
+				if (RigAutoSetup::HasExistingFootIKSetup(f))
+					ImGui::OpenPopup("AutoSetupFootIKConfirm");
+				else
+					runFootIKAutoSetup(AutoSetupMode::Replace);
+			}
+			if (!hasValidSkeleton)
+			{
+				ImGui::EndDisabled();
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+					ImGui::SetTooltip("Requires a valid SkeletonComponent on this entity.");
+			}
+
+			if (ImGui::BeginPopupModal("AutoSetupFootIKConfirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+			{
+				ImGui::TextUnformatted("Existing Foot IK bone assignments were found.");
+				ImGui::TextUnformatted("How would you like to apply Auto Setup?");
+				ImGui::Spacing();
+				if (ImGui::Button("Replace", ImVec2(110.0f, 0.0f)))
+				{
+					runFootIKAutoSetup(AutoSetupMode::Replace);
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Merge (Fill Empty)", ImVec2(150.0f, 0.0f)))
+				{
+					runFootIKAutoSetup(AutoSetupMode::Merge);
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Cancel", ImVec2(90.0f, 0.0f)))
+				{
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::EndPopup();
+			}
+
+			ImGui::Spacing();
 			if (UI::BeginPropertyTable("FootIKTable"))
 			{
 				UI::PropertyLabel("Enabled");

@@ -328,6 +328,7 @@ void Window::Show()
         glClear(GL_COLOR_BUFFER_BIT);
         glfwSwapBuffers(m_Window);
         glfwShowWindow(m_Window);
+        glfwFocusWindow(m_Window);
     }
 }
 
