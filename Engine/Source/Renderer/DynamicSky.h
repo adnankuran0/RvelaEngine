@@ -37,7 +37,7 @@ struct DynamicSkySettings
     float atmosphereExposure = 1.0f;
     glm::vec3 skyTint = glm::vec3(1.0f, 1.0f, 1.0f);
     glm::vec3 horizonTint = glm::vec3(1.0f, 0.92f, 0.85f);
-    glm::vec3 groundColor = glm::vec3(0.16f, 0.15f, 0.14f);
+    glm::vec3 groundColor = glm::vec3(0.14f, 0.16f, 0.19f);
     glm::vec3 nightTint = glm::vec3(0.025f, 0.04f, 0.075f);
 
     // Sun & Moon

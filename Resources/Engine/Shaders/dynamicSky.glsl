@@ -100,7 +100,7 @@ float noise2D(vec2 p)
 {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     float a = hash12(i);
     float b = hash12(i + vec2(1.0, 0.0));
     float c = hash12(i + vec2(0.0, 1.0));
@@ -161,6 +161,15 @@ float fbm3D(vec3 p, int octaves)
     return value;
 }
 
+float SampleCumulus2D(vec2 p, float threshold)
+{
+    float baseFbm = fbm2D(p, 5);
+    float detailFbm = fbm2D(p * 2.6 + vec2(5.3, 9.1), 3);
+
+    float density = baseFbm * 0.78 + detailFbm * 0.22;
+    return smoothstep(threshold - 0.04, threshold + 0.34, density);
+}
+
 float RayleighPhase(float cosTheta)
 {
     return (3.0 / (16.0 * PI)) * (1.0 + cosTheta * cosTheta);
@@ -191,14 +200,12 @@ vec3 ComputeAtmosphere(vec3 dir, vec3 sunDir, vec3 moonDir, out vec3 sunTransmit
     float viewY = max(dir.y, 0.0);
     float sunY = sunDir.y;
 
-    // Rayleigh & Mie base coefficients
     vec3 betaR = vec3(0.0058, 0.0135, 0.0331) * u_RayleighStrength;
     vec3 betaM = vec3(0.0035, 0.0035, 0.0035) * u_MieStrength * u_Turbidity;
 
     float odView = OpticalDepth(viewY) * 18.0;
     float odSun = OpticalDepth(max(sunY, -0.08)) * 18.0;
 
-    // Extinction along sun path and view path
     sunTransmittance = exp(-(betaR * odSun * 1.15 + betaM * odSun * 0.65));
     vec3 viewTransmittance = exp(-(betaR * odView * 0.55 + betaM * odView * 0.35));
 
@@ -206,22 +213,29 @@ vec3 ComputeAtmosphere(vec3 dir, vec3 sunDir, vec3 moonDir, out vec3 sunTransmit
     float phaseR = RayleighPhase(cosSun);
     float phaseM = HenyeyGreensteinPhase(cosSun, clamp(u_MieAnisotropy, 0.0, 0.98));
 
-    // Inscattered sunlight
     vec3 scatterR = betaR * phaseR * 22.0;
     vec3 scatterM = betaM * phaseM * 16.0;
 
     float sunVisibility = smoothstep(-0.14, 0.08, sunY);
     vec3 sunInscatter = (scatterR + scatterM) * sunTransmittance * (1.0 - viewTransmittance * 0.65) * 18.0 * sunVisibility;
 
-    // Horizon warm glow at sunrise/sunset
+    float dayLift = smoothstep(-0.06, 0.24, sunY);
+    float horizonWide = pow(1.0 - viewY, 3.0);
+    float horizonTight = pow(1.0 - viewY, 7.0);
+    vec3 zenithFill = vec3(0.08, 0.22, 0.66);
+    vec3 midFill = vec3(0.28, 0.50, 0.88);
+    vec3 horizonHazeCol = vec3(0.76, 0.85, 0.94);
+    vec3 multiScatter = mix(zenithFill, midFill, horizonWide) * 0.62;
+    multiScatter = mix(multiScatter, horizonHazeCol * (0.72 + 0.28 * u_HorizonTint), horizonTight * 0.85);
+    float hazeBoost = clamp(0.65 + 0.35 * u_Turbidity, 0.5, 1.8);
+    vec3 dayMultiScatter = multiScatter * dayLift * sunTransmittance * hazeBoost;
+
     float horizonFactor = pow(1.0 - viewY, 4.0);
     float twilightFactor = exp(-pow((sunY - 0.01) / 0.11, 2.0));
     vec3 horizonGlow = u_HorizonTint * vec3(1.1, 0.52, 0.25) * horizonFactor * twilightFactor * (0.45 + 0.55 * max(cosSun, 0.0)) * 0.85;
 
-    // Day sky tint
-    vec3 daySky = (sunInscatter * u_SkyTint) + horizonGlow;
+    vec3 daySky = ((sunInscatter + dayMultiScatter) * u_SkyTint) + horizonGlow;
 
-    // Night sky + Moon scattering
     float nightFactor = 1.0 - smoothstep(-0.14, 0.06, sunY);
     float moonVis = smoothstep(-0.08, 0.12, moonDir.y);
     float cosMoon = dot(dir, moonDir);
@@ -233,13 +247,14 @@ vec3 ComputeAtmosphere(vec3 dir, vec3 sunDir, vec3 moonDir, out vec3 sunTransmit
 
     vec3 skyColor = daySky + nightSky;
 
-    // Ground hemisphere below horizon
     if (dir.y < 0.0)
     {
-        float groundFade = smoothstep(0.0, -0.18, dir.y);
+        float groundFade = smoothstep(0.0, -0.06, dir.y);
         float dayLevel = smoothstep(-0.10, 0.15, sunY);
         vec3 litGround = u_GroundColor * (mix(0.12, 1.0, dayLevel) * (0.5 + 0.5 * max(sunY, 0.0)));
-        skyColor = mix(skyColor, litGround, groundFade);
+        float mist = exp(dir.y * 18.0) * 0.35;
+        vec3 groundWithMist = mix(litGround, skyColor, mist);
+        skyColor = mix(skyColor, groundWithMist, groundFade);
     }
 
     return max(skyColor * u_AtmosphereExposure, vec3(0.0));
@@ -255,7 +270,6 @@ vec3 ComputeStarfield(vec3 dir, float nightFactor)
 
     vec3 totalStars = vec3(0.0);
 
-    // Two star grid layers for varied density and sizes
     for (int layer = 0; layer < 2; ++layer)
     {
         float scale = (layer == 0) ? 140.0 : 260.0;
@@ -273,10 +287,8 @@ vec3 ComputeStarfield(vec3 dir, float nightFactor)
             float size = mix(0.04, 0.14, fract(rnd.y * 17.3));
             float starMask = smoothstep(size, 0.0, dist);
 
-            // Twinkling
             float twinkle = 0.72 + 0.28 * sin(u_ElapsedTime * u_StarTwinkleSpeed + rnd.z * 62.83);
 
-            // Star color temperature
             vec3 warmStar = vec3(1.0, 0.78, 0.55);
             vec3 coolStar = vec3(0.75, 0.88, 1.0);
             vec3 starCol = mix(warmStar, coolStar, rnd.y);
@@ -286,7 +298,6 @@ vec3 ComputeStarfield(vec3 dir, float nightFactor)
         }
     }
 
-    // Procedural Milky Way band
     vec3 milkyWay = vec3(0.0);
     if (u_MilkyWayIntensity > 0.001)
     {
@@ -373,63 +384,76 @@ vec3 ComputeMoonDisk(vec3 dir, vec3 moonDir, float nightFactor, out float moonMa
     return mix(haloColor, diskColor, moonMask);
 }
 
-vec4 ComputeProceduralClouds(vec3 dir, vec3 sunDir, vec3 moonDir, vec3 sunTransmittance, float dayFactor, float nightFactor)
+vec4 ComputeProceduralClouds(vec3 dir, vec3 sunDir, vec3 moonDir, vec3 sunTransmittance, vec3 skyColor, float dayFactor, float nightFactor)
 {
-    if (u_CloudMode != 1 || dir.y <= 0.01)
+    if (u_CloudMode != 1 || dir.y <= 0.005)
         return vec4(0.0);
 
     vec2 wind = length(u_WindDir) > 0.001 ? normalize(u_WindDir) : vec2(1.0, 0.0);
-    float horizonFade = smoothstep(0.01, 0.16, dir.y);
+    float horizonFade = smoothstep(0.005, 0.14, dir.y);
+    float aerialFactor = pow(1.0 - max(dir.y, 0.0), 4.5) * 0.72;
 
-    // Curved dome projection
-    vec2 domeUV = dir.xz / (dir.y + 0.14);
+    vec2 domeUV = dir.xz / (dir.y + 0.16);
 
     vec3 lightDir = (sunDir.y > -0.05) ? sunDir : moonDir;
     vec3 lightColor = (sunDir.y > -0.05)
-        ? (sunTransmittance * u_SunColor * 2.4)
+        ? (sunTransmittance * u_SunColor * 1.95)
         : (u_MoonColor * (0.2 + 0.8 * u_MoonPhase) * 0.45);
 
     float cosLight = dot(dir, lightDir);
-    float hgForward = HenyeyGreensteinPhase(cosLight, 0.65) * 3.5 * u_CloudScattering;
+    float hgForward = HenyeyGreensteinPhase(cosLight, 0.62) * 2.2 * u_CloudScattering;
+    float silverLining = pow(max(cosLight, 0.0), 8.0) * 0.25 * u_CloudScattering;
 
     vec3 cirrusCol = vec3(0.0);
     float cirrusAlpha = 0.0;
     if (u_CirrusCoverage > 0.01)
     {
-        vec2 cUV = domeUV * 0.45 * u_CirrusScale + wind * (u_ElapsedTime * u_CirrusSpeed);
-        cUV.x *= 1.8;
-        float n1 = fbm2D(cUV, 4);
-        float n2 = fbm2D(cUV * 2.3 + vec2(n1 * 1.4), 3);
-        float cirrusShape = smoothstep(1.0 - u_CirrusCoverage * 0.85, 0.95, n1 * 0.6 + n2 * 0.4);
-        cirrusAlpha = cirrusShape * 0.42 * horizonFade;
+        vec2 cUV = domeUV * 0.42 * u_CirrusScale + wind * (u_ElapsedTime * u_CirrusSpeed);
+        vec2 stretchedUV = cUV * vec2(1.85, 0.65);
 
-        vec3 cirrusAmbient = mix(u_NightTint * 2.5, vec3(0.55, 0.68, 0.88) * u_SkyTint, dayFactor);
-        cirrusCol = cirrusAmbient + lightColor * (0.45 + hgForward * 0.35);
+        float n1 = fbm2D(stretchedUV, 4);
+        float n2 = fbm2D(stretchedUV * 2.3 + vec2(n1 * 1.4, -n1 * 0.8), 3);
+        float streaks = n1 * 0.55 + n2 * 0.45;
+        float cirrusThreshold = 1.0 - u_CirrusCoverage * 0.72;
+        float cirrusShape = smoothstep(cirrusThreshold, min(cirrusThreshold + 0.34, 0.98), streaks);
+
+        cirrusAlpha = cirrusShape * 0.28 * horizonFade;
+
+        vec3 cirrusAmbient = mix(u_NightTint * 2.2, vec3(0.68, 0.78, 0.92) * u_SkyTint, dayFactor);
+        vec3 cirrusLit = cirrusAmbient + lightColor * (0.42 + hgForward * 0.22);
+        cirrusCol = mix(cirrusLit, skyColor, aerialFactor * 0.85);
     }
 
     vec3 cumulusCol = vec3(0.0);
     float cumulusAlpha = 0.0;
     if (u_CumulusCoverage > 0.01 && u_CumulusDensity > 0.01)
     {
-        vec2 mUV = domeUV * 0.85 * u_CumulusScale + wind * (u_ElapsedTime * u_CumulusSpeed);
-        float baseNoise = fbm2D(mUV, 5);
-        float detailNoise = fbm2D(mUV * 3.1 + vec2(4.2, 8.7), 3);
-        float density = baseNoise * 0.78 + detailNoise * 0.22;
+        vec2 mUV = domeUV * 0.85 * u_CumulusScale + wind * (u_ElapsedTime * u_CumulusSpeed * 1.5);
+        float threshold = mix(0.80, 0.42, clamp(u_CumulusCoverage, 0.0, 1.0));
 
-        float threshold = 1.0 - u_CumulusCoverage * 0.88;
-        float shape = smoothstep(threshold, threshold + 0.28, density);
-        cumulusAlpha = clamp(shape * u_CumulusDensity, 0.0, 1.0) * horizonFade;
+        float shape = SampleCumulus2D(mUV, threshold);
+        cumulusAlpha = clamp(pow(shape, 1.15) * clamp(u_CumulusDensity * 1.65, 0.0, 1.0), 0.0, 1.0) * horizonFade;
 
         if (cumulusAlpha > 0.001)
         {
-            vec2 shadowOffset = lightDir.xz / max(abs(lightDir.y) + 0.25, 0.25) * 0.12;
-            float shadowSample = fbm2D(mUV + shadowOffset, 3);
-            float selfShadow = exp(-max(shadowSample - threshold, 0.0) * 2.8 * u_CumulusDensity);
+            vec2 lightStepDir = lightDir.xz / max(abs(lightDir.y) + 0.35, 0.35);
 
-            vec3 cloudAmbient = mix(u_NightTint * 2.2, vec3(0.42, 0.54, 0.72) * u_SkyTint, dayFactor);
-            vec3 directLit = lightColor * (0.35 + 0.85 * selfShadow + hgForward * (1.0 - shape * 0.5));
+            float s1 = fbm2D(mUV + lightStepDir * 0.08, 3);
+            float s2 = fbm2D(mUV + lightStepDir * 0.22, 3);
+            float opticalDepth = (max(s1 - threshold, 0.0) * 1.1 + max(s2 - threshold, 0.0) * 1.5) * u_CumulusDensity * 3.8;
 
-            cumulusCol = cloudAmbient * (0.7 + 0.3 * (1.0 - shape)) + directLit * (0.55 + 0.45 * selfShadow);
+            float beer = exp(-opticalDepth);
+            float multiScatterLift = exp(-opticalDepth * 0.28) * 0.54;
+            float lightEnergy = clamp(beer * 0.82 + multiScatterLift * 0.65, 0.0, 1.15);
+
+            vec3 cloudAmbientBase = mix(u_NightTint * 1.8, vec3(0.38, 0.48, 0.64) * u_SkyTint, dayFactor);
+            vec3 cloudAmbientTop = mix(u_NightTint * 2.5, vec3(0.68, 0.78, 0.90) * u_SkyTint, dayFactor);
+            vec3 ambient = mix(cloudAmbientBase, cloudAmbientTop, smoothstep(0.15, 0.85, beer));
+
+            vec3 direct = lightColor * (lightEnergy * 0.58 + (hgForward * 0.35 + silverLining) * beer);
+            vec3 rawCumulusCol = ambient * (0.55 + 0.45 * (1.0 - shape * 0.55)) + direct;
+
+            cumulusCol = mix(rawCumulusCol, skyColor, aerialFactor);
         }
     }
 
@@ -459,7 +483,7 @@ void main()
 
     vec3 background = skyColor + stars * (1.0 - moonMask) + moon + sun;
 
-    vec4 clouds = ComputeProceduralClouds(dir, u_SunDir, u_MoonDir, sunTransmittance, dayFactor, nightFactor);
+    vec4 clouds = ComputeProceduralClouds(dir, u_SunDir, u_MoonDir, sunTransmittance, skyColor, dayFactor, nightFactor);
     vec3 finalColor = mix(background, clouds.rgb, clouds.a);
 
     FragColor = vec4(max(finalColor, vec3(0.0)), 1.0);
