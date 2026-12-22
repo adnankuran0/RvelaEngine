@@ -22,7 +22,7 @@ class Viewport : public EditorPanel
 public:
 	Viewport() : EditorPanel("Viewport", true) {}
 public:
-	void Draw(Engine* engine, bool orbitDragActive = false);
+	void Draw(Engine* engine, bool orbitDragActive = false, entt::entity terrainBrushTarget = entt::null);
 	void SetEditorCamera(EditorCamera* camera) noexcept { m_EditorCamera = camera; }
 	void SetSelectionManager(SelectionManager* selectionManager) noexcept { m_SelectionManager = selectionManager; }
 
@@ -49,6 +49,7 @@ public:
 	void SetShowStatistics(bool v) { m_ShowStatistics = v; }
 
 private:
+	void SetGizmoOperation(ImGuizmo::OPERATION operation);
 	void DrawGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySize);
 	void DrawUIGizmos(Engine* engine, ImVec2& displayPos, ImVec2& displaySize);
 	void DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySize);

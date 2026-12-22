@@ -2,13 +2,12 @@
 #include "TerrainBrushController.h"
 #include "TerrainSculptTool.h"
 #include "TerrainPaintTool.h"
-#include "TerrainFoliageTool.h"
+#include "TerrainFolliageTool.h"
 #include "InspectorUIUtils.h"
 #include "ImGui/imgui.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
 #include "Core/ProjectManager.h"
-#include "EditorSelection.h"
 #include "EditorUtils.h"
 #include "GUI/Style.h"
 #include "Asset/AssetManager.h"
@@ -18,6 +17,7 @@
 #include "Commands/TerrainCommands.h"
 #include "Renderer/TerrainCache.h"
 #include "Render/EditorCamera.h"
+#include "Scene/Scene.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TransformComponent.h"
 #include <GLFW/glfw3.h>
@@ -249,6 +249,7 @@ void ActiveBrushStroke::Reset()
 {
     active = false;
     mode = TerrainToolTab::None;
+    scene = nullptr;
     terrainUUID = AssetUUID::Invalid();
     entity = entt::null;
     hasLastHit = false;
@@ -259,10 +260,10 @@ void ActiveBrushStroke::Reset()
     initialSplat0.clear();
     initialSplat1.clear();
     splatRect.Clear();
-    initialGrass.clear();
-    grassRect.Clear();
-    initialTrees.clear();
-    treesModified = false;
+    initialFolliage.clear();
+    folliageRect.Clear();
+    initialProps.clear();
+    propsModified = false;
 }
 
 TerrainEditorToolState& TerrainBrushController::GetToolState() { return s_ToolState; }
@@ -461,7 +462,7 @@ bool TerrainBrushController::SaveSingleTerrainAsset(const Ref<TerrainAsset>& ass
     return false;
 }
 
-void TerrainBrushController::BeginBrushStroke(TerrainAsset& asset, entt::entity entity)
+void TerrainBrushController::BeginBrushStroke(Scene& scene, TerrainAsset& asset, entt::entity entity)
 {
     s_ActiveStroke.Reset();
     s_ActiveStroke.active = true;
@@ -469,6 +470,7 @@ void TerrainBrushController::BeginBrushStroke(TerrainAsset& asset, entt::entity 
     s_ActiveStroke.sculptTool = s_ToolState.sculptTool;
     s_ActiveStroke.terrainUUID = asset.GetUUID();
     s_ActiveStroke.entity = entity;
+    s_ActiveStroke.scene = &scene;
 
     switch (s_ToolState.activeTab)
     {
@@ -482,17 +484,17 @@ void TerrainBrushController::BeginBrushStroke(TerrainAsset& asset, entt::entity 
         s_ActiveStroke.initialSplat0 = asset.GetSplatMap(0);
         s_ActiveStroke.initialSplat1 = asset.GetSplatMap(1);
         break;
-    case TerrainToolTab::Grass:
+    case TerrainToolTab::Folliage:
         if (!asset.GetGrassPrototypes().empty())
         {
-            s_ActiveStroke.grassProtoIndex = std::min(
-                static_cast<size_t>(std::max(0, s_ToolState.selectedGrassProto)),
+            s_ActiveStroke.folliageProtoIndex = std::min(
+                static_cast<size_t>(std::max(0, s_ToolState.selectedFolliageProto)),
                 asset.GetGrassPrototypes().size() - 1);
-            s_ActiveStroke.initialGrass = asset.GetGrassDensityMap(s_ActiveStroke.grassProtoIndex);
+            s_ActiveStroke.initialFolliage = asset.GetGrassDensityMap(s_ActiveStroke.folliageProtoIndex);
         }
         break;
-    case TerrainToolTab::Trees:
-        s_ActiveStroke.initialTrees = asset.GetTreeInstances();
+    case TerrainToolTab::Props:
+        s_ActiveStroke.initialProps = asset.GetTreeInstances();
         break;
     default:
         break;
@@ -503,6 +505,12 @@ void TerrainBrushController::CommitBrushStroke(Scene& scene)
 {
     if (!s_ActiveStroke.active)
         return;
+
+    if (s_ActiveStroke.scene != &scene)
+    {
+        s_ActiveStroke.Reset();
+        return;
+    }
 
     auto asset = AssetManager::Get().GetAsset<TerrainAsset>(s_ActiveStroke.terrainUUID);
     if (asset)
@@ -567,34 +575,34 @@ void TerrainBrushController::CommitBrushStroke(Scene& scene)
             }
             break;
         }
-        case TerrainToolTab::Grass:
+        case TerrainToolTab::Folliage:
         {
-            if (s_ActiveStroke.grassRect.valid && s_ActiveStroke.grassProtoIndex < asset->GetGrassPrototypes().size())
+            if (s_ActiveStroke.folliageRect.valid && s_ActiveStroke.folliageProtoIndex < asset->GetGrassPrototypes().size())
             {
                 const uint32_t res = asset->GetGrassResolution();
-                auto beforeD = ExtractSubRectBytes(s_ActiveStroke.initialGrass, res, 1, s_ActiveStroke.grassRect);
-                auto afterD = TerrainGrassStrokeCommand::CaptureGrassSubRect(*asset, s_ActiveStroke.grassProtoIndex, s_ActiveStroke.grassRect);
+                auto beforeD = ExtractSubRectBytes(s_ActiveStroke.initialFolliage, res, 1, s_ActiveStroke.folliageRect);
+                auto afterD = TerrainFolliageStrokeCommand::CaptureFolliageSubRect(*asset, s_ActiveStroke.folliageProtoIndex, s_ActiveStroke.folliageRect);
                 if (!beforeD.empty() && beforeD != afterD)
                 {
-                    CommandHistory::Get().Execute(std::make_unique<TerrainGrassStrokeCommand>(
+                    CommandHistory::Get().Execute(std::make_unique<TerrainFolliageStrokeCommand>(
                         s_ActiveStroke.terrainUUID,
-                        s_ActiveStroke.grassProtoIndex,
-                        s_ActiveStroke.grassRect,
+                        s_ActiveStroke.folliageProtoIndex,
+                        s_ActiveStroke.folliageRect,
                         std::move(beforeD),
                         std::move(afterD),
-                        "Paint Terrain Grass"));
+                        "Paint Terrain Folliage"));
                     scene.SetDirty(true);
                 }
             }
             break;
         }
-        case TerrainToolTab::Trees:
+        case TerrainToolTab::Props:
         {
-            if (s_ActiveStroke.treesModified)
+            if (s_ActiveStroke.propsModified)
             {
-                CommandHistory::Get().Execute(std::make_unique<TerrainTreeStrokeCommand>(
+                CommandHistory::Get().Execute(std::make_unique<TerrainPropStrokeCommand>(
                     s_ActiveStroke.terrainUUID,
-                    std::move(s_ActiveStroke.initialTrees),
+                    std::move(s_ActiveStroke.initialProps),
                     asset->GetTreeInstances(),
                     "Paint Terrain Props"));
                 scene.SetDirty(true);
@@ -619,7 +627,7 @@ bool TerrainBrushController::DrawLayerTextureFilterCombo(TerrainAsset& asset)
         "Linear Mipmap"
     };
     int currentFilter = static_cast<int>(asset.GetLayerTextureFilter());
-    UI::PropertyLabel("Layer Texture Filter");
+    UI::PropertyLabel("Texture Filter");
     if (ImGui::Combo("##TerrainLayerFilter", &currentFilter, filterOptions, IM_ARRAYSIZE(filterOptions)))
     {
         asset.SetLayerTextureFilter(static_cast<TextureFilter>(currentFilter));
@@ -628,26 +636,29 @@ bool TerrainBrushController::DrawLayerTextureFilterCombo(TerrainAsset& asset)
     return false;
 }
 
-void TerrainBrushController::DrawCommonBrushSliders()
+void TerrainBrushController::DrawCommonBrushSettings()
 {
-    s_CustomBrushMask.EnsureLoaded(s_ToolState.customBrushMaskUUID);
-
     if (UI::BeginPropertyTable("TerrainBrushTable"))
     {
-        UI::PropertyLabel("Brush Radius");
-        ImGui::SliderFloat("##BrushRadius", &s_ToolState.brushRadius, 0.5f, 150.0f, "%.1f m");
+        UI::PropertyLabel("Radius");
+        ImGui::DragFloat("##BrushRadius", &s_ToolState.brushRadius, 0.25f, 0.5f, 150.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
 
-        UI::PropertyLabel("Brush Falloff");
-        ImGui::SliderFloat("##BrushFalloff", &s_ToolState.brushFalloff, 0.0f, 1.0f, "%.2f");
+        UI::PropertyLabel("Strength");
+        ImGui::DragFloat("##BrushStrength", &s_ToolState.brushStrength, 0.01f, 0.02f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
-        UI::PropertyLabel("Brush Strength");
-        ImGui::SliderFloat("##BrushStrength", &s_ToolState.brushStrength, 0.02f, 2.0f, "%.2f");
+        UI::PropertyLabel("Falloff");
+        ImGui::DragFloat("##BrushFalloff", &s_ToolState.brushFalloff, 0.01f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        UI::EndPropertyTable();
+    }
+}
 
-        UI::PropertyLabel("Stroke Spacing");
-        ImGui::SliderFloat("##BrushSpacing", &s_ToolState.brushSpacing, 0.05f, 1.0f, "%.2f");
-
+void TerrainBrushController::DrawBrushMask()
+{
+    if (ImGui::CollapsingHeader("Brush Mask") && UI::BeginPropertyTable("TerrainBrushMask"))
+    {
+        s_CustomBrushMask.EnsureLoaded(s_ToolState.customBrushMaskUUID);
         UI::PropertyLabel("Alpha Mask");
-        if (DrawAssetDropField("CustomBrushMask", s_ToolState.customBrushMaskUUID, "Circle (Drop Alpha Mask)", IsTextureAssetPath))
+        if (DrawAssetDropField("CustomBrushMask", s_ToolState.customBrushMaskUUID, "Circle (Drop Mask)", IsTextureAssetPath))
             s_CustomBrushMask.EnsureLoaded(s_ToolState.customBrushMaskUUID);
 
         if (s_CustomBrushMask.HasMask())
@@ -659,7 +670,7 @@ void TerrainBrushController::DrawCommonBrushSliders()
             }
 
             UI::PropertyLabel("Mask Rotation");
-            ImGui::SliderFloat("##BrushRot", &s_ToolState.brushRotationDeg, 0.0f, 360.0f, "%.0f deg");
+            ImGui::DragFloat("##BrushRot", &s_ToolState.brushRotationDeg, 1.0f, 0.0f, 360.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
 
             UI::PropertyLabel("Random Rotation");
             ImGui::Checkbox("##BrushRandRot", &s_ToolState.brushRandomRotation);
@@ -667,31 +678,24 @@ void TerrainBrushController::DrawCommonBrushSliders()
 
         UI::EndPropertyTable();
     }
-    ImGui::TextDisabled("Shortcuts: [ / ] Radius, Hold Shift for Inverse/Erase");
 }
 
-bool TerrainBrushController::IsBrushModeActive(Scene& scene, entt::entity selectedEntity)
+bool TerrainBrushController::IsBrushModeActive(const Scene& scene, entt::entity terrain)
 {
-    if (scene.GetState() != SceneState::EDIT || selectedEntity == entt::null)
+    if (scene.GetState() != SceneState::EDIT || terrain == entt::null || s_ToolState.activeTab == TerrainToolTab::None)
         return false;
     const auto& reg = scene.GetRegistry();
-    if (!reg.valid(selectedEntity) || !reg.any_of<TerrainComponent>(selectedEntity))
+    if (!reg.valid(terrain) || !reg.all_of<TerrainComponent, TransformComponent>(terrain) || !scene.IsEntityActive(terrain))
         return false;
 
-    const auto& tc = reg.get<TerrainComponent>(selectedEntity);
-    if (!tc.terrainAssetUUID.IsValid())
-        return false;
-
-    return s_ToolState.activeTab == TerrainToolTab::Sculpt ||
-           s_ToolState.activeTab == TerrainToolTab::Paint ||
-           s_ToolState.activeTab == TerrainToolTab::Grass ||
-           s_ToolState.activeTab == TerrainToolTab::Trees;
+    return reg.get<TerrainComponent>(terrain).terrainAssetUUID.IsValid();
 }
 
 void TerrainBrushController::HandleViewportBrush(Engine* engine,
-                                            const ImVec2& displayPos,
-                                            const ImVec2& displaySize,
-                                            bool isBlockedByUI)
+                                                 entt::entity terrain,
+                                                 const ImVec2& displayPos,
+                                                 const ImVec2& displaySize,
+                                                 bool isBlockedByUI)
 {
     auto ClearPreview = []() {
         TerrainBrushPreview off;
@@ -701,13 +705,13 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
 
     if (!engine)
     {
+        s_ActiveStroke.Reset();
         ClearPreview();
         return;
     }
 
     Scene& scene = engine->GetActiveScene();
-    entt::entity selected = EditorSelection::Get().GetPrimary();
-    if (!IsBrushModeActive(scene, selected))
+    if (!IsBrushModeActive(scene, terrain))
     {
         if (s_ActiveStroke.active)
             CommitBrushStroke(scene);
@@ -716,8 +720,8 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
     }
 
     auto& reg = scene.GetRegistry();
-    auto& tc = reg.get<TerrainComponent>(selected);
-    auto& tr = reg.get<TransformComponent>(selected);
+    auto& tc = reg.get<TerrainComponent>(terrain);
+    auto& tr = reg.get<TransformComponent>(terrain);
     Ref<TerrainAsset> asset = tc.GetTerrainAsset();
     EditorCamera* cam = dynamic_cast<EditorCamera*>(engine->GetCameraOverride());
     if (!asset || !asset->IsValid() || !cam || displaySize.x <= 1.0f || displaySize.y <= 1.0f)
@@ -727,6 +731,11 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
         ClearPreview();
         return;
     }
+
+    if (s_ActiveStroke.active && (s_ActiveStroke.scene != &scene || s_ActiveStroke.entity != terrain ||
+        s_ActiveStroke.terrainUUID != asset->GetUUID() || s_ActiveStroke.mode != s_ToolState.activeTab ||
+        s_ActiveStroke.sculptTool != s_ToolState.sculptTool || !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+        CommitBrushStroke(scene);
 
     if ((ImGui::IsWindowFocused() || ImGui::IsWindowHovered()) && !ImGui::GetIO().WantTextInput)
     {
@@ -740,11 +749,9 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
     const bool inViewport = mousePos.x >= displayPos.x && mousePos.x <= (displayPos.x + displaySize.x) &&
                             mousePos.y >= displayPos.y && mousePos.y <= (displayPos.y + displaySize.y);
 
-    if (!inViewport || isBlockedByUI || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+    if (!inViewport || isBlockedByUI || !ImGui::IsWindowHovered() || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
         ImGui::IsPopupOpen(static_cast<const char*>(nullptr), ImGuiPopupFlags_AnyPopupId))
     {
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && s_ActiveStroke.active)
-            CommitBrushStroke(scene);
         ClearPreview();
         return;
     }
@@ -784,8 +791,6 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
     const bool ignoreHoles = (s_ToolState.activeTab == TerrainToolTab::Sculpt && s_ToolState.sculptTool == TerrainSculptTool::Hole);
     if (!asset->RaycastLocal(rayOriginLocal, rayDirLocal, 15000.0f, hitTLocal, hitLocal, ignoreHoles))
     {
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && s_ActiveStroke.active)
-            CommitBrushStroke(scene);
         ClearPreview();
         return;
     }
@@ -800,7 +805,7 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
 
     TerrainBrushPreview preview;
     preview.active = true;
-    preview.targetEntity = selected;
+    preview.targetEntity = terrain;
     preview.worldPos = hitWorld;
     preview.radius = s_ToolState.brushRadius;
     preview.falloff = s_ToolState.brushFalloff;
@@ -808,7 +813,7 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
         preview.color = glm::vec4(1.0f, 0.35f, 0.25f, 0.90f);
     else if (s_ToolState.activeTab == TerrainToolTab::Paint)
         preview.color = glm::vec4(0.25f, 0.90f, 0.55f, 0.88f);
-    else if (s_ToolState.activeTab == TerrainToolTab::Grass || s_ToolState.activeTab == TerrainToolTab::Trees)
+    else if (s_ToolState.activeTab == TerrainToolTab::Folliage || s_ToolState.activeTab == TerrainToolTab::Props)
         preview.color = glm::vec4(0.45f, 0.95f, 0.25f, 0.88f);
     else
         preview.color = glm::vec4(0.18f, 0.75f, 1.0f, 0.90f);
@@ -834,7 +839,7 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
     }
 
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ctrlDown)
-        BeginBrushStroke(*asset, selected);
+        BeginBrushStroke(scene, *asset, terrain);
 
     if (s_ActiveStroke.active && ImGui::IsMouseDown(ImGuiMouseButton_Left))
     {
@@ -845,7 +850,7 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
         {
             float moved = glm::length(glm::vec2(hitLocal.x - s_ActiveStroke.lastHitLocal.x,
                                                 hitLocal.z - s_ActiveStroke.lastHitLocal.z));
-            if (s_ToolState.activeTab == TerrainToolTab::Trees)
+            if (s_ToolState.activeTab == TerrainToolTab::Props)
                 shouldApply = (moved >= stepThreshold);
             else
                 shouldApply = true;
@@ -861,11 +866,11 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
             case TerrainToolTab::Paint:
                 TerrainPaintTool::ApplyDab(*asset, hitLocal, localBrushRadius, dt, shiftDown);
                 break;
-            case TerrainToolTab::Grass:
-                TerrainFoliageTool::ApplyGrassDab(*asset, hitLocal, localBrushRadius, dt, shiftDown);
+            case TerrainToolTab::Folliage:
+                TerrainFolliageTool::ApplyFolliageDab(*asset, hitLocal, localBrushRadius, dt, shiftDown);
                 break;
-            case TerrainToolTab::Trees:
-                TerrainFoliageTool::ApplyTreeDab(*asset, hitLocal, localBrushRadius, shiftDown);
+            case TerrainToolTab::Props:
+                TerrainFolliageTool::ApplyPropDab(*asset, hitLocal, localBrushRadius, shiftDown);
                 break;
             default:
                 break;
@@ -874,9 +879,6 @@ void TerrainBrushController::HandleViewportBrush(Engine* engine,
             s_ActiveStroke.hasLastHit = true;
         }
     }
-
-    if (s_ActiveStroke.active && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-        CommitBrushStroke(scene);
 }
 } // namespace rv
 

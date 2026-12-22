@@ -519,10 +519,14 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glBindTextureUnit(4, depthTexID);
 
         const TerrainBrushPreview& brush = TerrainCache::Get().GetBrushPreview();
-        bool showBrush = isEditMode && brush.active;
+        const GLuint entityTexID = resourceRegistry.GetID(RenderTargetID::EntityTexture);
+        const bool showBrush = isEditMode && brush.active && entityTexID != 0;
+        glBindSampler(5, 0);
+        glBindTextureUnit(5, showBrush ? entityTexID : 0);
         deferredTerrainShader.setBool("u_ShowBrushRing", showBrush);
         if (showBrush)
         {
+            deferredTerrainShader.setUInt("u_BrushEntityID", static_cast<uint32_t>(brush.targetEntity));
             deferredTerrainShader.setVec3("u_BrushWorldPos", brush.worldPos);
             deferredTerrainShader.setFloat("u_BrushRadius", brush.radius);
             deferredTerrainShader.setFloat("u_BrushFalloff", brush.falloff);
@@ -536,6 +540,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glBindTextureUnit(2, 0);
         glBindTextureUnit(3, 0);
         glBindTextureUnit(4, 0);
+        glBindTextureUnit(5, 0);
 
         state.SetDepthTest(true);
         glDepthFunc(GL_LEQUAL);

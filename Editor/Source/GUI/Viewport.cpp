@@ -45,7 +45,7 @@
 #include "Scene/Components/TagComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TerrainColliderComponent.h"
-#include "Panels/Inspector/TerrainInspectors.h"
+#include "Panels/Inspector/TerrainBrushController.h"
 #include "Scene/SceneSerializer.h"
 #include "Commands/ComponentCommands.h"
 #include "Script/ScriptPropertyRegistry.h"
@@ -72,12 +72,23 @@ bool Viewport::ContainsPoint(const glm::vec2& point) const
 }
 
 
-void Viewport::Draw(Engine* engine, bool orbitDragActive)
+void Viewport::SetGizmoOperation(ImGuizmo::OPERATION operation)
+{
+    m_CurrentGizmoOperation = operation;
+    TerrainBrushController::GetToolState().activeTab = TerrainToolTab::None;
+}
+
+void Viewport::Draw(Engine* engine, bool orbitDragActive, entt::entity terrainBrushTarget)
 {
     if (!m_IsOpen)
+    {
+        TerrainBrushController::HandleViewportBrush(engine, entt::null, {}, {}, true);
         return;
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const bool viewportVisible = ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (!viewportVisible)
+        terrainBrushTarget = entt::null;
     {
         m_PanelPosition = ImGui::GetWindowPos();
         m_PanelSize = ImGui::GetWindowSize();
@@ -246,10 +257,10 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                             EditorSettings::Get().UpdateFromViewport(*this);
                             EditorSettings::Get().Save();
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Q)) { m_CurrentGizmoOperation = static_cast<ImGuizmo::OPERATION>(-1); TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
-                        if (ImGui::IsKeyPressed(ImGuiKey_W)) { m_CurrentGizmoOperation = ImGuizmo::TRANSLATE; TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
-                        if (ImGui::IsKeyPressed(ImGuiKey_E)) { m_CurrentGizmoOperation = ImGuizmo::ROTATE; TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
-                        if (ImGui::IsKeyPressed(ImGuiKey_R)) { m_CurrentGizmoOperation = ImGuizmo::SCALE; TerrainInspectors::GetToolState().activeTab = TerrainToolTab::None; }
+                        if (ImGui::IsKeyPressed(ImGuiKey_Q)) SetGizmoOperation(static_cast<ImGuizmo::OPERATION>(-1));
+                        if (ImGui::IsKeyPressed(ImGuiKey_W)) SetGizmoOperation(ImGuizmo::TRANSLATE);
+                        if (ImGui::IsKeyPressed(ImGuiKey_E)) SetGizmoOperation(ImGuizmo::ROTATE);
+                        if (ImGui::IsKeyPressed(ImGuiKey_R)) SetGizmoOperation(ImGuizmo::SCALE);
                         if (ImGui::IsKeyPressed(ImGuiKey_G))
                         {
                             m_DrawGizmos = !m_DrawGizmos;
@@ -260,7 +271,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
                     }
                 }
             }
-            if (!TerrainInspectors::IsBrushModeActive(engine->GetActiveScene(), EditorSelection::Get().GetPrimary()))
+            if (!TerrainBrushController::IsBrushModeActive(engine->GetActiveScene(), terrainBrushTarget))
                 DrawGizmos(engine, displayPos, displaySize);
             else
             {
@@ -279,7 +290,7 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
         }
 
         const bool terrainBrushActive = !suppressViewportEditing &&
-            TerrainInspectors::IsBrushModeActive(engine->GetActiveScene(), EditorSelection::Get().GetPrimary());
+            TerrainBrushController::IsBrushModeActive(engine->GetActiveScene(), terrainBrushTarget);
         if (terrainBrushActive)
         {
             m_SelectionBoxPotential = false;
@@ -297,11 +308,11 @@ void Viewport::Draw(Engine* engine, bool orbitDragActive)
             float rightX = displayPos.x + displaySize.x - margin - gizmoSize - 8.0f - 206.0f;
             bool overRight = mousePos.x >= rightX && mousePos.x <= (rightX + 206.0f) &&
                 mousePos.y >= (displayPos.y + margin) && mousePos.y <= (displayPos.y + margin + 32.0f);
-            TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, overOrient || overLeft || overRight);
+            TerrainBrushController::HandleViewportBrush(engine, terrainBrushTarget, displayPos, displaySize, overOrient || overLeft || overRight);
         }
         else
         {
-            TerrainInspectors::HandleViewportBrush(engine, displayPos, displaySize, true);
+            TerrainBrushController::HandleViewportBrush(engine, entt::null, displayPos, displaySize, true);
             if (!suppressViewportEditing)
                 HandleSelection(engine, displayPos, displaySize);
         }

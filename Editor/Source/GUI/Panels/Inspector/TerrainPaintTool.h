@@ -10,7 +10,8 @@ class TerrainPaintTool
 {
 public:
     static void ApplyDab(TerrainAsset& asset, const glm::vec3& centerLocal, float localRadius, float dt, bool invert);
-    static void DrawTab(Scene& scene, TerrainAsset& asset);
+    static void DrawBrush();
+    static void DrawLayers(Scene& scene, TerrainAsset& asset);
 };
 
 }

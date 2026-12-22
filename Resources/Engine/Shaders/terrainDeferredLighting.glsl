@@ -30,6 +30,7 @@ layout(binding = 1) uniform sampler2D u_GBufferNormal;
 layout(binding = 2) uniform sampler2D u_GBufferRoughness;
 layout(binding = 3) uniform sampler2D u_GBufferMetallic;
 layout(binding = 4) uniform sampler2D u_GBufferDepth;
+layout(binding = 5) uniform usampler2D u_GBufferEntity;
 
 uniform vec3 ambientColor;
 uniform float ambientIntensity;
@@ -52,6 +53,7 @@ uniform bool useIBL;
 uniform float iblIntensity;
 
 uniform bool u_ShowBrushRing = false;
+uniform uint u_BrushEntityID;
 uniform vec3 u_BrushWorldPos = vec3(0.0);
 uniform float u_BrushRadius = 0.0;
 uniform float u_BrushFalloff = 0.0;
@@ -99,6 +101,7 @@ void main()
         irradianceMap, prefilterMap, brdfLUT
     );
 
-    vec3 finalColor = ApplyTerrainBrushOverlay(ambient + Lo, worldPos, u_ShowBrushRing, u_BrushWorldPos, u_BrushRadius, u_BrushFalloff, u_BrushColor);
+    bool showBrush = u_ShowBrushRing && texture(u_GBufferEntity, TexCoords).r == u_BrushEntityID;
+    vec3 finalColor = ApplyTerrainBrushOverlay(ambient + Lo, worldPos, showBrush, u_BrushWorldPos, u_BrushRadius, u_BrushFalloff, u_BrushColor);
     FragColor = vec4(finalColor, 1.0);
 }

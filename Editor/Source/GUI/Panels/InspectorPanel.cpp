@@ -144,7 +144,7 @@ void InspectorPanel::DrawMultiSelection(Scene& scene)
 	}
 }
 
-void InspectorPanel::Draw(Engine* engine)
+void InspectorPanel::Draw(Engine* engine, TerrainPanel& terrainPanel)
 {
 	if (!m_IsOpen)
 		return;
@@ -227,7 +227,7 @@ void InspectorPanel::Draw(Engine* engine)
 	MediaInspectors::Draw(scene, selectedEntity);
 	UIInspectors::Draw(scene, selectedEntity);
 	NavigationInspectors::Draw(scene, selectedEntity);
-	TerrainInspectors::Draw(scene, selectedEntity);
+	TerrainInspectors::Draw(scene, selectedEntity, terrainPanel);
 	ScriptInspectors::Draw(scene, selectedEntity);
 
 	InspectorContext::SetComponentFilter("");

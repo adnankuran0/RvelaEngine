@@ -285,15 +285,15 @@ private:
     std::string m_Name;
 };
 
-class TerrainGrassStrokeCommand : public Command
+class TerrainFolliageStrokeCommand : public Command
 {
 public:
-    TerrainGrassStrokeCommand(AssetUUID terrainUUID,
+    TerrainFolliageStrokeCommand(AssetUUID terrainUUID,
                               size_t prototypeIndex,
                               TerrainDirtyRect rect,
                               std::vector<uint8_t> beforeDensity,
                               std::vector<uint8_t> afterDensity,
-                              std::string name = "Paint Terrain Grass")
+                              std::string name = "Paint Terrain Folliage")
         : m_TerrainUUID(terrainUUID)
         , m_PrototypeIndex(prototypeIndex)
         , m_Rect(rect)
@@ -302,7 +302,7 @@ public:
         , m_Name(std::move(name))
     {}
 
-    static std::vector<uint8_t> CaptureGrassSubRect(const TerrainAsset& asset, size_t protoIndex, const TerrainDirtyRect& rect)
+    static std::vector<uint8_t> CaptureFolliageSubRect(const TerrainAsset& asset, size_t protoIndex, const TerrainDirtyRect& rect)
     {
         const uint32_t res = asset.GetGrassResolution();
         if (!rect.valid || res == 0 || protoIndex >= asset.GetGrassPrototypes().size())
@@ -329,7 +329,7 @@ public:
         return out;
     }
 
-    static void ApplyGrassSubRect(TerrainAsset& asset, size_t protoIndex, const TerrainDirtyRect& rect, const std::vector<uint8_t>& values)
+    static void ApplyFolliageSubRect(TerrainAsset& asset, size_t protoIndex, const TerrainDirtyRect& rect, const std::vector<uint8_t>& values)
     {
         const uint32_t res = asset.GetGrassResolution();
         if (!rect.valid || res == 0 || protoIndex >= asset.GetGrassPrototypes().size())
@@ -362,7 +362,7 @@ public:
         auto asset = AssetManager::Get().GetAsset<TerrainAsset>(m_TerrainUUID);
         if (!asset)
             return;
-        ApplyGrassSubRect(*asset, m_PrototypeIndex, m_Rect, m_AfterDensity);
+        ApplyFolliageSubRect(*asset, m_PrototypeIndex, m_Rect, m_AfterDensity);
     }
 
     void Undo() override
@@ -370,7 +370,7 @@ public:
         auto asset = AssetManager::Get().GetAsset<TerrainAsset>(m_TerrainUUID);
         if (!asset)
             return;
-        ApplyGrassSubRect(*asset, m_PrototypeIndex, m_Rect, m_BeforeDensity);
+        ApplyFolliageSubRect(*asset, m_PrototypeIndex, m_Rect, m_BeforeDensity);
     }
 
     std::string GetName() const override { return m_Name; }
@@ -384,13 +384,13 @@ private:
     std::string m_Name;
 };
 
-class TerrainTreeStrokeCommand : public Command
+class TerrainPropStrokeCommand : public Command
 {
 public:
-    TerrainTreeStrokeCommand(AssetUUID terrainUUID,
+    TerrainPropStrokeCommand(AssetUUID terrainUUID,
                              std::vector<TerrainTreeInstance> beforeInstances,
                              std::vector<TerrainTreeInstance> afterInstances,
-                             std::string name = "Paint Terrain Trees")
+                             std::string name = "Paint Terrain Props")
         : m_TerrainUUID(terrainUUID)
         , m_BeforeInstances(std::move(beforeInstances))
         , m_AfterInstances(std::move(afterInstances))

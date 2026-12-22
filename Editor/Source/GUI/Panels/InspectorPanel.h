@@ -6,13 +6,14 @@
 namespace rv {
 
 class Engine;
+class TerrainPanel;
 
 class InspectorPanel : public EditorPanel
 {
 public:
 	InspectorPanel() : EditorPanel("Inspector", true) {}
 
-	void Draw(Engine* engine);
+	void Draw(Engine* engine, TerrainPanel& terrainPanel);
 
 private:
 	void DrawMultiSelection(class Scene& scene);

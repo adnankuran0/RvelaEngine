@@ -150,22 +150,22 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
     ImGui::SetCursorScreenPos(ImVec2(leftToolbarPos.x + 4.0f, leftToolbarPos.y + 4.0f));
 
     if (ModeButton("P", m_CurrentGizmoOperation == static_cast<ImGuizmo::OPERATION>(-1)))
-        m_CurrentGizmoOperation = static_cast<ImGuizmo::OPERATION>(-1);
+        SetGizmoOperation(static_cast<ImGuizmo::OPERATION>(-1));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Select (Q)");
 
     ImGui::SameLine();
     if (ModeButton("T", m_CurrentGizmoOperation == ImGuizmo::TRANSLATE))
-        m_CurrentGizmoOperation = ImGuizmo::TRANSLATE;
+        SetGizmoOperation(ImGuizmo::TRANSLATE);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Translate (W)");
 
     ImGui::SameLine();
     if (ModeButton("R", m_CurrentGizmoOperation == ImGuizmo::ROTATE))
-        m_CurrentGizmoOperation = ImGuizmo::ROTATE;
+        SetGizmoOperation(ImGuizmo::ROTATE);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotate (E)");
 
     ImGui::SameLine();
     if (ModeButton("S", m_CurrentGizmoOperation == ImGuizmo::SCALE))
-        m_CurrentGizmoOperation = ImGuizmo::SCALE;
+        SetGizmoOperation(ImGuizmo::SCALE);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale (R)");
 
     ImGui::SameLine();

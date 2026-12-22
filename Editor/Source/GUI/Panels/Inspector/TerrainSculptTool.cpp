@@ -223,33 +223,38 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
 
 void TerrainSculptToolUI::DrawTab(TerrainAsset& asset)
 {
-    ImGui::Spacing();
     const char* toolLabels[] = { "Raise / Lower", "Smooth", "Flatten", "Ramp", "Noise", "Hole" };
-    float availW = ImGui::GetContentRegionAvail().x;
-    float btnW = std::max(72.0f, (availW - 8.0f) / 3.0f);
-
-    for (int i = 0; i < 6; ++i)
+    const float available = ImGui::GetContentRegionAvail().x;
+    auto& tool = TerrainBrushController::GetToolState().sculptTool;
+    if (available < 200.0f)
     {
-        bool selected = (static_cast<int>(TerrainBrushController::GetToolState().sculptTool) == i);
-        if (selected)
+        int index = static_cast<int>(tool);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::Combo("##SculptTool", &index, toolLabels, IM_ARRAYSIZE(toolLabels)))
+            tool = static_cast<TerrainSculptTool>(index);
+    }
+    else
+    {
+        const int columns = available >= 290.0f ? 3 : 2;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float buttonWidth = (available - spacing * (columns - 1)) / columns;
+        for (int i = 0; i < IM_ARRAYSIZE(toolLabels); ++i)
         {
-            ImVec4 acc = GetAccentColor();
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(acc.x, acc.y, acc.z, 0.75f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(acc.x, acc.y, acc.z, 0.90f));
+            if (i % columns != 0)
+                ImGui::SameLine();
+
+            const bool selected = static_cast<int>(tool) == i;
+            if (selected)
+                ImGui::PushStyleColor(ImGuiCol_Button, GetAccentColor());
+            if (ImGui::Button(toolLabels[i], ImVec2(buttonWidth, ImGui::GetFrameHeight())))
+                tool = static_cast<TerrainSculptTool>(i);
+            if (selected)
+                ImGui::PopStyleColor();
         }
-
-        if (ImGui::Button(toolLabels[i], ImVec2(btnW, 26.0f)))
-            TerrainBrushController::GetToolState().sculptTool = static_cast<TerrainSculptTool>(i);
-
-        if (selected)
-            ImGui::PopStyleColor(2);
-
-        if ((i % 3) != 2)
-            ImGui::SameLine(0.0f, 4.0f);
     }
 
     ImGui::Spacing();
-    TerrainBrushController::DrawCommonBrushSliders();
+    TerrainBrushController::DrawCommonBrushSettings();
 
     if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Flatten)
     {
@@ -258,13 +263,13 @@ void TerrainSculptToolUI::DrawTab(TerrainAsset& asset)
         {
             float worldTarget = TerrainBrushController::GetToolState().flattenTargetNormHeight * asset.GetMaxHeight();
             UI::PropertyLabel("Target Height");
-            if (ImGui::SliderFloat("##FlattenWorldH", &worldTarget, 0.0f, asset.GetMaxHeight(), "%.2f m"))
+            if (ImGui::DragFloat("##FlattenWorldH", &worldTarget, 0.25f, 0.0f, asset.GetMaxHeight(), "%.2f m", ImGuiSliderFlags_AlwaysClamp))
             {
                 TerrainBrushController::GetToolState().flattenTargetNormHeight = std::clamp(worldTarget / std::max(asset.GetMaxHeight(), 1e-3f), 0.0f, 1.0f);
             }
             UI::EndPropertyTable();
         }
-        ImGui::TextDisabled("Tip: Ctrl + Left Click on terrain to sample target height.");
+        ImGui::TextWrapped("Ctrl + click the terrain to sample a height.");
     }
     else if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Ramp)
     {
@@ -278,7 +283,7 @@ void TerrainSculptToolUI::DrawTab(TerrainAsset& asset)
         }
         else
         {
-            ImGui::TextDisabled("Ctrl + Left Click on terrain to set Ramp start point, then drag to end.");
+            ImGui::TextWrapped("Ctrl + click to set the ramp start, then drag to its end.");
         }
     }
     else if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Noise)
@@ -287,13 +292,14 @@ void TerrainSculptToolUI::DrawTab(TerrainAsset& asset)
         if (UI::BeginPropertyTable("NoiseSettings"))
         {
             UI::PropertyLabel("Frequency");
-            ImGui::SliderFloat("##NoiseFreq", &TerrainBrushController::GetToolState().noiseFrequency, 0.005f, 0.5f, "%.3f");
+            ImGui::DragFloat("##NoiseFreq", &TerrainBrushController::GetToolState().noiseFrequency, 0.001f, 0.005f, 0.5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 
             UI::PropertyLabel("Seed");
             ImGui::DragInt("##NoiseSeed", &TerrainBrushController::GetToolState().noiseSeed, 1.0f, 0, 999999);
             UI::EndPropertyTable();
         }
     }
+    TerrainBrushController::DrawBrushMask();
 }
 
 } // namespace rv

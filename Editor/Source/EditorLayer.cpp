@@ -53,6 +53,7 @@ EditorLayer::EditorLayer(rv::Engine* engine)
         &m_Viewport,
         &m_SceneHierarchyPanel,
         &m_InspectorPanel,
+        &m_TerrainPanel,
         &m_AssetBrowserPanel,
         &m_ConsolePanel,
         &m_MixerPanel,
@@ -580,7 +581,7 @@ void EditorLayer::ResetLayout()
     m_SavedPanelOpenStates.clear();
     for (EditorPanel* panel : m_DockPanels)
     {
-        if (panel == &m_ProjectSettingsPanel)
+        if (panel == &m_ProjectSettingsPanel || panel == &m_TerrainPanel)
             panel->Close();
         else
             panel->Open();
@@ -715,7 +716,7 @@ void EditorLayer::Render()
 
         m_SceneHierarchyPanel.Draw(m_Engine);
 
-        m_InspectorPanel.Draw(m_Engine);
+        m_InspectorPanel.Draw(m_Engine, m_TerrainPanel);
 
         m_EnvironmentPanel.Draw(m_Engine);
 
@@ -736,7 +737,8 @@ void EditorLayer::Render()
 
         m_MaterialEditorPanel.Draw(m_Engine);
 
-        m_Viewport.Draw(m_Engine, m_EditorCameraNavigation == EditorCamera::NavigationMode::Orbit);
+        const auto terrainBrushTarget = m_TerrainPanel.Draw(m_Engine);
+        m_Viewport.Draw(m_Engine, m_EditorCameraNavigation == EditorCamera::NavigationMode::Orbit, terrainBrushTarget);
     }
 
     EditorFileDialog::Draw();

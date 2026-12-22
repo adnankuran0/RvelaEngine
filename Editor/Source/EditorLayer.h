@@ -16,6 +16,7 @@
 #include "Agent/AgentBridge.h"
 #include "GUI/Panels/SceneHierarchyPanel.h"
 #include "GUI/Panels/InspectorPanel.h"
+#include "GUI/Panels/TerrainPanel.h"
 #include "GUI/Panels/AssetBrowserPanel.h"
 #include "GUI/Panels/MixerPanel.h"
 #include "GUI/Panels/EnvironmentPanel.h"
@@ -78,6 +79,7 @@ private:
     Dockspace m_Dockspace;
     SceneHierarchyPanel m_SceneHierarchyPanel;
     InspectorPanel m_InspectorPanel;
+    TerrainPanel m_TerrainPanel;
     EnvironmentPanel m_EnvironmentPanel;
     AssetBrowserPanel m_AssetBrowserPanel;
     MixerPanel m_MixerPanel;
