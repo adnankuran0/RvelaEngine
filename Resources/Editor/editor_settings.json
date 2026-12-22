@@ -3,30 +3,30 @@
         "farClip": 1000.0,
         "fov": 75.0,
         "mouseSensitivity": 0.07500000298023224,
-        "movementSpeed": 9.0,
+        "movementSpeed": 7.0,
         "nearClip": 0.10000000149011612,
-        "orbitDistance": 3.0,
+        "orbitDistance": 3.16506290435791,
         "orbitTarget": [
-            -2.991227149963379,
-            0.14937140047550201,
-            -4.575453281402588
+            -1.369529128074646,
+            10.084833145141602,
+            5.406072616577148
         ],
         "orthoSize": 3.5,
-        "pitch": -1.8733997344970703,
+        "pitch": 5.176575183868408,
         "position": [
-            -1.1771489381790161,
-            1.337157964706421,
-            -2.5021984577178955
+            -0.3481212854385376,
+            8.820148468017578,
+            2.690390110015869
         ],
         "positionSmoothness": 25.0,
         "projection": 0,
         "sprintSpeed": 5.0,
         "targetPosition": [
-            -1.1771489381790161,
-            1.337157964706421,
-            -2.5021984577178955
+            -0.34812131524086,
+            8.820148468017578,
+            2.690390110015869
         ],
-        "yaw": 2524.915771484375
+        "yaw": 2498.610595703125
     },
     "panels": {
         "Animation Tree": false,
@@ -38,7 +38,7 @@
         "Import Settings": true,
         "Inspector": true,
         "Material Editor": true,
-        "Profiler": false,
+        "Profiler": true,
         "Project Settings": false,
         "Scene Hierarchy": true,
         "Viewport": true
@@ -47,22 +47,22 @@
         "C:\\Users\\adnan\\Desktop\\AnimTests\\AnimTests\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 3.0,
             "orbitTarget": [
-                -2.991227149963379,
-                0.14937140047550201,
-                -4.575453281402588
+                28.815006256103516,
+                5.225748538970947,
+                -38.764949798583984
             ],
-            "pitch": -1.8733997344970703,
+            "pitch": -36.29714584350586,
             "position": [
-                -1.1771489381790161,
-                1.337157964706421,
-                -2.5021984577178955
+                30.526432037353516,
+                5.308103084564209,
+                -41.227481842041016
             ],
             "targetPosition": [
-                -1.1771489381790161,
-                1.337157964706421,
-                -2.5021984577178955
+                30.526432037353516,
+                5.308103084564209,
+                -41.227481842041016
             ],
-            "yaw": 2524.915771484375
+            "yaw": 1915.508056640625
         },
         "C:\\Users\\adnan\\Desktop\\Kaelen\\Assets\\Scenes\\MainMenu.rscene": {
             "orbitDistance": 3.1650633811950684,
@@ -143,6 +143,46 @@
                 -6.5843281745910645
             ],
             "yaw": 1606.2540283203125
+        },
+        "C:\\Users\\adnan\\Desktop\\RvelaProjects\\AnimTests\\AnimTests\\Assets\\Scenes\\main.rscene": {
+            "orbitDistance": 3.16506290435791,
+            "orbitTarget": [
+                -1.369529128074646,
+                10.084833145141602,
+                5.406072616577148
+            ],
+            "pitch": 5.176575183868408,
+            "position": [
+                -0.3481212854385376,
+                8.820148468017578,
+                2.690390110015869
+            ],
+            "targetPosition": [
+                -0.34812131524086,
+                8.820148468017578,
+                2.690390110015869
+            ],
+            "yaw": 2498.610595703125
+        },
+        "C:\\Users\\adnan\\Desktop\\RvelaProjects\\BuildSystem\\BuildSystem\\Assets\\Scenes\\main.rscene": {
+            "orbitDistance": 3.1650633811950684,
+            "orbitTarget": [
+                2.2857182025909424,
+                1.1276191473007202,
+                4.756303787231445
+            ],
+            "pitch": -13.123385429382324,
+            "position": [
+                0.29755526781082153,
+                3.2699053287506104,
+                5.970965385437012
+            ],
+            "targetPosition": [
+                0.29755526781082153,
+                3.2699053287506104,
+                5.970965385437012
+            ],
+            "yaw": 2428.483154296875
         },
         "C:\\Users\\adnan\\Desktop\\RvelaTetris\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 2.1967520713806152,
@@ -231,18 +271,18 @@
                 -0.8235302567481995,
                 -5.009232044219971
             ],
-            "pitch": -24.073421478271484,
+            "pitch": -21.373414993286133,
             "position": [
-                0.8677756786346436,
+                0.8677757978439331,
                 2.057673215866089,
-                -3.8065342903137207
+                -3.8065345287323
             ],
             "targetPosition": [
                 0.8677756786346436,
                 2.057673215866089,
                 -3.8065342903137207
             ],
-            "yaw": 1725.925048828125
+            "yaw": 1689.6253662109375
         },
         "C:\\Users\\adnan\\Desktop\\Yokbolm\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 3.1650633811950684,
@@ -358,7 +398,7 @@
         "enableSnap": false,
         "gizmoMode": 0,
         "selectRootEntity": true,
-        "showStatistics": false,
+        "showStatistics": true,
         "snapRotate": 15.0,
         "snapScale": 0.5,
         "snapTranslate": 1.0,

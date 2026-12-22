@@ -86,7 +86,7 @@ void GPUResourceManager::ProcessUploadQueue(uint32_t maxUploads, double maxTimeM
     for (const auto& uuid : invalidations)
     {
         RemoveAsset(uuid);
-        TerrainCache::Get().Remove(uuid);
+        TerrainCache::Get().InvalidateAsset(uuid);
     }
 
     using Clock = std::chrono::steady_clock;

@@ -2,10 +2,13 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyID.h>
 #include "Asset/AssetUUID.h"
+#include "Asset/Types/PrefabAsset.h"
+#include "Core/Ref.h"
 #include "Physics/CollisionFilter.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
+#include <unordered_map>
 #include <vector>
 #include <cstdint>
 
@@ -31,6 +34,7 @@ struct TerrainColliderComponent
     uint64_t builtHeightRevision = 0;
     uint64_t builtHoleRevision = 0;
     uint64_t builtTreeRevision = 0;
+    std::unordered_map<AssetUUID, Ref<PrefabAsset>> builtTreePrefabs;
 
     glm::vec3 cachedWorldPos{ 0.0f };
     glm::quat cachedWorldRot{ 1.0f, 0.0f, 0.0f, 0.0f };

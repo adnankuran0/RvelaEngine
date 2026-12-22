@@ -262,7 +262,7 @@ project "DirectXTex"
 
     filter "system:windows"
         systemversion "latest"
-        buildoptions { "/utf-8", "/MP" }
+        buildoptions { "/utf-8", "/MP", "/openmp" }
 
     filter "configurations:Debug"
         runtime "Debug"

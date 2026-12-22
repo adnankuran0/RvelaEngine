@@ -493,6 +493,62 @@ void AnimationSystem::ApplyBoneTrack(const Animation::IPropertyTrack& track, Ske
     }
 }
 
+void AnimationSystem::EvaluateClipAtTime(entt::entity entity, const Animation::AnimationClip& clip, float time)
+{
+    auto& reg = m_Scene.GetRegistry();
+    if (entity == entt::null || !reg.valid(entity))
+        return;
+
+    SkeletonComponent* skel = reg.try_get<SkeletonComponent>(entity);
+    if (skel && !skel->isInitialized)
+        skel->InitFromAsset();
+
+    SampleClipPose(clip, time, skel, m_CurrentPose);
+
+    if (auto* transform = reg.try_get<TransformComponent>(entity))
+    {
+        if (m_CurrentPose.hasPosition)
+        {
+            transform->SetPosition(m_CurrentPose.position);
+            transform->SetDirty();
+        }
+
+        if (m_CurrentPose.hasRotation)
+        {
+            transform->SetRotation(m_CurrentPose.rotation);
+            transform->SetDirty();
+        }
+
+        if (m_CurrentPose.hasScale)
+        {
+            transform->SetScale(m_CurrentPose.scale);
+            transform->SetDirty();
+        }
+    }
+
+    if (skel && !m_CurrentPose.bonePositions.empty())
+    {
+        skel->localPositions = m_CurrentPose.bonePositions;
+        skel->localRotations = m_CurrentPose.boneRotations;
+        skel->localScales = m_CurrentPose.boneScales;
+        UpdateSkeletonBones(*skel);
+    }
+
+    for (const auto& propTrack : clip.propertyTracks)
+    {
+        if (!propTrack) continue;
+        auto type = propTrack->GetType();
+        if (type == Animation::PropertyType::BoneVec3 || type == Animation::PropertyType::BoneQuat)
+            continue;
+
+        entt::entity targetEntity = ResolveAnimPath(entity, propTrack->targetPath);
+        if (targetEntity != entt::null && reg.valid(targetEntity))
+        {
+            propTrack->Apply(reg, targetEntity, time);
+        }
+    }
+}
+
 void AnimationSystem::Update(float dt)
 {
     auto& reg = m_Scene.GetRegistry();

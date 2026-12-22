@@ -46,6 +46,7 @@ private:
 
     bool m_IsDirty = false;
     bool m_AutoSave = false;
+    bool m_PendingAutoSave = false;
 
     std::vector<MaterialEditTarget> m_Targets;
 };

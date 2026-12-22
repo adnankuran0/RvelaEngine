@@ -75,7 +75,7 @@ bool ShouldSkipBone(const std::string& lowerName)
         "j_sec_", "hair", "skirt", "bust", "breast", "eye", "jaw",
         "mouth", "tongue", "thumb", "index", "middle", "ring",
         "pinky", "little", "finger", "twist", "adj_", "cloth",
-        "tail", "wing" }))
+        "tail", "wing", "_leaf" }))
     {
         return true;
     }
@@ -213,27 +213,27 @@ bool TryMapToken(BoneSide side, const std::string& core, HumanoidBone& outBone)
             outBone = HumanoidBone::Hips;
             return true;
         }
-        if (core == "spine" || core == "spine0")
+        if (core == "spine" || core == "spine0" || core == "spine01")
         {
             outBone = HumanoidBone::Spine;
             return true;
         }
-        if (core == "chest" || core == "spine1")
+        if (core == "chest" || core == "spine1" || core == "spine02")
         {
             outBone = HumanoidBone::Chest;
             return true;
         }
-        if (core == "upperchest" || core == "spine2")
+        if (core == "upperchest" || core == "spine2" || core == "spine03")
         {
             outBone = HumanoidBone::UpperChest;
             return true;
         }
-        if (core == "neck" || core == "neck1")
+        if (core == "neck" || core == "neck1" || core == "neck01")
         {
             outBone = HumanoidBone::Neck;
             return true;
         }
-        if (core == "head")
+        if (core == "head" || core == "head1" || core == "head01")
         {
             outBone = HumanoidBone::Head;
             return true;
@@ -278,7 +278,7 @@ bool TryMapToken(BoneSide side, const std::string& core, HumanoidBone& outBone)
         outBone = isLeft ? HumanoidBone::LeftFoot : HumanoidBone::RightFoot;
         return true;
     }
-    if (core == "toebase" || core == "toes" || core == "toe")
+    if (core == "toebase" || core == "toes" || core == "toe" || core == "toe0" || core == "toe1" || core == "toe01" || core == "ball" || core == "football")
     {
         outBone = isLeft ? HumanoidBone::LeftToes : HumanoidBone::RightToes;
         return true;
@@ -315,6 +315,7 @@ HumanoidProfile HumanoidProfile::AutoDetect(const SkeletonAsset& skeleton)
         return profile;
 
     const uint32_t boneCount = skeleton.GetBoneCount();
+    int32_t spine3Fallback = -1;
     for (uint32_t i = 0; i < boneCount; ++i)
     {
         const std::string lowerName = ToLowerASCII(skeleton.GetBoneName(i));
@@ -326,6 +327,9 @@ HumanoidProfile HumanoidProfile::AutoDetect(const SkeletonAsset& skeleton)
         if (core.empty())
             continue;
 
+        if (side == BoneSide::None && core == "spine3" && spine3Fallback < 0)
+            spine3Fallback = static_cast<int32_t>(i);
+
         HumanoidBone mappedBone{};
         if (TryMapToken(side, core, mappedBone))
         {
@@ -333,6 +337,15 @@ HumanoidProfile HumanoidProfile::AutoDetect(const SkeletonAsset& skeleton)
             if (profile.boneIndices[slot] < 0)
                 profile.boneIndices[slot] = static_cast<int32_t>(i);
         }
+    }
+
+    if (!profile.HasBone(HumanoidBone::Spine) && profile.HasBone(HumanoidBone::Chest))
+    {
+        profile.boneIndices[static_cast<size_t>(HumanoidBone::Spine)] =
+            profile.boneIndices[static_cast<size_t>(HumanoidBone::Chest)];
+        profile.boneIndices[static_cast<size_t>(HumanoidBone::Chest)] =
+            profile.boneIndices[static_cast<size_t>(HumanoidBone::UpperChest)];
+        profile.boneIndices[static_cast<size_t>(HumanoidBone::UpperChest)] = spine3Fallback;
     }
 
     profile.RecomputeValidity();

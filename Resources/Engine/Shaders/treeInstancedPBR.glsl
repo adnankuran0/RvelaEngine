@@ -77,6 +77,13 @@ uniform float normalScale;
 uniform int transparencyMode;
 uniform float alphaCutoff;
 uniform bool receiveShadows;
+uniform bool useToonShading;
+uniform vec3 toonShadeColor;
+uniform float toonThreshold;
+uniform float toonSmoothness;
+uniform float toonSpecularStrength;
+uniform vec3 toonRimColor;
+uniform float toonRimStrength;
 
 uniform vec3 ambientColor;
 uniform float ambientIntensity;
@@ -134,12 +141,31 @@ void main()
 
     vec2 screenUV = gl_FragCoord.xy / windowSize;
     float roughness = clamp(roughnessValue * roughTex, 0.04, 1.0);
+    vec3 V = normalize(camPos - v_WorldPos);
+    float viewDepth = abs(view[0][2] * v_WorldPos.x + view[1][2] * v_WorldPos.y + view[2][2] * v_WorldPos.z + view[3][2]);
+
+    if (useToonShading)
+    {
+        float ssao = (transparencyMode == 1 || !useSSAO) ? 1.0 : mix(1.0, texture(ssaoTexture, screenUV).r, 0.25);
+        vec3 Lo = EvaluateDirectToonLighting(
+            v_WorldPos, Nmap, V, albedo, roughness,
+            toonShadeColor, toonThreshold, toonSmoothness, toonSpecularStrength,
+            toonRimColor, toonRimStrength, viewDepth, receiveShadows,
+            shadowMap, pointShadowMap, spotShadowMap
+        );
+
+        vec3 gi = useIBL
+            ? (texture(irradianceMap, Nmap).rgb * iblIntensity * 0.35)
+            : (ambientColor * ambientIntensity);
+        vec3 toonAmbient = gi * mix(albedo * toonShadeColor, albedo, 0.5) * (matAO * ssao);
+        FragColor = vec4(toonAmbient + Lo, 1.0);
+        return;
+    }
+
     float screenAO = useSSAO ? texture(ssaoTexture, screenUV).r : 1.0;
     float ao = matAO * screenAO;
 
-    vec3 V = normalize(camPos - v_WorldPos);
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
-    float viewDepth = abs(view[0][2] * v_WorldPos.x + view[1][2] * v_WorldPos.y + view[2][2] * v_WorldPos.z + view[3][2]);
     float extraDirShadow = (useContactShadows && receiveShadows) ? texture(contactShadowTexture, screenUV).r : 0.0;
 
     vec3 Lo = EvaluateDirectPBRLighting(

@@ -253,6 +253,19 @@ bool SkeletonSerializer::Load(const Ref<SkeletonAsset>& asset, const std::filesy
             }
         }
         profile.RecomputeValidity();
+        if (!profile.isHumanoid)
+        {
+            HumanoidProfile detected = HumanoidProfile::AutoDetect(*asset);
+            if (detected.isHumanoid)
+            {
+                for (size_t i = 0; i < HumanoidProfile::BoneCount; ++i)
+                {
+                    if (profile.boneIndices[i] < 0)
+                        profile.boneIndices[i] = detected.boneIndices[i];
+                }
+                profile.RecomputeValidity();
+            }
+        }
         asset->SetHumanoidProfile(profile);
     }
     else

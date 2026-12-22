@@ -78,7 +78,8 @@ void AppendPartShapeResult(
 
 std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 	ShapeBuilder& shapeBuilder,
-	const TerrainTreePrototype& proto)
+	const TerrainTreePrototype& proto,
+	std::unordered_map<AssetUUID, Ref<PrefabAsset>>& prefabs)
 {
 	std::vector<ProtoColliderPart> parts;
 	if (!proto.hasCollider || proto.colliderMode == TerrainTreeColliderMode::None)
@@ -103,7 +104,11 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 	if (!proto.prefabUUID.IsValid())
 		return parts;
 
-	Ref<PrefabAsset> prefab = AssetManager::Get().GetAsset<PrefabAsset>(proto.prefabUUID);
+	auto [entry, inserted] = prefabs.try_emplace(proto.prefabUUID);
+	if (inserted)
+		entry->second = AssetManager::Get().GetAsset<PrefabAsset>(proto.prefabUUID);
+
+	const Ref<PrefabAsset>& prefab = entry->second;
 	if (!prefab || !prefab->IsValid())
 		return parts;
 
@@ -275,6 +280,7 @@ void TerrainPhysicsBuilder::DestroyTerrainColliderBodies(
 		}
 	}
 	tc.runtimeTreeBodyIDs.clear();
+	tc.builtTreePrefabs.clear();
 	tc.builtAssetUUID = AssetUUID::Invalid();
 }
 
@@ -304,6 +310,7 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 
 	if (!tc.includeTreeColliders)
 	{
+		tc.builtTreePrefabs.clear();
 		if (hadExistingBodies)
 			physicsSystem.OptimizeBroadPhase();
 		return;
@@ -313,19 +320,22 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 	const auto& instances = asset.GetTreeInstances();
 	if (protos.empty() || instances.empty())
 	{
+		tc.builtTreePrefabs.clear();
 		if (hadExistingBodies)
 			physicsSystem.OptimizeBroadPhase();
 		return;
 	}
 
 	std::vector<std::vector<ProtoColliderPart>> protoParts(protos.size());
+	std::unordered_map<AssetUUID, Ref<PrefabAsset>> prefabs;
 	bool anyColliderProto = false;
 	for (size_t p = 0; p < protos.size(); ++p)
 	{
-		protoParts[p] = BuildPrototypeColliderParts(shapeBuilder, protos[p]);
+		protoParts[p] = BuildPrototypeColliderParts(shapeBuilder, protos[p], prefabs);
 		if (!protoParts[p].empty())
 			anyColliderProto = true;
 	}
+	tc.builtTreePrefabs = std::move(prefabs);
 
 	if (!anyColliderProto)
 	{
@@ -611,8 +621,6 @@ void TerrainPhysicsBuilder::BuildTerrainBodies(
 			);
 			tc.cachedWorldPos = worldPos;
 			tc.cachedWorldRot = worldRot;
-			RebuildTerrainTreeBodies(physicsSystem, shapeBuilder, userDataPool, e, tc, transform, *asset);
-			tc.builtTreeRevision = asset->GetTreeRevision();
 		}
 
 		bool heightsOrHolesChanged = (tc.builtHeightRevision != asset->GetHeightRevision()) ||
@@ -671,17 +679,16 @@ void TerrainPhysicsBuilder::BuildTerrainBodies(
 				}
 			}
 
-			if (!asset->GetTreeInstances().empty() && tc.includeTreeColliders)
-			{
-				RebuildTerrainTreeBodies(physicsSystem, shapeBuilder, userDataPool, e, tc, transform, *asset);
-				tc.builtTreeRevision = asset->GetTreeRevision();
-			}
-
 			tc.builtHeightRevision = asset->GetHeightRevision();
 			tc.builtHoleRevision = asset->GetHoleRevision();
 			asset->ClearPhysicsHeightDirtyRect();
 		}
-		else if (tc.builtTreeRevision != asset->GetTreeRevision())
+
+		const bool treePlacementChanged = heightsOrHolesChanged && tc.includeTreeColliders && !asset->GetTreeInstances().empty();
+		const bool prefabChanged = std::any_of(tc.builtTreePrefabs.begin(), tc.builtTreePrefabs.end(), [](const auto& entry) {
+			return AssetManager::Get().GetAssetIfLoaded<PrefabAsset>(entry.first) != entry.second;
+		});
+		if (poseChanged || treePlacementChanged || tc.builtTreeRevision != asset->GetTreeRevision() || prefabChanged)
 		{
 			RebuildTerrainTreeBodies(physicsSystem, shapeBuilder, userDataPool, e, tc, transform, *asset);
 			tc.builtTreeRevision = asset->GetTreeRevision();

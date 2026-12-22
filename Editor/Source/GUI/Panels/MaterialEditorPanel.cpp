@@ -88,6 +88,7 @@ void MaterialEditorPanel::Reset()
     {
         s_Instance->m_Targets.clear();
         s_Instance->m_IsDirty = false;
+        s_Instance->m_PendingAutoSave = false;
     }
 }
 
@@ -95,8 +96,11 @@ void MaterialEditorPanel::LoadMaterial(AssetUUID uuid)
 {
     if (!uuid.IsValid())
     {
+        if (m_PendingAutoSave && m_AutoSave)
+            SaveCurrentMaterials();
         m_Targets.clear();
         m_IsDirty = false;
+        m_PendingAutoSave = false;
         return;
     }
 
@@ -119,8 +123,11 @@ void MaterialEditorPanel::LoadMaterials(const std::vector<AssetUUID>& uuids)
 
     if (uniqueUUIDs.empty())
     {
+        if (m_PendingAutoSave && m_AutoSave)
+            SaveCurrentMaterials();
         m_Targets.clear();
         m_IsDirty = false;
+        m_PendingAutoSave = false;
         return;
     }
 
@@ -139,6 +146,9 @@ void MaterialEditorPanel::LoadMaterials(const std::vector<AssetUUID>& uuids)
             return;
     }
 
+    if (m_PendingAutoSave && m_AutoSave)
+        SaveCurrentMaterials();
+
     m_Targets.clear();
     m_Targets.reserve(uniqueUUIDs.size());
 
@@ -154,6 +164,7 @@ void MaterialEditorPanel::LoadMaterials(const std::vector<AssetUUID>& uuids)
     }
 
     m_IsDirty = false;
+    m_PendingAutoSave = false;
 }
 
 bool MaterialEditorPanel::SaveCurrentMaterials()
@@ -178,6 +189,7 @@ bool MaterialEditorPanel::SaveCurrentMaterials()
 
     if (allSucceeded)
         m_IsDirty = false;
+    m_PendingAutoSave = false;
     return allSucceeded;
 }
 
@@ -192,6 +204,7 @@ void MaterialEditorPanel::RevertCurrentMaterials()
         }
     }
     m_IsDirty = false;
+    m_PendingAutoSave = false;
 }
 
 void MaterialEditorPanel::MarkDirty(Engine* engine)
@@ -209,7 +222,7 @@ void MaterialEditorPanel::MarkDirty(Engine* engine)
     }
 
     if (m_AutoSave)
-        SaveCurrentMaterials();
+        m_PendingAutoSave = true;
 
     if (engine && !dirtyUUIDs.empty())
     {
@@ -1227,6 +1240,9 @@ void MaterialEditorPanel::Draw(Engine* engine)
             }
         }
     }
+
+    if (m_PendingAutoSave && m_AutoSave && !ImGui::IsAnyItemActive())
+        SaveCurrentMaterials();
 
     ImGui::End();
 }

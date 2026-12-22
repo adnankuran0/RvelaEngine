@@ -80,6 +80,7 @@ struct TerrainTreeRenderPart
 
 struct TerrainTreeProtoCache
 {
+    AssetUUID prefabUUID = AssetUUID::Invalid();
     Ref<PrefabAsset> prefabRef;
     std::vector<TerrainTreeRenderPart> parts;
     AABB combinedLocalAABB;
@@ -163,7 +164,7 @@ public:
     void BeginFrame();
 
     TerrainGPUData* PrepareTerrain(const Ref<TerrainAsset>& asset);
-    void Remove(const AssetUUID& uuid);
+    void InvalidateAsset(const AssetUUID& uuid);
     void Clear();
 
     void SelectCDLODNodes(

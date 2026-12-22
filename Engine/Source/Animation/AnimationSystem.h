@@ -28,6 +28,7 @@ public:
     AnimationSystem(Scene& scene) : m_Scene(scene) {}
     void OnStart();
     void Update(float dt);
+    void EvaluateClipAtTime(entt::entity entity, const Animation::AnimationClip& clip, float time);
 
     static void UpdateSkeletonBones(SkeletonComponent& skel);
     static void ApplyBoneTrack(const Animation::IPropertyTrack& track, SkeletonComponent& skel, float time);

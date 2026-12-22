@@ -146,6 +146,7 @@ void AppendTreeRenderPart(
 TerrainTreeProtoCache BuildTreeProtoCache(const TerrainTreePrototype& proto)
 {
     TerrainTreeProtoCache cache;
+    cache.prefabUUID = proto.prefabUUID;
     bool loadedFromPrefab = false;
 
     std::shared_ptr<MaterialInstance> overrideMatInst;
@@ -376,9 +377,20 @@ void TerrainCache::Shutdown()
     m_Initialized = false;
 }
 
-void TerrainCache::Remove(const AssetUUID& uuid)
+void TerrainCache::InvalidateAsset(const AssetUUID& uuid)
 {
     m_Cache.erase(uuid);
+
+    for (auto it = m_Cache.begin(); it != m_Cache.end(); ++it)
+    {
+        auto& protos = it.value().treeProtoCache;
+        const bool usesPrefab = std::any_of(protos.begin(), protos.end(), [&uuid](const TerrainTreeProtoCache& proto) {
+            return proto.prefabUUID == uuid;
+        });
+        if (usesPrefab)
+            protos.clear();
+    }
+
     if (m_CachedTreeCamTerrainUUID == uuid)
     {
         m_CachedTreeCamTerrainUUID = AssetUUID::Invalid();
@@ -667,6 +679,13 @@ TerrainGPUData* TerrainCache::PrepareTerrain(const Ref<TerrainAsset>& asset)
         RebuildTreeSpatialChunks(gpu, *asset, treeProtosDirty);
         gpu.uploadedTreeRevision = asset->GetTreeRevision();
         gpu.uploadedTreeHeightRevision = asset->GetHeightRevision();
+
+        if (m_CachedTreeCamTerrainUUID == uuid)
+        {
+            m_CachedTreeCamTerrainUUID = AssetUUID::Invalid();
+            m_CachedTreeCamInstances.clear();
+            m_CachedTreeCamBatches.clear();
+        }
     }
 
     gpu.heightResolution = asset->GetHeightResolution();
@@ -2594,6 +2613,9 @@ void TerrainCache::RenderTreesPBR(
 
         if (!hasBoundMat || mat.get() != lastMat)
         {
+            const bool useToonShading = mat && mat->GetShadingMode() == ShadingMode::Toon;
+            treePBRShader.setBool("useToonShading", useToonShading);
+
             if (!mat)
             {
                 ApplyTreeCull(CullMode::Back, false);
@@ -2629,6 +2651,16 @@ void TerrainCache::RenderTreesPBR(
                 treePBRShader.setInt("transparencyMode", static_cast<int>(mat->GetTransparencyMode()));
                 treePBRShader.setFloat("alphaCutoff", mat->GetAlphaCutoff());
                 treePBRShader.setBool("receiveShadows", mat->GetReceiveShadows() && terrain.receiveShadows);
+
+                if (useToonShading)
+                {
+                    treePBRShader.setVec3("toonShadeColor", mat->GetToonShadeColor());
+                    treePBRShader.setFloat("toonThreshold", mat->GetToonThreshold());
+                    treePBRShader.setFloat("toonSmoothness", mat->GetToonSmoothness());
+                    treePBRShader.setFloat("toonSpecularStrength", mat->GetToonSpecularStrength());
+                    treePBRShader.setVec3("toonRimColor", mat->GetToonRimColor());
+                    treePBRShader.setFloat("toonRimStrength", mat->GetToonRimStrength());
+                }
 
                 const unsigned int samplerID = mat->GetSampler().GetID();
                 const GLuint albedoID = ResolveTextureID(mat->UsesAlbedoMap(), mat->GetAlbedoTexture());

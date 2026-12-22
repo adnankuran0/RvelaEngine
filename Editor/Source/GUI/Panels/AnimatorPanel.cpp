@@ -199,38 +199,9 @@ void AnimatorPanel::Draw(Engine* engine)
     ImGuiIO& io = ImGui::GetIO();
 
     auto ApplyCurrentTimeToScene = [&]() {
-        if (registry.any_of<TransformComponent>(selectedEntity)) {
-            auto& tc = registry.get<TransformComponent>(selectedEntity);
-            if (!clip->positionTrack.keyframes.empty()) tc.SetPosition(clip->positionTrack.Sample(animator.currentTime));
-            if (!clip->rotationTrack.keyframes.empty()) tc.SetRotation(clip->rotationTrack.Sample(animator.currentTime));
-            if (!clip->scaleTrack.keyframes.empty()) tc.SetScale(clip->scaleTrack.Sample(animator.currentTime));
-            tc.SetDirty();
-        }
-
-        bool touchedSkeleton = false;
-
-        for (const auto& propTrack : clip->propertyTracks) {
-            auto type = propTrack->GetType();
-
-            if (type == Animation::PropertyType::BoneVec3 || type == Animation::PropertyType::BoneQuat) {
-                if (registry.all_of<SkeletonComponent>(selectedEntity)) {
-                    AnimationSystem::ApplyBoneTrack(*propTrack, registry.get<SkeletonComponent>(selectedEntity), animator.currentTime);
-                    touchedSkeleton = true;
-                }
-                continue;
-            }
-
-            entt::entity targetEntity = ResolvePathStatic(registry, selectedEntity, propTrack->targetPath);
-            if (targetEntity != entt::null && registry.valid(targetEntity)) {
-                propTrack->Apply(registry, targetEntity, animator.currentTime);
-            }
-        }
-
-        if (touchedSkeleton && registry.any_of<SkeletonComponent>(selectedEntity)) {
-            auto& skel = registry.get<SkeletonComponent>(selectedEntity);
-            AnimationSystem::UpdateSkeletonBones(skel);
-        }
-        };
+        if (!clip) return;
+        engine->GetActiveScene().GetAnimationSystem().EvaluateClipAtTime(selectedEntity, *clip, animator.currentTime);
+    };
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
 
@@ -1393,11 +1364,16 @@ void AnimatorPanel::Draw(Engine* engine)
     }
 
     AnimationSequenceAdapter sequence(clip, &animator, &registry, selectedEntity, m_SeqContext);
-    m_CurrentFrame = static_cast<int>(animator.currentTime * SEQUENCE_FPS);
+    m_CurrentFrame = static_cast<int>(std::round(animator.currentTime * SEQUENCE_FPS));
     int oldFrame = m_CurrentFrame;
 
+    const ImGuiID topBarId = ImGui::GetID("topBar");
+    const ImGuiID activeIdBefore = ImGui::GetActiveID();
+    const bool otherItemActiveBefore = (activeIdBefore != 0 && activeIdBefore != topBarId);
+    const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+
     int sequencerFlags = ImSequencer::SEQUENCER_EDIT_NONE;
-    if (!ImGui::IsAnyItemActive()) {
+    if (!otherItemActiveBefore && !popupOpen) {
         sequencerFlags |= ImSequencer::SEQUENCER_CHANGE_FRAME;
     }
 
@@ -1430,14 +1406,16 @@ void AnimatorPanel::Draw(Engine* engine)
         dl->AddRect(bMin, bMax, IM_COL32(0, 200, 255, 220), 0.0f, 0, 1.5f);
     }
 
-    if (m_CurrentFrame != oldFrame && !m_SeqContext.isDragging && !ImGui::IsAnyItemActive()) {
-        float newTime = static_cast<float>(m_CurrentFrame) / SEQUENCE_FPS;
+    const ImGuiID activeIdAfter = ImGui::GetActiveID();
+    const bool otherItemActiveAfter = (activeIdAfter != 0 && activeIdAfter != topBarId);
+    if (m_CurrentFrame != oldFrame && !m_SeqContext.isDragging && !otherItemActiveAfter) {
+        float newTime = std::clamp(static_cast<float>(m_CurrentFrame) / SEQUENCE_FPS, 0.0f, clip->duration);
         if (m_SeqContext.snapCursor) {
             float step = (m_SeqContext.timeMode == 0) ? (static_cast<float>(m_SeqContext.snapFrames) / SEQUENCE_FPS) : m_SeqContext.snapSeconds;
             if (step > 0.0f)
                 newTime = std::round(newTime / step) * step;
             newTime = std::clamp(newTime, 0.0f, clip->duration);
-            m_CurrentFrame = static_cast<int>(newTime * SEQUENCE_FPS);
+            m_CurrentFrame = static_cast<int>(std::round(newTime * SEQUENCE_FPS));
         }
         animator.currentTime = newTime;
         animator.Pause();
