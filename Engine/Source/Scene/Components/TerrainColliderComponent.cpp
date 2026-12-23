@@ -29,6 +29,7 @@ void TerrainColliderComponent::Deserialize(const json& j)
     builtHoleRevision = 0;
     builtTreeRevision = 0;
     builtTreePrefabs.clear();
+    treeShapeCache.reset();
     m_Dirty = true;
 }
 

@@ -6,6 +6,7 @@
 #include "entt/entt.h"
 #include "Asset/AssetUUID.h"
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <unordered_map>
 
 namespace rv {
@@ -22,8 +23,8 @@ public:
 	JPH::ShapeRefC BuildShape(entt::registry& registry, entt::entity e);
 	void ClearCache();
 
-	JPH::ShapeRefC CreateMeshShape(const MeshAsset& mesh, float activeEdgeThreshold, int maxTrianglesPerLeaf);
-	JPH::ShapeRefC CreateConvexHullShape(const MeshAsset& mesh, float maxConvexRadius);
+	JPH::ShapeRefC CreateMeshShape(const MeshAsset& mesh, float activeEdgeThreshold, int maxTrianglesPerLeaf, const glm::mat3* vertexTransform = nullptr);
+	JPH::ShapeRefC CreateConvexHullShape(const MeshAsset& mesh, float maxConvexRadius, const glm::mat3* vertexTransform = nullptr);
 	static JPH::ShapeRefC TryApplyScale(JPH::ShapeRefC shape, const glm::vec3& scale);
 
 private:

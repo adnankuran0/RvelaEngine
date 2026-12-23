@@ -39,7 +39,7 @@ private:
 		entt::entity e,
 		TerrainColliderComponent& tc,
 		const TransformComponent& transform,
-		const TerrainAsset& asset);
+		const TerrainAsset& asset, bool forceAll = true);
 };
 
 }

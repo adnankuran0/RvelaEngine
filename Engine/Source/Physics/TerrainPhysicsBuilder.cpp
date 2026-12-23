@@ -15,6 +15,7 @@
 #include "Asset/Types/MeshAsset.h"
 #include "Asset/Types/TerrainAsset.h"
 #include "Math/RvelaMath.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "Math/JoltMath.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -35,45 +36,45 @@
 using namespace rv;
 using namespace rv::Physics;
 
+namespace rv {
+
+struct TerrainTreeShapeCache
+{
+	struct Part
+	{
+		JPH::ShapeRefC baseShape;
+		glm::mat4 localMatrix{ 1.0f };
+	};
+
+	uint64_t revision = 0;
+	std::array<std::vector<Part>, MAX_TERRAIN_TREE_PROTOTYPES> parts;
+	std::array<bool, MAX_TERRAIN_TREE_PROTOTYPES> prepared{};
+};
+
+}
+
 namespace {
 
-struct ProtoColliderPart
-{
-	JPH::ShapeRefC baseShape;
-	glm::vec3 localOffset{ 0.0f };
-	glm::quat localRot{ 1.0f, 0.0f, 0.0f, 0.0f };
-	glm::vec3 localScale{ 1.0f };
-};
+using ProtoColliderPart = TerrainTreeShapeCache::Part;
 
 void AppendPartShape(
 	std::vector<ProtoColliderPart>& out,
 	const JPH::ShapeRefC& shape,
-	const glm::vec3& entityPos,
-	const glm::quat& entityRot,
-	const glm::vec3& entityScale,
+	const glm::mat4& entityMatrix,
 	const glm::vec3& compOffset)
 {
-	if (!shape)
-		return;
-
-	ProtoColliderPart part;
-	part.baseShape = shape;
-	part.localOffset = entityPos + (entityRot * (entityScale * compOffset));
-	part.localRot = entityRot;
-	part.localScale = entityScale;
-	out.push_back(std::move(part));
+	if (shape)
+		out.push_back({ shape, glm::translate(entityMatrix, compOffset) });
 }
 
 void AppendPartShapeResult(
 	std::vector<ProtoColliderPart>& out,
 	const JPH::ShapeSettings::ShapeResult& shapeRes,
-	const glm::vec3& entityPos,
-	const glm::quat& entityRot,
-	const glm::vec3& entityScale,
+	const glm::mat4& entityMatrix,
 	const glm::vec3& compOffset)
 {
 	if (shapeRes.IsValid())
-		AppendPartShape(out, shapeRes.Get(), entityPos, entityRot, entityScale, compOffset);
+		AppendPartShape(out, shapeRes.Get(), entityMatrix, compOffset);
 }
 
 std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
@@ -95,7 +96,7 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 		{
 			ProtoColliderPart part;
 			part.baseShape = res.Get();
-			part.localOffset = proto.colliderOffset;
+			part.localMatrix = glm::translate(glm::mat4(1.0f), proto.colliderOffset);
 			parts.push_back(std::move(part));
 		}
 		return parts;
@@ -178,17 +179,13 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 			continue;
 
 		const auto& ej = entities[i];
-		glm::vec3 entPos(0.0f), entScale(1.0f);
-		glm::quat entRot(1.0f, 0.0f, 0.0f, 0.0f);
-		rv::math::DecomposeToQuat(worldLocal[i], entScale, entRot, entPos);
-
 		if (ej.contains("BoxColliderComponent") && ej["BoxColliderComponent"].is_object())
 		{
 			BoxColliderComponent comp;
 			comp.Deserialize(ej["BoxColliderComponent"]);
 			glm::vec3 halfExt = glm::max(glm::abs(comp.GetSize()), glm::vec3(0.001f));
 			JPH::BoxShapeSettings s(math::ToJoltVec3(halfExt));
-			AppendPartShapeResult(parts, s.Create(), entPos, entRot, entScale, comp.GetOffset());
+			AppendPartShapeResult(parts, s.Create(), worldLocal[i], comp.GetOffset());
 		}
 
 		if (ej.contains("SphereColliderComponent") && ej["SphereColliderComponent"].is_object())
@@ -196,7 +193,7 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 			SphereColliderComponent comp;
 			comp.Deserialize(ej["SphereColliderComponent"]);
 			JPH::SphereShapeSettings s(std::max(comp.GetRadius(), 0.01f));
-			AppendPartShapeResult(parts, s.Create(), entPos, entRot, entScale, comp.GetOffset());
+			AppendPartShapeResult(parts, s.Create(), worldLocal[i], comp.GetOffset());
 		}
 
 		if (ej.contains("CapsuleColliderComponent") && ej["CapsuleColliderComponent"].is_object())
@@ -204,7 +201,7 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 			CapsuleColliderComponent comp;
 			comp.Deserialize(ej["CapsuleColliderComponent"]);
 			JPH::CapsuleShapeSettings s(std::max(comp.GetHalfHeight(), 0.01f), std::max(comp.GetRadius(), 0.01f));
-			AppendPartShapeResult(parts, s.Create(), entPos, entRot, entScale, comp.GetOffset());
+			AppendPartShapeResult(parts, s.Create(), worldLocal[i], comp.GetOffset());
 		}
 
 		if (ej.contains("CylinderColliderComponent") && ej["CylinderColliderComponent"].is_object())
@@ -212,7 +209,7 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 			CylinderColliderComponent comp;
 			comp.Deserialize(ej["CylinderColliderComponent"]);
 			JPH::CylinderShapeSettings s(std::max(comp.GetHalfHeight(), 0.01f), std::max(comp.GetRadius(), 0.01f));
-			AppendPartShapeResult(parts, s.Create(), entPos, entRot, entScale, comp.GetOffset());
+			AppendPartShapeResult(parts, s.Create(), worldLocal[i], comp.GetOffset());
 		}
 
 		const bool needsMesh =
@@ -225,12 +222,31 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 			Ref<MeshAsset> mesh = meshUUID.IsValid() ? AssetManager::Get().GetAsset<MeshAsset>(meshUUID) : nullptr;
 			if (mesh && mesh->IsValid())
 			{
+				const glm::vec3 stretch(1.0f, proto.yScale, 1.0f);
+				const glm::mat3 linear = glm::mat3(glm::scale(glm::mat4(1.0f), stretch) * worldLocal[i]);
+				const auto skewed = [](glm::vec3 a, glm::vec3 b) {
+					return std::abs(glm::dot(a, b)) > 1e-5f * glm::length(a) * glm::length(b);
+				};
+				const bool shear = skewed(linear[0], linear[1]) || skewed(linear[0], linear[2]) || skewed(linear[1], linear[2]);
+				const glm::mat3* bake = shear ? &linear : nullptr;
+				auto appendMesh = [&](const JPH::ShapeRefC& shape, const glm::vec3& offset) {
+					glm::mat4 local = glm::translate(worldLocal[i], offset);
+					if (bake)
+					{
+						const auto position = local[3];
+						local = glm::scale(glm::mat4(1.0f), glm::vec3(1.0f) / stretch);
+						local[3] = position;
+					}
+					if (shape)
+						parts.push_back({ shape, local });
+				};
+
 				if (ej.contains("ConvexHullColliderComponent") && ej["ConvexHullColliderComponent"].is_object())
 				{
 					ConvexHullColliderComponent comp;
 					comp.Deserialize(ej["ConvexHullColliderComponent"]);
-					JPH::ShapeRefC shape = shapeBuilder.CreateConvexHullShape(*mesh, comp.GetMaxConvexRadius());
-					AppendPartShape(parts, shape, entPos, entRot, entScale, comp.GetOffset());
+					JPH::ShapeRefC shape = shapeBuilder.CreateConvexHullShape(*mesh, comp.GetMaxConvexRadius(), bake);
+					appendMesh(shape, comp.GetOffset());
 				}
 
 				if (ej.contains("MeshColliderComponent") && ej["MeshColliderComponent"].is_object())
@@ -240,9 +256,9 @@ std::vector<ProtoColliderPart> BuildPrototypeColliderParts(
 					JPH::ShapeRefC shape = shapeBuilder.CreateMeshShape(
 						*mesh,
 						comp.GetActiveEdgeTresholdAngle(),
-						comp.GetMaxTrianglesPerLeaf()
+						comp.GetMaxTrianglesPerLeaf(), bake
 					);
-					AppendPartShape(parts, shape, entPos, entRot, entScale, comp.GetOffset());
+					appendMesh(shape, comp.GetOffset());
 				}
 			}
 		}
@@ -269,7 +285,7 @@ void TerrainPhysicsBuilder::DestroyTerrainColliderBodies(
 		tc.runtimeBodyID = JPH::BodyID();
 	}
 
-	for (JPH::BodyID treeBody : tc.runtimeTreeBodyIDs)
+	for (const auto& [cellIndex, treeBody] : tc.runtimeTreeBodyIDs)
 	{
 		if (!treeBody.IsInvalid())
 		{
@@ -281,6 +297,7 @@ void TerrainPhysicsBuilder::DestroyTerrainColliderBodies(
 	}
 	tc.runtimeTreeBodyIDs.clear();
 	tc.builtTreePrefabs.clear();
+	tc.treeShapeCache.reset();
 	tc.builtAssetUUID = AssetUUID::Invalid();
 }
 
@@ -291,26 +308,28 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 	entt::entity e,
 	TerrainColliderComponent& tc,
 	const TransformComponent& transform,
-	const TerrainAsset& asset)
+	const TerrainAsset& asset, bool forceAll)
 {
 	JPH::BodyInterface& bi = physicsSystem.GetBodyInterface();
 	const bool hadExistingBodies = !tc.runtimeTreeBodyIDs.empty();
-
-	for (JPH::BodyID treeBody : tc.runtimeTreeBodyIDs)
-	{
-		if (!treeBody.IsInvalid())
-		{
-			UserData* data = reinterpret_cast<UserData*>(bi.GetUserData(treeBody));
-			userDataPool.Free(data);
-			bi.RemoveBody(treeBody);
-			bi.DestroyBody(treeBody);
-		}
-	}
-	tc.runtimeTreeBodyIDs.clear();
+	const auto& cells = asset.GetTreeCells();
+	forceAll = forceAll || !tc.includeTreeColliders || asset.GetTreeInstances().empty();
+	auto dirty = [&](size_t c) {
+		return forceAll || cells[c].physicsRevision > tc.builtTreeRevision;
+	};
+	std::erase_if(tc.runtimeTreeBodyIDs, [&](const auto& entry) {
+		if (!dirty(entry.cell)) return false;
+		const auto body = entry.id;
+		userDataPool.Free(reinterpret_cast<UserData*>(bi.GetUserData(body)));
+		bi.RemoveBody(body);
+		bi.DestroyBody(body);
+		return true;
+	});
 
 	if (!tc.includeTreeColliders)
 	{
 		tc.builtTreePrefabs.clear();
+		tc.treeShapeCache.reset();
 		if (hadExistingBodies)
 			physicsSystem.OptimizeBroadPhase();
 		return;
@@ -321,35 +340,21 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 	if (protos.empty() || instances.empty())
 	{
 		tc.builtTreePrefabs.clear();
+		tc.treeShapeCache.reset();
 		if (hadExistingBodies)
 			physicsSystem.OptimizeBroadPhase();
 		return;
 	}
 
-	std::vector<std::vector<ProtoColliderPart>> protoParts(protos.size());
-	std::unordered_map<AssetUUID, Ref<PrefabAsset>> prefabs;
-	bool anyColliderProto = false;
-	for (size_t p = 0; p < protos.size(); ++p)
+	if (forceAll || !tc.treeShapeCache || tc.treeShapeCache->revision != asset.GetTreeShapeRevision())
 	{
-		protoParts[p] = BuildPrototypeColliderParts(shapeBuilder, protos[p], prefabs);
-		if (!protoParts[p].empty())
-			anyColliderProto = true;
+		if (forceAll) tc.builtTreePrefabs.clear();
+		tc.treeShapeCache = std::make_shared<TerrainTreeShapeCache>();
+		tc.treeShapeCache->revision = asset.GetTreeShapeRevision();
 	}
-	tc.builtTreePrefabs = std::move(prefabs);
-
-	if (!anyColliderProto)
-	{
-		if (hadExistingBodies)
-			physicsSystem.OptimizeBroadPhase();
-		return;
-	}
-
+	auto& protoParts = tc.treeShapeCache->parts;
+	auto& prepared = tc.treeShapeCache->prepared;
 	const glm::mat4 worldMat = transform.GetWorldMatrix();
-	const glm::quat worldRot = transform.GetWorldRotation();
-	const glm::vec3 worldScale = glm::abs(transform.GetWorldScale());
-	const float maxH = asset.GetMaxHeight();
-
-	constexpr uint32_t CHUNKS_PER_SIDE = 8;
 	struct ChunkEntry
 	{
 		JPH::ShapeRefC shape;
@@ -361,78 +366,67 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 		std::vector<ChunkEntry> entries;
 		glm::vec3 centerSum{ 0.0f };
 	};
-	std::array<ChunkBucket, CHUNKS_PER_SIDE * CHUNKS_PER_SIDE> buckets{};
-
-	for (const auto& inst : instances)
+	ChunkBucket bucket;
+	for (uint32_t cellIndex = 0; cellIndex < cells.size(); ++cellIndex)
 	{
-		if (inst.prototypeIndex >= protos.size())
-			continue;
-		const auto& parts = protoParts[inst.prototypeIndex];
-		if (parts.empty())
-			continue;
-		if (!std::isfinite(inst.normalizedXZ.x) || !std::isfinite(inst.normalizedXZ.y) ||
-			!std::isfinite(inst.Scale(protos[inst.prototypeIndex])) || !std::isfinite(inst.Yaw(protos[inst.prototypeIndex])) || !std::isfinite(inst.verticalOffset))
+		if (!dirty(cellIndex)) continue;
+		bucket.entries.clear();
+		bucket.centerSum = glm::vec3(0.0f);
+		for (uint32_t index : cells[cellIndex].indices)
 		{
-			continue;
-		}
-		if (inst.Scale(protos[inst.prototypeIndex]) <= 0.001f)
-			continue;
-
-		const float u = std::clamp(inst.normalizedXZ.x, 0.0f, 1.0f);
-		const float v = std::clamp(inst.normalizedXZ.y, 0.0f, 1.0f);
-		if (asset.IsHoleAtUV(u, v))
-			continue;
-
-		const auto& proto = protos[inst.prototypeIndex];
-		glm::vec2 localXZ = asset.UVToLocalXZ(u, v);
-		float localY = asset.SampleNormalizedHeight(u, v) * maxH + inst.verticalOffset;
-		if (!std::isfinite(localXZ.x) || !std::isfinite(localXZ.y) || !std::isfinite(localY))
-			continue;
-
-		glm::quat localTreeRot(1.0f, 0.0f, 0.0f, 0.0f);
-		if (proto.alignToNormal)
-		{
-			glm::vec3 up = asset.GetLocalNormalAt(localXZ.x, localXZ.y);
-			glm::vec3 refAxis = std::abs(up.z) < 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
-			glm::vec3 right = glm::normalize(glm::cross(refAxis, up));
-			glm::vec3 fwd = glm::cross(up, right);
-			glm::mat3 alignM(right, up, fwd);
-			localTreeRot = glm::quat_cast(alignM);
-		}
-		localTreeRot = localTreeRot * glm::angleAxis(inst.Yaw(protos[inst.prototypeIndex]), glm::vec3(0.0f, 1.0f, 0.0f));
-
-		uint32_t cx = std::min(static_cast<uint32_t>(u * static_cast<float>(CHUNKS_PER_SIDE)), CHUNKS_PER_SIDE - 1);
-		uint32_t cz = std::min(static_cast<uint32_t>(v * static_cast<float>(CHUNKS_PER_SIDE)), CHUNKS_PER_SIDE - 1);
-		auto& bucket = buckets[static_cast<size_t>(cz) * CHUNKS_PER_SIDE + cx];
-
-		for (const auto& part : parts)
-		{
-			glm::vec3 totalScale = glm::clamp(glm::abs(part.localScale * inst.Scale(protos[inst.prototypeIndex]) * worldScale), glm::vec3(0.01f), glm::vec3(500.0f));
-			JPH::ShapeRefC finalShape = part.baseShape;
-			if (!glm::all(glm::epsilonEqual(totalScale, glm::vec3(1.0f), 1e-4f)))
+			const auto& inst = instances[index];
+			if (inst.prototypeIndex >= protos.size() || inst.prototypeIndex >= protoParts.size())
+				continue;
+			const auto& proto = protos[inst.prototypeIndex];
+			if (!prepared[inst.prototypeIndex])
 			{
-				JPH::Vec3 jScale = part.baseShape->MakeScaleValid(math::ToJoltVec3(totalScale));
-				if ((jScale - JPH::Vec3::sReplicate(1.0f)).LengthSq() > 1e-8f)
-				{
-					auto scaledRes = part.baseShape->ScaleShape(jScale);
-					if (scaledRes.IsValid())
-						finalShape = scaledRes.Get();
-				}
+				protoParts[inst.prototypeIndex] = BuildPrototypeColliderParts(shapeBuilder, proto, tc.builtTreePrefabs);
+				prepared[inst.prototypeIndex] = true;
 			}
-
-			glm::vec3 localPartPos = glm::vec3(localXZ.x, localY, localXZ.y) + (localTreeRot * (part.localOffset * inst.Scale(protos[inst.prototypeIndex])));
-			glm::vec3 worldPos = glm::vec3(worldMat * glm::vec4(localPartPos, 1.0f));
-			if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z))
+			const auto& parts = protoParts[inst.prototypeIndex];
+			if (parts.empty())
+				continue;
+			if (!std::isfinite(inst.normalizedXZ.x) || !std::isfinite(inst.normalizedXZ.y) ||
+				!std::isfinite(inst.Scale(proto)) || !std::isfinite(inst.yawSample) || !std::isfinite(inst.verticalOffset))
+			{
+				continue;
+			}
+			if (inst.Scale(proto) <= 0.001f)
 				continue;
 
-			glm::quat finalRot = glm::normalize(worldRot * localTreeRot * part.localRot);
-			bucket.entries.push_back({ finalShape, worldPos, finalRot });
-			bucket.centerSum += worldPos;
-		}
-	}
+			const float u = std::clamp(inst.normalizedXZ.x, 0.0f, 1.0f);
+			const float v = std::clamp(inst.normalizedXZ.y, 0.0f, 1.0f);
+			if (asset.IsHoleAtUV(u, v))
+				continue;
 
-	for (const auto& bucket : buckets)
-	{
+			const glm::mat4 treeWorld = worldMat * asset.GetTreeLocalMatrix(proto, inst);
+
+			for (const auto& part : parts)
+			{
+				const glm::mat4 partWorld = treeWorld * part.localMatrix;
+				glm::vec3 totalScale, worldPos;
+				glm::quat finalRot;
+				math::DecomposeToQuat(partWorld, totalScale, finalRot, worldPos);
+				if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z) ||
+					!std::isfinite(glm::dot(totalScale, totalScale)) || !std::isfinite(glm::dot(finalRot, finalRot)) ||
+					glm::any(glm::lessThan(glm::abs(totalScale), glm::vec3(1e-6f))))
+					continue;
+				JPH::ShapeRefC finalShape = part.baseShape;
+				if (!glm::all(glm::epsilonEqual(totalScale, glm::vec3(1.0f), 1e-4f)))
+				{
+					JPH::Vec3 jScale = part.baseShape->MakeScaleValid(math::ToJoltVec3(totalScale));
+					if ((jScale - JPH::Vec3::sReplicate(1.0f)).LengthSq() > 1e-8f)
+					{
+						auto scaledRes = part.baseShape->ScaleShape(jScale);
+						if (scaledRes.IsValid())
+							finalShape = scaledRes.Get();
+					}
+				}
+
+				bucket.entries.push_back({ finalShape, worldPos, finalRot });
+				bucket.centerSum += worldPos;
+			}
+		}
 		if (bucket.entries.empty())
 			continue;
 
@@ -466,12 +460,12 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 
 		JPH::BodyID chunkBodyID = bi.CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
 		if (!chunkBodyID.IsInvalid())
-			tc.runtimeTreeBodyIDs.push_back(chunkBodyID);
+			tc.runtimeTreeBodyIDs.push_back({ cellIndex, chunkBodyID });
 		else
 			userDataPool.Free(data);
 	}
 
-	if (hadExistingBodies || !tc.runtimeTreeBodyIDs.empty())
+	if (forceAll && (hadExistingBodies || !tc.runtimeTreeBodyIDs.empty()))
 		physicsSystem.OptimizeBroadPhase();
 }
 
@@ -601,7 +595,7 @@ void TerrainPhysicsBuilder::BuildTerrainBodies(
 			updateBuiltMetadata();
 			tc.builtHeightRevision = asset->GetHeightRevision();
 			tc.builtHoleRevision = asset->GetHoleRevision();
-			tc.builtTreeRevision = asset->GetTreeRevision();
+			tc.builtTreeRevision = asset->GetTreePhysicsRevision();
 			tc.cachedWorldPos = worldPos;
 			tc.cachedWorldRot = worldRot;
 			asset->ClearPhysicsHeightDirtyRect();
@@ -688,10 +682,11 @@ void TerrainPhysicsBuilder::BuildTerrainBodies(
 		const bool prefabChanged = std::any_of(tc.builtTreePrefabs.begin(), tc.builtTreePrefabs.end(), [](const auto& entry) {
 			return AssetManager::Get().GetAssetIfLoaded<PrefabAsset>(entry.first) != entry.second;
 		});
-		if (poseChanged || treePlacementChanged || tc.builtTreeRevision != asset->GetTreeRevision() || prefabChanged)
+		if (poseChanged || treePlacementChanged || tc.builtTreeRevision != asset->GetTreePhysicsRevision() || prefabChanged)
 		{
-			RebuildTerrainTreeBodies(physicsSystem, shapeBuilder, userDataPool, e, tc, transform, *asset);
-			tc.builtTreeRevision = asset->GetTreeRevision();
+			RebuildTerrainTreeBodies(physicsSystem, shapeBuilder, userDataPool, e, tc, transform, *asset,
+				poseChanged || treePlacementChanged || prefabChanged);
+			tc.builtTreeRevision = asset->GetTreePhysicsRevision();
 		}
 	}
 }

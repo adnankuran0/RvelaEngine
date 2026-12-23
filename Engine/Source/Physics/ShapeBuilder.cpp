@@ -197,10 +197,10 @@ bool ShapeBuilder::TryAddCylinderShape(ShapeBuildParams& params)
 	return false;
 }
 
-JPH::ShapeRefC ShapeBuilder::CreateMeshShape(const MeshAsset& mesh, float activeEdgeThreshold, int maxTrianglesPerLeaf)
+JPH::ShapeRefC ShapeBuilder::CreateMeshShape(const MeshAsset& mesh, float activeEdgeThreshold, int maxTrianglesPerLeaf, const glm::mat3* vertexTransform)
 {
 	const int clampedLeaf = std::max(1, maxTrianglesPerLeaf);
-	const AssetUUID uuid = mesh.GetUUID();
+	const AssetUUID uuid = vertexTransform ? AssetUUID::Invalid() : mesh.GetUUID();
 	if (uuid.IsValid())
 	{
 		ShapeCacheKey key{ uuid, FloatToBits(activeEdgeThreshold), clampedLeaf, false };
@@ -216,12 +216,16 @@ JPH::ShapeRefC ShapeBuilder::CreateMeshShape(const MeshAsset& mesh, float active
 	JPH::Array<JPH::Float3> joltVertices;
 	joltVertices.reserve(verts.size());
 	for (const auto& v : verts)
-		joltVertices.push_back(JPH::Float3(v.position.x, v.position.y, v.position.z));
+	{
+		const auto pos = vertexTransform ? *vertexTransform * v.position : v.position;
+		joltVertices.push_back(JPH::Float3(pos.x, pos.y, pos.z));
+	}
 
 	JPH::Array<JPH::IndexedTriangle> joltTriangles;
 	joltTriangles.reserve(indices.size() / 3);
+	const bool flip = vertexTransform && glm::determinant(*vertexTransform) < 0.0f;
 	for (size_t i = 0; i + 2 < indices.size(); i += 3)
-		joltTriangles.push_back(JPH::IndexedTriangle(indices[i], indices[i + 1], indices[i + 2]));
+		joltTriangles.push_back(JPH::IndexedTriangle(indices[i], indices[i + (flip ? 2 : 1)], indices[i + (flip ? 1 : 2)]));
 
 	JPH::MeshShapeSettings meshSettings;
 	meshSettings.mTriangleVertices = std::move(joltVertices);
@@ -242,10 +246,10 @@ JPH::ShapeRefC ShapeBuilder::CreateMeshShape(const MeshAsset& mesh, float active
 	return shape;
 }
 
-JPH::ShapeRefC ShapeBuilder::CreateConvexHullShape(const MeshAsset& mesh, float maxConvexRadius)
+JPH::ShapeRefC ShapeBuilder::CreateConvexHullShape(const MeshAsset& mesh, float maxConvexRadius, const glm::mat3* vertexTransform)
 {
 	const float clampedRadius = std::max(0.0f, maxConvexRadius);
-	const AssetUUID uuid = mesh.GetUUID();
+	const AssetUUID uuid = vertexTransform ? AssetUUID::Invalid() : mesh.GetUUID();
 	if (uuid.IsValid())
 	{
 		ShapeCacheKey key{ uuid, FloatToBits(clampedRadius), 0, true };
@@ -260,7 +264,7 @@ JPH::ShapeRefC ShapeBuilder::CreateConvexHullShape(const MeshAsset& mesh, float 
 	JPH::Array<JPH::Vec3> points;
 	points.reserve(verts.size());
 	for (const auto& v : verts)
-		points.push_back(math::ToJoltVec3(v.position));
+		points.push_back(math::ToJoltVec3(vertexTransform ? *vertexTransform * v.position : v.position));
 
 	JPH::ConvexHullShapeSettings convexHullSettings(points);
 	convexHullSettings.mMaxConvexRadius = clampedRadius;

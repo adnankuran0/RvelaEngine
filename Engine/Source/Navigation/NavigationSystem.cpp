@@ -235,13 +235,14 @@ namespace
                         continue;
 
                     glm::vec2 localXZ = asset->UVToLocalXZ(inst.normalizedXZ.x, inst.normalizedXZ.y);
-                    float localY = asset->SampleNormalizedHeight(inst.normalizedXZ.x, inst.normalizedXZ.y) * maxH + inst.verticalOffset;
+                    float localY = asset->SampleNormalizedHeight(inst.normalizedXZ.x, inst.normalizedXZ.y) * maxH + inst.verticalOffset + proto.yOffset;
                     glm::vec3 treeBaseLocal(localXZ.x, localY, localXZ.y);
 
-                    float r = std::max(0.1f, proto.colliderRadius * inst.scale);
-                    float hh = std::max(0.2f, proto.colliderHalfHeight * inst.scale);
-                    glm::vec3 centerLocal = treeBaseLocal + proto.colliderOffset * inst.scale;
-                    glm::vec3 halfExtents(r, hh + r, r);
+                    float r = std::max(0.1f, proto.colliderRadius * inst.Scale(proto));
+                    float hh = std::max(0.2f, proto.colliderHalfHeight * inst.Scale(proto) * proto.yScale);
+                    const auto basis = asset->GetTreeRotation(proto, inst);
+                    glm::vec3 centerLocal = treeBaseLocal + basis * (proto.colliderOffset * inst.Scale(proto) * glm::vec3(1, proto.yScale, 1));
+                    glm::vec3 halfExtents = glm::vec3(r) + glm::abs(basis[1]) * hh;
 
                     AppendBoxGeometry(worldMatrix, centerLocal, halfExtents, RC_NULL_AREA, worldVertices, worldIndices, triangleAreas);
                 }

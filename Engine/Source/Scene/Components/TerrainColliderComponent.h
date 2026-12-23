@@ -10,11 +10,14 @@
 #include <nlohmann/json.hpp>
 #include <unordered_map>
 #include <vector>
+#include <memory>
 #include <cstdint>
 
 namespace rv {
 
 using json = nlohmann::json;
+
+struct TerrainTreeShapeCache;
 
 struct TerrainColliderComponent
 {
@@ -24,7 +27,12 @@ struct TerrainColliderComponent
     Physics::CollisionFilter collisionFilter;
 
     JPH::BodyID runtimeBodyID{};
-    std::vector<JPH::BodyID> runtimeTreeBodyIDs;
+    struct TreeBody
+    {
+        uint32_t cell;
+        JPH::BodyID id;
+    };
+    std::vector<TreeBody> runtimeTreeBodyIDs;
 
     AssetUUID builtAssetUUID = AssetUUID::Invalid();
     uint32_t builtHeightResolution = 0;
@@ -34,6 +42,7 @@ struct TerrainColliderComponent
     uint64_t builtHeightRevision = 0;
     uint64_t builtHoleRevision = 0;
     uint64_t builtTreeRevision = 0;
+    std::shared_ptr<TerrainTreeShapeCache> treeShapeCache;
     std::unordered_map<AssetUUID, Ref<PrefabAsset>> builtTreePrefabs;
 
     glm::vec3 cachedWorldPos{ 0.0f };
