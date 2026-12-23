@@ -5,10 +5,9 @@
 
 namespace rv {
 
-class TerrainSculptToolUI
+class TerrainSculptUI
 {
 public:
-    static void ApplyDab(TerrainAsset& asset, const glm::vec3& centerLocal, float localRadius, float dt, bool invert);
     static void DrawTab(TerrainAsset& asset);
 };
 

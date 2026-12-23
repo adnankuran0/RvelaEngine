@@ -77,42 +77,6 @@ SamplerDesc MakeTerrainLayerSamplerDesc(TextureFilter filter)
     return desc;
 }
 
-glm::mat4 BuildTreeInstanceLocalMatrix(
-    const TerrainAsset& asset,
-    const TerrainTreePrototype& proto,
-    const TerrainTreeInstance& inst,
-    const glm::vec3& localBase)
-{
-    glm::mat4 localInstMat = glm::translate(glm::mat4(1.0f), localBase);
-    if (proto.alignToNormal)
-    {
-        glm::vec3 up = asset.GetLocalNormalAt(localBase.x, localBase.z);
-        glm::vec3 refAxis = std::abs(up.z) < 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
-        glm::vec3 right = glm::normalize(glm::cross(refAxis, up));
-        glm::vec3 fwd = glm::cross(up, right);
-        glm::mat4 alignM(1.0f);
-        alignM[0] = glm::vec4(right, 0.0f);
-        alignM[1] = glm::vec4(up, 0.0f);
-        alignM[2] = glm::vec4(fwd, 0.0f);
-        localInstMat = localInstMat * alignM;
-    }
-    localInstMat = glm::rotate(localInstMat, inst.rotationY, glm::vec3(0.0f, 1.0f, 0.0f));
-    if (proto.tiltRandomness > 0.001f)
-    {
-        uint32_t hx = static_cast<uint32_t>(std::lround(inst.normalizedXZ.x * 65535.0f)) * 73856093u
-                    ^ static_cast<uint32_t>(std::lround(inst.normalizedXZ.y * 65535.0f)) * 19349663u
-                    ^ (inst.prototypeIndex * 83492791u + 17u);
-        hx = (hx ^ (hx >> 13u)) * 1274126177u;
-        float rx = (static_cast<float>((hx >> 0) & 0xFFFu) / 4095.0f) * 2.0f - 1.0f;
-        float rz = (static_cast<float>((hx >> 12) & 0xFFFu) / 4095.0f) * 2.0f - 1.0f;
-        const float maxTiltRad = glm::radians(20.0f) * std::clamp(proto.tiltRandomness, 0.0f, 1.0f);
-        localInstMat = glm::rotate(localInstMat, rx * maxTiltRad, glm::vec3(1.0f, 0.0f, 0.0f));
-        localInstMat = glm::rotate(localInstMat, rz * maxTiltRad, glm::vec3(0.0f, 0.0f, 1.0f));
-    }
-    localInstMat = glm::scale(localInstMat, glm::vec3(inst.scale));
-    return localInstMat;
-}
-
 void AppendTreeRenderPart(
     TerrainTreeProtoCache& cache,
     const AssetUUID& meshUUID,
@@ -1078,8 +1042,8 @@ void TerrainCache::RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAs
         auto& chunk = gpu.treeChunks[static_cast<size_t>(cz) * TREE_CHUNKS_PER_SIDE + cx];
 
         const auto& proto = protos[inst.prototypeIndex];
-        const glm::vec3 localBase((u - 0.5f) * wW, asset.SampleNormalizedHeight(u, v) * maxH + inst.verticalOffset, (v - 0.5f) * wL);
-        const glm::mat4 localInstMat = BuildTreeInstanceLocalMatrix(asset, proto, inst, localBase);
+        const glm::vec3 localBase((u - 0.5f) * wW, asset.SampleNormalizedHeight(u, v) * maxH + inst.verticalOffset + proto.yOffset, (v - 0.5f) * wL);
+        const glm::mat4 localInstMat = asset.GetTreeLocalMatrix(proto, inst);
         const AABB instLocalBox = pCache.combinedLocalAABB.CalculateWorldAABB(localInstMat);
 
         chunk.cachedInstances.push_back({ inst.prototypeIndex, localBase, localInstMat, instLocalBox });

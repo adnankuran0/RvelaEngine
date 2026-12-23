@@ -6,6 +6,7 @@ namespace rv {
 constexpr uint32_t MAGIC_TERRAIN = 0x52565452; // "RVTR"
 constexpr uint16_t TERRAIN_FILE_VERSION = 1;
 constexpr uint16_t TERRAIN_FLAG_COMPRESSED = 1 << 0;
+constexpr uint16_t TERRAIN_FLAG_PROP_SAMPLES = 1 << 1;
 
 #pragma pack(push, 1)
 struct TerrainTreeInstancePacked
@@ -16,6 +17,14 @@ struct TerrainTreeInstancePacked
     float scale = 1.0f;
     uint32_t prototypeIndex = 0;
     float verticalOffset = 0.0f;
+};
+
+struct TerrainPropSamplesPacked
+{
+    float yaw;
+    float scale;
+    float orientationX;
+    float orientationY;
 };
 
 struct TerrainFileHeader

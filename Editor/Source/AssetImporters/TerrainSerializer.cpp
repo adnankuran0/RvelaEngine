@@ -101,9 +101,9 @@ bool TerrainSerializer::Save(const Ref<TerrainAsset>& asset,
 
     const uint32_t heightRes = asset->GetHeightResolution();
     const uint32_t splatRes = asset->GetSplatResolution();
-    const uint32_t grassRes = asset->GetGrassResolution();
-    const uint32_t grassCount = static_cast<uint32_t>(asset->GetGrassPrototypes().size());
-    const uint32_t treeCount = static_cast<uint32_t>(asset->GetTreeInstances().size());
+    const uint32_t folliageRes = asset->GetGrassResolution();
+    const uint32_t folliageCount = static_cast<uint32_t>(asset->GetGrassPrototypes().size());
+    const uint32_t propCount = static_cast<uint32_t>(asset->GetTreeInstances().size());
 
     std::string metaJsonStr = asset->SerializeMetadataJson().dump();
 
@@ -111,11 +111,11 @@ bool TerrainSerializer::Save(const Ref<TerrainAsset>& asset,
     const size_t quads = heightRes - 1;
     const size_t holeBytes = quads * quads * sizeof(uint8_t);
     const size_t splatMapBytes = static_cast<size_t>(splatRes) * splatRes * 4;
-    const size_t singleGrassBytes = static_cast<size_t>(grassRes) * grassRes;
-    const size_t totalGrassBytes = static_cast<size_t>(grassCount) * singleGrassBytes;
-    const size_t treeBytes = static_cast<size_t>(treeCount) * sizeof(TerrainTreeInstancePacked);
+    const size_t folliageMapBytes = static_cast<size_t>(folliageRes) * folliageRes;
+    const size_t totalFolliageBytes = static_cast<size_t>(folliageCount) * folliageMapBytes;
+    const size_t propBytes = static_cast<size_t>(propCount) * (sizeof(TerrainTreeInstancePacked) + sizeof(TerrainPropSamplesPacked));
 
-    const size_t uncompressedBytes = heightsBytes + holeBytes + (2 * splatMapBytes) + totalGrassBytes + treeBytes;
+    const size_t uncompressedBytes = heightsBytes + holeBytes + (2 * splatMapBytes) + totalFolliageBytes + propBytes;
     std::vector<uint8_t> rawPayload(uncompressedBytes, 0u);
 
     size_t offset = 0;
@@ -131,27 +131,38 @@ bool TerrainSerializer::Save(const Ref<TerrainAsset>& asset,
     std::memcpy(rawPayload.data() + offset, asset->GetSplatMap(1).data(), splatMapBytes);
     offset += splatMapBytes;
 
-    for (uint32_t g = 0; g < grassCount; ++g)
+    for (uint32_t i = 0; i < folliageCount; ++i)
     {
-        if (g < asset->m_GrassDensityMaps.size() && asset->m_GrassDensityMaps[g].size() == singleGrassBytes)
+        if (i < asset->m_GrassDensityMaps.size() && asset->m_GrassDensityMaps[i].size() == folliageMapBytes)
         {
-            std::memcpy(rawPayload.data() + offset, asset->m_GrassDensityMaps[g].data(), singleGrassBytes);
+            std::memcpy(rawPayload.data() + offset, asset->m_GrassDensityMaps[i].data(), folliageMapBytes);
         }
-        offset += singleGrassBytes;
+        offset += folliageMapBytes;
     }
 
-    for (uint32_t t = 0; t < treeCount; ++t)
+    for (uint32_t i = 0; i < propCount; ++i)
     {
-        const auto& src = asset->GetTreeInstances()[t];
+        const auto& src = asset->GetTreeInstances()[i];
         TerrainTreeInstancePacked packed{};
         packed.normX = src.normalizedXZ.x;
         packed.normZ = src.normalizedXZ.y;
-        packed.rotationY = src.rotationY;
-        packed.scale = src.scale;
+        if (src.prototypeIndex < asset->GetTreePrototypes().size())
+        {
+            const auto& proto = asset->GetTreePrototypes()[src.prototypeIndex];
+            packed.rotationY = src.Yaw(proto);
+            packed.scale = src.Scale(proto);
+        }
         packed.prototypeIndex = src.prototypeIndex;
         packed.verticalOffset = src.verticalOffset;
         std::memcpy(rawPayload.data() + offset, &packed, sizeof(packed));
         offset += sizeof(packed);
+    }
+
+    for (const auto& prop : asset->GetTreeInstances())
+    {
+        const TerrainPropSamplesPacked samples{ prop.yawSample, prop.scaleSample, prop.orientationSample.x, prop.orientationSample.y };
+        std::memcpy(rawPayload.data() + offset, &samples, sizeof(samples));
+        offset += sizeof(samples);
     }
 
     mz_ulong compressedBound = mz_compressBound(static_cast<mz_ulong>(uncompressedBytes));
@@ -170,9 +181,9 @@ bool TerrainSerializer::Save(const Ref<TerrainAsset>& asset,
     header.version = TERRAIN_FILE_VERSION;
     header.heightResolution = heightRes;
     header.splatResolution = splatRes;
-    header.grassResolution = grassRes;
-    header.grassPrototypeCount = grassCount;
-    header.treeInstanceCount = treeCount;
+    header.grassResolution = folliageRes;
+    header.grassPrototypeCount = folliageCount;
+    header.treeInstanceCount = propCount;
     header.worldWidth = asset->GetWorldWidth();
     header.worldLength = asset->GetWorldLength();
     header.maxHeight = asset->GetMaxHeight();
@@ -196,6 +207,9 @@ bool TerrainSerializer::Save(const Ref<TerrainAsset>& asset,
         writePayloadPtr = rawPayload.data();
         writePayloadSize = uncompressedBytes;
     }
+
+    if (propCount)
+        header.flags |= TERRAIN_FLAG_PROP_SAMPLES;
 
     std::error_code ec;
     if (path.has_parent_path())

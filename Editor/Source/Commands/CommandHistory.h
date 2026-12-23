@@ -1,6 +1,7 @@
 #pragma once
 #include "Command.h"
 #include "Core/Engine.h"
+#include <cstdint>
 #include <vector>
 #include <memory>
 #include <string>
@@ -25,11 +26,23 @@ public:
         }
     }
 
-    void Execute(std::unique_ptr<Command> command)
+    void Execute(std::unique_ptr<Command> command, uint64_t editGroup = 0)
     {
         if (!command) return;
 
         command->Execute();
+        RecordApplied(std::move(command), editGroup);
+    }
+
+    void RecordApplied(std::unique_ptr<Command> command, uint64_t editGroup = 0)
+    {
+        if (!command) return;
+
+        if (editGroup != 0 && editGroup == m_LastEditGroup && CanUndo() && !CanRedo() &&
+            m_Commands.back()->MergeWith(*command))
+            return;
+
+        m_LastEditGroup = editGroup;
 
         // If we were in the middle of undo stack and did a new action, discard future redo history
         if (m_CurrentIndex < m_Commands.size())
@@ -61,6 +74,7 @@ public:
 
     void Undo()
     {
+        m_LastEditGroup = 0;
         if (!CanUndo()) return;
 
         if (Engine::Get())
@@ -72,6 +86,7 @@ public:
 
     void Redo()
     {
+        m_LastEditGroup = 0;
         if (!CanRedo()) return;
 
         if (Engine::Get())
@@ -83,6 +98,7 @@ public:
 
     void Clear()
     {
+        m_LastEditGroup = 0;
         m_Commands.clear();
         m_CurrentIndex = 0;
     }
@@ -110,6 +126,7 @@ private:
     std::vector<std::unique_ptr<Command>> m_Commands;
     size_t m_CurrentIndex = 0;
     size_t m_MaxHistorySize = 100;
+    uint64_t m_LastEditGroup = 0;
 };
 
 }

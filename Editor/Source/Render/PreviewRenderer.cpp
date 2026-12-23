@@ -259,6 +259,9 @@ AssetUUID ResolveAssetUUID(const std::filesystem::path& path)
 
 struct PreviewRenderer::Impl
 {
+    GLuint propPreview = 0;
+    AssetUUID propSource = AssetUUID::Invalid();
+    bool propIsPrefab = false;
     bool initialized = false;
     bool initFailed = false;
 
@@ -382,6 +385,9 @@ struct PreviewRenderer::Impl
     void Cleanup()
     {
         bool hasGl = (glfwGetCurrentContext() != nullptr);
+        if (hasGl && propPreview) glDeleteTextures(1, &propPreview);
+        propPreview = 0;
+        propSource = AssetUUID::Invalid();
         if (hasGl)
         {
             if (msaaFBO) glDeleteFramebuffers(1, &msaaFBO);
@@ -1054,23 +1060,26 @@ struct PreviewRenderer::Impl
         return ResolveAndTonemap();
     }
 
-    GLuint RenderPrefabPreview(const std::filesystem::path& path)
+    GLuint RenderProp(const AssetUUID& uuid, bool prefab)
     {
-        if (!EnsureInitialized())
-            return 0;
-
-        const AssetUUID uuid = ResolveAssetUUID(path);
-        if (!uuid.IsValid())
-            return 0;
-
-        Ref<PrefabAsset> prefabAsset = AssetManager::Get().GetAsset<PrefabAsset>(uuid);
-        if (!prefabAsset || !prefabAsset->IsValid())
+        if (!uuid.IsValid() || !EnsureInitialized())
             return 0;
 
         Scene tempScene("PrefabPreviewScene");
-        Entity rootEntity = PrefabUtility::Instantiate(tempScene, uuid);
-        if (!rootEntity)
-            return 0;
+        if (prefab)
+        {
+            auto asset = AssetManager::Get().GetAsset<PrefabAsset>(uuid);
+            if (!asset || !asset->IsValid() || !PrefabUtility::Instantiate(tempScene, uuid))
+                return 0;
+        }
+        else
+        {
+            auto mesh = AssetManager::Get().GetAsset<MeshAsset>(uuid);
+            if (!mesh || !mesh->IsValid())
+                return 0;
+            auto entity = tempScene.CreateEntity("Preview Mesh");
+            entity.AddComponent<MeshRendererComponent>(mesh);
+        }
 
         struct DrawItem
         {
@@ -1250,7 +1259,21 @@ GLuint PreviewRenderer::RenderMaterialPreview(const std::filesystem::path& path)
 
 GLuint PreviewRenderer::RenderPrefabPreview(const std::filesystem::path& path)
 {
-    return m_Impl->RenderPrefabPreview(path);
+    return m_Impl->RenderProp(ResolveAssetUUID(path), true);
+}
+
+GLuint PreviewRenderer::GetPropPreview(const AssetUUID& uuid, bool prefab)
+{
+    if (m_Impl->propSource != uuid || m_Impl->propIsPrefab != prefab)
+    {
+        if (m_Impl->propPreview)
+            glDeleteTextures(1, &m_Impl->propPreview);
+        m_Impl->propPreview = 0;
+        m_Impl->propPreview = m_Impl->RenderProp(uuid, prefab);
+        m_Impl->propSource = uuid;
+        m_Impl->propIsPrefab = prefab;
+    }
+    return m_Impl->propPreview;
 }
 
 void PreviewRenderer::Shutdown()

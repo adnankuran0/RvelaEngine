@@ -1,10 +1,64 @@
 #include "rvelapch.h"
 #include "TerrainAsset.h"
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace rv {
 
 using json = nlohmann::json;
+
+glm::mat4 TerrainAsset::GetTreeLocalMatrix(const TerrainTreePrototype& proto, const TerrainTreeInstance& inst) const
+{
+    const glm::vec2 uv = glm::clamp(inst.normalizedXZ, glm::vec2(0), glm::vec2(1));
+    const auto xz = UVToLocalXZ(uv.x, uv.y);
+    const float y = SampleNormalizedHeight(uv.x, uv.y) * GetMaxHeight() + inst.verticalOffset + proto.yOffset;
+    glm::mat4 model(GetTreeRotation(proto, inst));
+    model[3] = glm::vec4(xz.x, y, xz.y, 1.0f);
+    return glm::scale(model, inst.Scale(proto) * glm::vec3(1.0f, proto.yScale, 1.0f));
+}
+
+glm::mat3 TerrainAsset::GetTreeRotation(const TerrainTreePrototype& proto, const TerrainTreeInstance& inst) const
+{
+    glm::mat4 localInstMat(1.0f);
+    if (proto.alignToNormal)
+    {
+        const auto xz = UVToLocalXZ(inst.normalizedXZ.x, inst.normalizedXZ.y);
+        glm::vec3 up = GetLocalNormalAt(xz.x, xz.y);
+        glm::vec3 refAxis = std::abs(up.z) < 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+        glm::vec3 right = glm::normalize(glm::cross(up, refAxis));
+        glm::vec3 fwd = glm::cross(right, up);
+        glm::mat4 alignM(1.0f);
+        alignM[0] = glm::vec4(right, 0.0f);
+        alignM[1] = glm::vec4(up, 0.0f);
+        alignM[2] = glm::vec4(fwd, 0.0f);
+        localInstMat = localInstMat * alignM;
+    }
+    if (proto.fullRotation)
+    {
+        if (proto.rotationRandomness <= 0.0f)
+            return glm::mat3(localInstMat);
+        constexpr float tau = 6.28318530718f;
+        const float u = inst.orientationSample.x;
+        const float a = tau * inst.orientationSample.y;
+        const float b = tau * inst.yawSample;
+        const float r = std::sqrt(1.0f - u), t = std::sqrt(u);
+        const glm::quat target(t * std::cos(b), r * std::sin(a), r * std::cos(a), t * std::sin(b));
+        const auto rotation = proto.rotationRandomness >= 1.0f
+            ? target : glm::slerp(glm::quat(1, 0, 0, 0), target, proto.rotationRandomness);
+        return glm::mat3(localInstMat) * glm::mat3_cast(glm::normalize(rotation));
+    }
+    localInstMat = glm::rotate(localInstMat, inst.Yaw(proto), glm::vec3(0.0f, 1.0f, 0.0f));
+    if (proto.tiltRandomness > 0.001f)
+    {
+        const float rx = 2.0f * inst.orientationSample.x - 1.0f;
+        const float rz = 2.0f * inst.orientationSample.y - 1.0f;
+        const float maxTiltRad = glm::radians(20.0f) * std::clamp(proto.tiltRandomness, 0.0f, 1.0f);
+        localInstMat = glm::rotate(localInstMat, rx * maxTiltRad, glm::vec3(1.0f, 0.0f, 0.0f));
+        localInstMat = glm::rotate(localInstMat, rz * maxTiltRad, glm::vec3(0.0f, 0.0f, 1.0f));
+    }
+    return glm::mat3(localInstMat);
+}
 
 json TerrainLayer::Serialize() const
 {
@@ -158,8 +212,11 @@ json TerrainTreePrototype::Serialize() const
     j["minScale"] = minScale;
     j["maxScale"] = maxScale;
     j["maxDistance"] = maxDistance;
+    j["fullRotation"] = fullRotation;
     j["randomYaw"] = (rotationRandomness > 0.001f);
     j["rotationRandomness"] = rotationRandomness;
+    j["yOffset"] = yOffset;
+    j["yScale"] = yScale;
     j["scaleRandomness"] = scaleRandomness;
     j["tiltRandomness"] = tiltRandomness;
     j["alignToNormal"] = alignToNormal;
@@ -182,12 +239,15 @@ void TerrainTreePrototype::Deserialize(const json& j)
     minScale = j.value("minScale", minScale);
     maxScale = j.value("maxScale", maxScale);
     maxDistance = j.value("maxDistance", maxDistance);
+    fullRotation = j.value("fullRotation", false);
     randomYaw = j.value("randomYaw", randomYaw);
     if (j.contains("rotationRandomness"))
         rotationRandomness = std::clamp(j.value("rotationRandomness", rotationRandomness), 0.0f, 1.0f);
     else
         rotationRandomness = randomYaw ? 1.0f : 0.0f;
     randomYaw = (rotationRandomness > 0.001f);
+    yOffset = std::clamp(j.value("yOffset", yOffset), -100.0f, 100.0f);
+    yScale = std::clamp(j.value("yScale", yScale), 0.01f, 20.0f);
     scaleRandomness = std::clamp(j.value("scaleRandomness", scaleRandomness), 0.0f, 1.0f);
     tiltRandomness = std::clamp(j.value("tiltRandomness", tiltRandomness), 0.0f, 1.0f);
     alignToNormal = j.value("alignToNormal", alignToNormal);
@@ -297,7 +357,7 @@ void TerrainAsset::Initialize(uint32_t heightResolution,
     MarkAllSplatsDirty();
     ++m_LayerRevision;
     ++m_GrassRevision;
-    ++m_TreeRevision;
+    MarkTreeSourcesDirty();
     m_AssetDirty = false;
     SetState(AssetState::LOADED);
 }
@@ -446,13 +506,120 @@ void TerrainAsset::RemoveGrassPrototype(size_t index)
     m_AssetDirty = true;
 }
 
+uint32_t TerrainAsset::TreeCellAxis(float uv)
+{
+    if (!(uv > 0.0f)) return 0;
+    return uv >= 1.0f ? TREE_GRID_SIDE - 1 : static_cast<uint32_t>(uv * TREE_GRID_SIDE);
+}
+
+static uint32_t TreeCellIndex(const TerrainTreeInstance& tree)
+{
+    return TerrainAsset::TreeCellAxis(tree.normalizedXZ.y) * TREE_GRID_SIDE
+         + TerrainAsset::TreeCellAxis(tree.normalizedXZ.x);
+}
+
+void TerrainAsset::IndexTree(uint32_t index)
+{
+    const auto& tree = m_TreeInstances[index];
+    auto& cell = m_TreeCells[TreeCellIndex(tree)];
+    m_TreeSlots.push_back(static_cast<uint32_t>(cell.indices.size()));
+    cell.indices.push_back(index);
+    if (tree.prototypeIndex < cell.counts.size())
+        ++cell.counts[tree.prototypeIndex];
+}
+
+void TerrainAsset::MarkTreesDirty()
+{
+    MarkTreeAppearanceDirty();
+    ++m_TreePhysicsRevision;
+    for (auto& cell : m_TreeCells)
+    {
+        cell.indices.clear();
+        cell.counts.fill(0);
+        cell.renderRevision = m_TreeRevision;
+        cell.physicsRevision = m_TreePhysicsRevision;
+    }
+    m_TreeSlots.clear();
+    m_TreeSlots.reserve(m_TreeInstances.size());
+    for (uint32_t i = 0; i < m_TreeInstances.size(); ++i)
+        IndexTree(i);
+}
+
+void TerrainAsset::MarkTreeSourcesDirty()
+{
+    ++m_TreeSourceRevision;
+    ++m_TreeShapeRevision;
+    MarkTreesDirty();
+}
+
+void TerrainAsset::MarkTreeTransformDirty(size_t prototype)
+{
+    MarkTreeAppearanceDirty();
+    for (auto& cell : m_TreeCells)
+        if (prototype < cell.counts.size() && cell.counts[prototype])
+            cell.renderRevision = m_TreeRevision;
+}
+
+void TerrainAsset::MarkTreePhysicsDirty(size_t prototype)
+{
+    ++m_TreeShapeRevision;
+    m_AssetDirty = true;
+    ++m_TreePhysicsRevision;
+    for (auto& cell : m_TreeCells)
+        if (prototype < cell.counts.size() && cell.counts[prototype])
+            cell.physicsRevision = m_TreePhysicsRevision;
+}
+
+void TerrainAsset::SwapTrees(uint32_t a, uint32_t b)
+{
+    if (a == b) return;
+    m_TreeCells[TreeCellIndex(m_TreeInstances[a])].indices[m_TreeSlots[a]] = b;
+    m_TreeCells[TreeCellIndex(m_TreeInstances[b])].indices[m_TreeSlots[b]] = a;
+    std::swap(m_TreeInstances[a], m_TreeInstances[b]);
+    std::swap(m_TreeSlots[a], m_TreeSlots[b]);
+}
+
+void TerrainAsset::InsertTree(size_t index, const TerrainTreeInstance& instance)
+{
+    if (index > m_TreeInstances.size()) return;
+    const bool collides = instance.prototypeIndex < m_TreePrototypes.size() && m_TreePrototypes[instance.prototypeIndex].hasCollider;
+    auto& cell = m_TreeCells[TreeCellIndex(instance)];
+    const auto tail = static_cast<uint32_t>(m_TreeInstances.size());
+    m_TreeInstances.push_back(instance);
+    IndexTree(tail);
+    SwapTrees(static_cast<uint32_t>(index), tail);
+    cell.renderRevision = ++m_TreeRevision;
+    if (collides) cell.physicsRevision = ++m_TreePhysicsRevision;
+    m_AssetDirty = true;
+}
+
+void TerrainAsset::EraseTree(size_t index)
+{
+    if (index >= m_TreeInstances.size()) return;
+    SwapTrees(static_cast<uint32_t>(index), static_cast<uint32_t>(m_TreeInstances.size() - 1));
+    const auto& tree = m_TreeInstances.back();
+    const bool collides = tree.prototypeIndex < m_TreePrototypes.size() && m_TreePrototypes[tree.prototypeIndex].hasCollider;
+    auto& cell = m_TreeCells[TreeCellIndex(tree)];
+    const uint32_t slot = m_TreeSlots.back();
+    cell.indices[slot] = cell.indices.back();
+    m_TreeSlots[cell.indices[slot]] = slot;
+    cell.indices.pop_back();
+    if (tree.prototypeIndex < cell.counts.size())
+        --cell.counts[tree.prototypeIndex];
+    m_TreeSlots.pop_back();
+    m_TreeInstances.pop_back();
+    cell.renderRevision = ++m_TreeRevision;
+    if (collides) cell.physicsRevision = ++m_TreePhysicsRevision;
+    m_AssetDirty = true;
+}
+
 size_t TerrainAsset::AddTreePrototype(const TerrainTreePrototype& proto)
 {
     if (m_TreePrototypes.size() >= MAX_TERRAIN_TREE_PROTOTYPES)
         return m_TreePrototypes.size() - 1;
 
     m_TreePrototypes.push_back(proto);
-    ++m_TreeRevision;
+    MarkTreeSourcesDirty();
     m_AssetDirty = true;
     return m_TreePrototypes.size() - 1;
 }
@@ -476,7 +643,7 @@ void TerrainAsset::RemoveTreePrototype(size_t index)
             --inst.prototypeIndex;
     }
 
-    ++m_TreeRevision;
+    MarkTreeSourcesDirty();
     m_AssetDirty = true;
 }
 
@@ -948,7 +1115,7 @@ void TerrainAsset::CopyFrom(const TerrainAsset& other)
     MarkAllSplatsDirty();
     ++m_LayerRevision;
     ++m_GrassRevision;
-    ++m_TreeRevision;
+    MarkTreeSourcesDirty();
     m_AssetDirty = false;
 }
 

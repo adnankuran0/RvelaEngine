@@ -371,11 +371,11 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 		if (parts.empty())
 			continue;
 		if (!std::isfinite(inst.normalizedXZ.x) || !std::isfinite(inst.normalizedXZ.y) ||
-			!std::isfinite(inst.scale) || !std::isfinite(inst.rotationY) || !std::isfinite(inst.verticalOffset))
+			!std::isfinite(inst.Scale(protos[inst.prototypeIndex])) || !std::isfinite(inst.Yaw(protos[inst.prototypeIndex])) || !std::isfinite(inst.verticalOffset))
 		{
 			continue;
 		}
-		if (inst.scale <= 0.001f)
+		if (inst.Scale(protos[inst.prototypeIndex]) <= 0.001f)
 			continue;
 
 		const float u = std::clamp(inst.normalizedXZ.x, 0.0f, 1.0f);
@@ -399,7 +399,7 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 			glm::mat3 alignM(right, up, fwd);
 			localTreeRot = glm::quat_cast(alignM);
 		}
-		localTreeRot = localTreeRot * glm::angleAxis(inst.rotationY, glm::vec3(0.0f, 1.0f, 0.0f));
+		localTreeRot = localTreeRot * glm::angleAxis(inst.Yaw(protos[inst.prototypeIndex]), glm::vec3(0.0f, 1.0f, 0.0f));
 
 		uint32_t cx = std::min(static_cast<uint32_t>(u * static_cast<float>(CHUNKS_PER_SIDE)), CHUNKS_PER_SIDE - 1);
 		uint32_t cz = std::min(static_cast<uint32_t>(v * static_cast<float>(CHUNKS_PER_SIDE)), CHUNKS_PER_SIDE - 1);
@@ -407,7 +407,7 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 
 		for (const auto& part : parts)
 		{
-			glm::vec3 totalScale = glm::clamp(glm::abs(part.localScale * inst.scale * worldScale), glm::vec3(0.01f), glm::vec3(500.0f));
+			glm::vec3 totalScale = glm::clamp(glm::abs(part.localScale * inst.Scale(protos[inst.prototypeIndex]) * worldScale), glm::vec3(0.01f), glm::vec3(500.0f));
 			JPH::ShapeRefC finalShape = part.baseShape;
 			if (!glm::all(glm::epsilonEqual(totalScale, glm::vec3(1.0f), 1e-4f)))
 			{
@@ -420,7 +420,7 @@ void TerrainPhysicsBuilder::RebuildTerrainTreeBodies(
 				}
 			}
 
-			glm::vec3 localPartPos = glm::vec3(localXZ.x, localY, localXZ.y) + (localTreeRot * (part.localOffset * inst.scale));
+			glm::vec3 localPartPos = glm::vec3(localXZ.x, localY, localXZ.y) + (localTreeRot * (part.localOffset * inst.Scale(protos[inst.prototypeIndex])));
 			glm::vec3 worldPos = glm::vec3(worldMat * glm::vec4(localPartPos, 1.0f));
 			if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z))
 				continue;

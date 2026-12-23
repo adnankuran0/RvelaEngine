@@ -6,6 +6,8 @@
 #include "Core/Log.h"
 #include <miniz/miniz.h>
 #include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <cstring>
 
@@ -98,7 +100,9 @@ Ref<Asset> TerrainLoader::LoadFromMemory(const uint8_t* data, size_t size, const
     const size_t totalGrassBytes = static_cast<size_t>(header.grassPrototypeCount) * singleGrassBytes;
     const size_t treeBytes = static_cast<size_t>(header.treeInstanceCount) * sizeof(TerrainTreeInstancePacked);
 
-    const size_t expectedPayload = heightsBytes + holeBytes + (2 * splatMapBytes) + totalGrassBytes + treeBytes;
+    const bool hasSamples = (header.flags & TERRAIN_FLAG_PROP_SAMPLES) != 0;
+    const size_t sampleBytes = hasSamples ? static_cast<size_t>(header.treeInstanceCount) * sizeof(TerrainPropSamplesPacked) : 0;
+    const size_t expectedPayload = heightsBytes + holeBytes + (2 * splatMapBytes) + totalGrassBytes + treeBytes + sampleBytes;
     if (payloadSize < expectedPayload)
     {
         LOG_ERROR("TerrainLoader::LoadFromMemory: Payload size mismatch (got {}, expected {})", payloadSize, expectedPayload);
@@ -159,13 +163,42 @@ Ref<Asset> TerrainLoader::LoadFromMemory(const uint8_t* data, size_t size, const
 
         TerrainTreeInstance inst;
         inst.normalizedXZ = { packed.normX, packed.normZ };
-        inst.rotationY = packed.rotationY;
-        inst.scale = packed.scale;
+        if (hasSamples)
+        {
+            TerrainPropSamplesPacked samples{};
+            const size_t sampleOffset = expectedPayload - sampleBytes + t * sizeof(samples);
+            std::memcpy(&samples, payloadPtr + sampleOffset, sizeof(samples));
+            auto unit = [](float x) { return std::isfinite(x) ? std::clamp(x, 0.0f, 1.0f) : 0.5f; };
+            inst.yawSample = unit(samples.yaw);
+            inst.scaleSample = unit(samples.scale);
+            inst.orientationSample = { unit(samples.orientationX), unit(samples.orientationY) };
+        }
+        else if (packed.prototypeIndex < asset->m_TreePrototypes.size())
+        {
+            const auto& proto = asset->m_TreePrototypes[packed.prototypeIndex];
+            uint32_t h = static_cast<uint32_t>(std::lround(packed.normX * 65535.0f)) * 73856093u
+                       ^ static_cast<uint32_t>(std::lround(packed.normZ * 65535.0f)) * 19349663u
+                       ^ (packed.prototypeIndex * 83492791u + 17u);
+            h = (h ^ (h >> 13u)) * 1274126177u;
+            inst.orientationSample = { float(h & 4095u) / 4095.0f, float((h >> 12u) & 4095u) / 4095.0f };
+            const float span = (proto.maxScale - proto.minScale) * proto.scaleRandomness;
+            const float yawSpan = 6.28318530718f * proto.rotationRandomness;
+            uint32_t seed = (t + 1u) * 2654435761u;
+            seed ^= seed >> 16;
+            seed *= 2246822519u;
+            inst.scaleSample = std::abs(span) > 1e-6f
+                ? std::clamp(0.5f + (packed.scale - (proto.minScale + proto.maxScale) * 0.5f) / span, 0.0f, 1.0f)
+                : float(seed & 65535u) / 65535.0f;
+            inst.yawSample = yawSpan > 1e-6f
+                ? std::clamp(packed.rotationY / yawSpan, 0.0f, 1.0f)
+                : float(seed >> 16) / 65535.0f;
+        }
         inst.prototypeIndex = packed.prototypeIndex;
         inst.verticalOffset = packed.verticalOffset;
         asset->m_TreeInstances[t] = inst;
     }
 
+    asset->MarkTreesDirty();
     asset->RebuildDependencies();
     asset->MarkAllHeightsDirty();
     asset->MarkAllHolesDirty();

@@ -15,6 +15,7 @@ public:
     virtual void Undo() = 0;
     virtual std::string GetName() const = 0;
     virtual void SetScene(Scene* scene) {}
+    virtual bool MergeWith(Command&) { return false; }
 };
 
 class CompoundCommand : public Command

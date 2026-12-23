@@ -1,168 +1,45 @@
 ﻿#include "editorpch.h"
-#include "TerrainFolliageTool.h"
-#include "TerrainDistributionTool.h"
+#include "TerrainFoliageUI.h"
+#include "Render/PreviewRenderer.h"
 #include "TerrainBrushController.h"
-#include "InspectorUIUtils.h"
+#include "GUI/Panels/Inspector/InspectorUIUtils.h"
 #include "GUI/Style.h"
 #include "ImGui/imgui.h"
 #include "Asset/AssetManager.h"
-#include "Commands/CommandHistory.h"
-#include "Commands/TerrainCommands.h"
 #include <algorithm>
 #include <cmath>
-#include <random>
+#include <string_view>
 
 namespace rv {
-void TerrainFolliageTool::ApplyFolliageDab(TerrainAsset& asset,
-                   const glm::vec3& centerLocal,
-                   float localRadius,
-                   float dt,
-                   bool shiftDown)
-{
-    const uint32_t res = asset.GetGrassResolution();
-    if (res == 0 || asset.GetGrassPrototypes().empty() || localRadius <= 1e-4f)
-        return;
-
-    const size_t protoIdx = std::min(static_cast<size_t>(std::max(0, TerrainBrushController::GetToolState().selectedFolliageProto)),
-                                     asset.GetGrassPrototypes().size() - 1);
-
-    const BrushDabSampler sampler = TerrainBrushController::MakeBrushDabSampler(localRadius);
-    const float boundRadius = (sampler.mask != nullptr) ? (localRadius * 1.41421356f) : localRadius;
-
-    glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - boundRadius, centerLocal.z - boundRadius);
-    glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + boundRadius, centerLocal.z + boundRadius);
-
-    uint32_t minX = static_cast<uint32_t>(std::clamp(std::floor(minUV.x * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
-    uint32_t minZ = static_cast<uint32_t>(std::clamp(std::floor(minUV.y * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
-    uint32_t maxX = static_cast<uint32_t>(std::clamp(std::ceil(maxUV.x * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
-    uint32_t maxZ = static_cast<uint32_t>(std::clamp(std::ceil(maxUV.y * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
-
-    auto& density = asset.GetGrassDensityMapMutable(protoIdx);
-    const float desired = shiftDown ? 0.0f : TerrainBrushController::GetToolState().folliageTargetDensity;
-
-    for (uint32_t z = minZ; z <= maxZ; ++z)
-    {
-        float v = (res > 1) ? (static_cast<float>(z) / static_cast<float>(res - 1)) : 0.5f;
-        for (uint32_t x = minX; x <= maxX; ++x)
-        {
-            float u = (res > 1) ? (static_cast<float>(x) / static_cast<float>(res - 1)) : 0.5f;
-            glm::vec2 p = asset.UVToLocalXZ(u, v);
-            float w = sampler.Sample(p.x - centerLocal.x, p.y - centerLocal.z);
-            if (w <= 0.0f)
-                continue;
-
-            size_t idx = static_cast<size_t>(z) * res + x;
-            float cur = static_cast<float>(density[idx]) / 255.0f;
-            float alpha = std::clamp(w * TerrainBrushController::GetToolState().brushStrength * dt * 12.0f, 0.0f, 1.0f);
-            float next = glm::mix(cur, desired, alpha);
-            density[idx] = static_cast<uint8_t>(std::clamp(std::round(next * 255.0f), 0.0f, 255.0f));
-        }
-    }
-
-    asset.MarkGrassDirty();
-    TerrainBrushController::GetActiveStroke().folliageRect.Expand(minX, minZ, maxX, maxZ);
-}
-
-void TerrainFolliageTool::ApplyPropDab(TerrainAsset& asset,
-                  const glm::vec3& centerLocal,
-                  float localRadius,
-                  bool shiftDown)
-{
-    if (asset.GetTreePrototypes().empty() || localRadius <= 1e-4f)
-        return;
-
-    const uint32_t protoIdx = static_cast<uint32_t>(std::clamp(
-        TerrainBrushController::GetToolState().selectedPropProto, 0, static_cast<int>(asset.GetTreePrototypes().size()) - 1));
-    const auto& proto = asset.GetTreePrototypes()[protoIdx];
-
-    auto& instances = asset.GetTreeInstancesMutable();
-    const float radiusSq = localRadius * localRadius;
-
-    if (shiftDown)
-    {
-        size_t beforeCount = instances.size();
-        instances.erase(std::remove_if(instances.begin(), instances.end(), [&](const TerrainTreeInstance& inst) {
-            glm::vec2 instXZ = asset.UVToLocalXZ(inst.normalizedXZ.x, inst.normalizedXZ.y);
-            glm::vec2 d = instXZ - glm::vec2(centerLocal.x, centerLocal.z);
-            return glm::dot(d, d) <= radiusSq;
-        }), instances.end());
-
-        if (instances.size() != beforeCount)
-        {
-            asset.MarkTreesDirty();
-            TerrainBrushController::GetActiveStroke().propsModified = true;
-        }
-        return;
-    }
-
-    std::uniform_real_distribution<float> unitDist(0.0f, 1.0f);
-    const float minSpacingSq = TerrainBrushController::GetToolState().propMinSpacing * TerrainBrushController::GetToolState().propMinSpacing;
-    const int attempts = std::max(1, TerrainBrushController::GetToolState().propBrushDensity);
-    bool addedAny = false;
-
-    for (int i = 0; i < attempts; ++i)
-    {
-        float r = std::sqrt(unitDist(TerrainBrushController::GetRng())) * localRadius;
-        float angle = unitDist(TerrainBrushController::GetRng()) * 6.28318530718f;
-        glm::vec2 candidateXZ(centerLocal.x + std::cos(angle) * r,
-                              centerLocal.z + std::sin(angle) * r);
-
-        glm::vec2 uv = asset.LocalXZToUV(candidateXZ.x, candidateXZ.y);
-        if (uv.x < 0.0f || uv.x > 1.0f || uv.y < 0.0f || uv.y > 1.0f)
-            continue;
-        if (asset.IsHoleAtUV(uv.x, uv.y))
-            continue;
-
-        bool tooClose = false;
-        for (const auto& existing : instances)
-        {
-            glm::vec2 exXZ = asset.UVToLocalXZ(existing.normalizedXZ.x, existing.normalizedXZ.y);
-            glm::vec2 diff = exXZ - candidateXZ;
-            if (glm::dot(diff, diff) < minSpacingSq)
-            {
-                tooClose = true;
-                break;
-            }
-        }
-        if (tooClose)
-            continue;
-
-        TerrainTreeInstance inst;
-        inst.normalizedXZ = uv;
-        inst.prototypeIndex = protoIdx;
-        const float rotRand = std::clamp(proto.rotationRandomness, 0.0f, 1.0f);
-        inst.rotationY = (rotRand > 0.001f) ? (unitDist(TerrainBrushController::GetRng()) * 6.28318530718f * rotRand) : 0.0f;
-        const float minS = std::min(proto.minScale, proto.maxScale);
-        const float maxS = std::max(proto.minScale, proto.maxScale);
-        const float midS = 0.5f * (minS + maxS);
-        const float sampledS = glm::mix(minS, maxS, unitDist(TerrainBrushController::GetRng()));
-        inst.scale = glm::mix(midS, sampledS, std::clamp(proto.scaleRandomness, 0.0f, 1.0f));
-        inst.verticalOffset = 0.0f;
-
-        instances.push_back(inst);
-        addedAny = true;
-    }
-
-    if (addedAny)
-    {
-        asset.MarkTreesDirty();
-        TerrainBrushController::GetActiveStroke().propsModified = true;
-    }
-}
 
 namespace {
 
+std::string PrototypeLabel(std::string_view name, std::string_view oldLabel, std::string_view newLabel)
+{
+    if (name == oldLabel)
+        return std::string(newLabel);
+    if (name.starts_with(oldLabel) && name.size() > oldLabel.size() + 1 && name[oldLabel.size()] == ' ')
+    {
+        const auto index = name.substr(oldLabel.size() + 1);
+        if (std::all_of(index.begin(), index.end(), [](char c) { return c >= '0' && c <= '9'; }))
+            return std::string(newLabel) + " " + std::string(index);
+    }
+    return std::string(name);
+}
+
 template<typename Prototypes>
-void DrawPrototypePicker(const Prototypes& prototypes, int& selected)
+void DrawPrototypePicker(const Prototypes& prototypes, int& selected, std::string_view oldLabel, std::string_view newLabel)
 {
     selected = std::clamp(selected, 0, static_cast<int>(prototypes.size()) - 1);
+    const std::string preview = PrototypeLabel(prototypes[selected].name, oldLabel, newLabel);
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::BeginCombo("##Prototype", prototypes[selected].name.c_str()))
+    if (ImGui::BeginCombo("##Prototype", preview.c_str()))
     {
         for (int i = 0; i < static_cast<int>(prototypes.size()); ++i)
         {
             ImGui::PushID(i);
-            if (ImGui::Selectable(prototypes[i].name.c_str(), selected == i))
+            const std::string label = PrototypeLabel(prototypes[i].name, oldLabel, newLabel);
+            if (ImGui::Selectable(label.c_str(), selected == i))
                 selected = i;
             if (selected == i)
                 ImGui::SetItemDefaultFocus();
@@ -174,20 +51,20 @@ void DrawPrototypePicker(const Prototypes& prototypes, int& selected)
 
 }
 
-void TerrainFolliageTool::DrawFolliageBrush()
+void TerrainFoliageUI::DrawFolliageBrush()
 {
     TerrainBrushController::DrawCommonBrushSettings();
 
     if (UI::BeginPropertyTable("FolliageBrushExtra"))
     {
         UI::PropertyLabel("Target Density");
-        ImGui::DragFloat("##FolliageTargetD", &TerrainBrushController::GetToolState().folliageTargetDensity, 0.01f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("##FolliageTargetD", &TerrainBrush::GetToolState().folliageTargetDensity, 0.01f, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         UI::EndPropertyTable();
     }
     TerrainBrushController::DrawBrushMask();
 }
 
-void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
+void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
 {
     const auto& protos = asset.GetGrassPrototypes();
     ImGui::BeginDisabled(protos.size() >= MAX_TERRAIN_GRASS_PROTOTYPES);
@@ -195,7 +72,7 @@ void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& ass
     {
         TerrainGrassPrototype proto;
         proto.name = "Folliage " + std::to_string(protos.size());
-        TerrainBrushController::GetToolState().selectedFolliageProto = static_cast<int>(asset.AddGrassPrototype(proto));
+        TerrainBrush::GetToolState().selectedFolliageProto = static_cast<int>(asset.AddGrassPrototype(proto));
         scene.SetDirty(true);
     }
     ImGui::EndDisabled();
@@ -206,7 +83,7 @@ void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& ass
         return;
     }
 
-    auto& selected = TerrainBrushController::GetToolState().selectedFolliageProto;
+    auto& selected = TerrainBrush::GetToolState().selectedFolliageProto;
     ImGui::SameLine();
     if (ImGui::Button("Actions"))
         ImGui::OpenPopup("PrototypeActions");
@@ -219,30 +96,15 @@ void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& ass
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    DrawPrototypePicker(protos, selected);
+    DrawPrototypePicker(protos, selected, "Grass", "Folliage");
 
     if (fillPrototype)
-    {
-        const uint32_t res = asset.GetGrassResolution();
-        if (res > 0)
-        {
-            TerrainDirtyRect fullRect{ 0, 0, res - 1, res - 1, true };
-            auto before = asset.GetGrassDensityMap(TerrainBrushController::GetToolState().selectedFolliageProto);
-            auto& dst = asset.GetGrassDensityMapMutable(TerrainBrushController::GetToolState().selectedFolliageProto);
-            uint8_t fillVal = static_cast<uint8_t>(std::clamp(std::round(TerrainBrushController::GetToolState().folliageTargetDensity * 255.0f), 0.0f, 255.0f));
-            std::fill(dst.begin(), dst.end(), fillVal);
-            asset.MarkGrassDirty();
-
-            CommandHistory::Get().Execute(std::make_unique<TerrainFolliageStrokeCommand>(
-                asset.GetUUID(), static_cast<size_t>(TerrainBrushController::GetToolState().selectedFolliageProto), fullRect,
-                std::move(before), dst, "Fill Folliage Prototype"));
-            scene.SetDirty(true);
-        }
-    }
+        TerrainBrush::FillFoliage(scene, asset, selected);
     if (removePrototype)
     {
-        asset.RemoveGrassPrototype(static_cast<size_t>(TerrainBrushController::GetToolState().selectedFolliageProto));
-        TerrainBrushController::GetToolState().selectedFolliageProto = std::max(0, TerrainBrushController::GetToolState().selectedFolliageProto - 1);
+        const auto prototype = static_cast<size_t>(selected);
+        asset.RemoveGrassPrototype(prototype);
+        TerrainBrush::GetToolState().selectedFolliageProto = std::max(0, TerrainBrush::GetToolState().selectedFolliageProto - 1);
         asset.RebuildDependencies();
         scene.SetDirty(true);
         return;
@@ -258,7 +120,8 @@ void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& ass
             {
                 UI::PropertyLabel("Name");
                 char nameBuf[64]{};
-                std::snprintf(nameBuf, sizeof(nameBuf), "%s", proto.name.c_str());
+                const std::string label = PrototypeLabel(proto.name, "Grass", "Folliage");
+                std::snprintf(nameBuf, sizeof(nameBuf), "%s", label.c_str());
                 if (ImGui::InputText("##FolliageName", nameBuf, sizeof(nameBuf)))
                 {
                     proto.name = nameBuf;
@@ -354,11 +217,6 @@ void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& ass
             }
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Generate"))
-        {
-            TerrainDistributionTool::DrawFolliage(scene, asset, static_cast<size_t>(selected));
-            ImGui::EndTabItem();
-        }
         ImGui::EndTabBar();
     }
     if (changed)
@@ -369,27 +227,54 @@ void TerrainFolliageTool::DrawFolliagePrototypes(Scene& scene, TerrainAsset& ass
     }
 }
 
-void TerrainFolliageTool::DrawPropBrush()
+void TerrainFoliageUI::DrawPropBrush()
 {
+    auto& state = TerrainBrush::GetToolState();
+    ImGui::Checkbox("Single Prop", &state.singleProp);
+    if (state.singleProp)
+    {
+        ImGui::TextWrapped("Click to place. Shift-click removes the nearest selected prop within the erase radius.");
+        ImGui::SliderFloat("Erase Radius", &state.brushRadius, 0.5f, 150.0f, "%.1f m");
+        return;
+    }
     if (UI::BeginPropertyTable("PropBrushTable"))
     {
         UI::PropertyLabel("Radius");
-        ImGui::DragFloat("##PropBrushRadius", &TerrainBrushController::GetToolState().brushRadius, 0.25f, 0.5f, 150.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("##PropBrushRadius", &TerrainBrush::GetToolState().brushRadius, 0.25f, 0.5f, 150.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
 
         UI::PropertyLabel("Instances");
-        ImGui::DragInt("##PropBrushCount", &TerrainBrushController::GetToolState().propBrushDensity, 0.15f, 1, 25, "%d", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragInt("##PropBrushCount", &TerrainBrush::GetToolState().propBrushDensity, 0.15f, 1, 25, "%d", ImGuiSliderFlags_AlwaysClamp);
 
         UI::PropertyLabel("Min Spacing");
-        ImGui::DragFloat("##PropSpacing", &TerrainBrushController::GetToolState().propMinSpacing, 0.05f, 0.2f, 30.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("##PropSpacing", &TerrainBrush::GetToolState().propMinSpacing, 0.05f, 0.2f, 30.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
 
         UI::PropertyLabel("Stroke Spacing");
-        ImGui::DragFloat("##PropStrokeSpacing", &TerrainBrushController::GetToolState().brushSpacing, 0.01f, 0.05f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::DragFloat("##PropStrokeSpacing", &TerrainBrush::GetToolState().brushSpacing, 0.01f, 0.05f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         UI::EndPropertyTable();
     }
     ImGui::TextWrapped("Hold Shift while brushing to erase props.");
 }
 
-void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
+namespace {
+AssetUUID pendingPhysicsAsset = AssetUUID::Invalid();
+size_t pendingPhysicsPrototype = 0;
+
+void CommitPendingPropPhysics()
+{
+    if (!pendingPhysicsAsset.IsValid()) return;
+    if (auto asset = AssetManager::Get().GetAssetIfLoaded<TerrainAsset>(pendingPhysicsAsset))
+        asset->MarkTreePhysicsDirty(pendingPhysicsPrototype);
+    pendingPhysicsAsset = AssetUUID::Invalid();
+}
+}
+
+void TerrainFoliageUI::FlushPropPhysics()
+{
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        CommitPendingPropPhysics();
+}
+
+void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
 {
     auto& protos = asset.GetTreePrototypesMutable();
     ImGui::BeginDisabled(protos.size() >= MAX_TERRAIN_TREE_PROTOTYPES);
@@ -397,7 +282,7 @@ void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
     {
         TerrainTreePrototype proto;
         proto.name = "Prop " + std::to_string(protos.size());
-        TerrainBrushController::GetToolState().selectedPropProto = static_cast<int>(asset.AddTreePrototype(proto));
+        TerrainBrush::GetToolState().selectedPropProto = static_cast<int>(asset.AddTreePrototype(proto));
         scene.SetDirty(true);
     }
     ImGui::EndDisabled();
@@ -408,7 +293,7 @@ void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
         return;
     }
 
-    auto& selected = TerrainBrushController::GetToolState().selectedPropProto;
+    auto& selected = TerrainBrush::GetToolState().selectedPropProto;
     ImGui::SameLine();
     if (ImGui::Button("Actions"))
         ImGui::OpenPopup("PrototypeActions");
@@ -423,67 +308,37 @@ void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    DrawPrototypePicker(protos, selected);
+    DrawPrototypePicker(protos, selected, "Tree", "Prop");
     TerrainTreePrototype& proto = protos[selected];
+    const bool prefab = proto.prefabUUID.IsValid();
+    const auto source = prefab ? proto.prefabUUID : proto.meshUUID;
+    if (source.IsValid())
+    {
+        const GLuint preview = PreviewRenderer::Get().GetPropPreview(source, prefab);
+        if (preview)
+            ImGui::Image(static_cast<ImTextureID>(preview), ImVec2(128, 128));
+        else
+            ImGui::TextDisabled("Preview unavailable");
+    }
     ImGui::TextDisabled("%zu props placed", asset.GetTreeInstances().size());
 
     if (clearInstances)
-    {
-        auto before = asset.GetTreeInstances();
-        auto& instances = asset.GetTreeInstancesMutable();
-        const uint32_t targetIdx = static_cast<uint32_t>(TerrainBrushController::GetToolState().selectedPropProto);
-        instances.erase(std::remove_if(instances.begin(), instances.end(), [&](const TerrainTreeInstance& inst) {
-            return inst.prototypeIndex == targetIdx;
-        }), instances.end());
-        if (instances.size() != before.size())
-        {
-            asset.MarkTreesDirty();
-            CommandHistory::Get().Execute(std::make_unique<TerrainPropStrokeCommand>(
-                asset.GetUUID(), std::move(before), instances, "Clear Prop Prototype Instances"));
-            scene.SetDirty(true);
-        }
-    }
+        TerrainBrush::ClearProps(scene, asset, selected);
     if (removePrototype)
     {
-        asset.RemoveTreePrototype(static_cast<size_t>(TerrainBrushController::GetToolState().selectedPropProto));
-        TerrainBrushController::GetToolState().selectedPropProto = std::max(0, TerrainBrushController::GetToolState().selectedPropProto - 1);
+        const auto prototype = static_cast<size_t>(selected);
+        asset.RemoveTreePrototype(prototype);
+        TerrainBrush::GetToolState().selectedPropProto = std::max(0, TerrainBrush::GetToolState().selectedPropProto - 1);
         asset.RebuildDependencies();
         scene.SetDirty(true);
         return;
     }
 
     if (rerandomize)
-    {
-        auto before = asset.GetTreeInstances();
-        auto& instances = asset.GetTreeInstancesMutable();
-        const uint32_t targetIdx = static_cast<uint32_t>(TerrainBrushController::GetToolState().selectedPropProto);
-        std::uniform_real_distribution<float> unitDist(0.0f, 1.0f);
-        const float rotRand = std::clamp(proto.rotationRandomness, 0.0f, 1.0f);
-        const float minS = std::min(proto.minScale, proto.maxScale);
-        const float maxS = std::max(proto.minScale, proto.maxScale);
-        const float midS = 0.5f * (minS + maxS);
-        const float scaleRand = std::clamp(proto.scaleRandomness, 0.0f, 1.0f);
-
-        bool anyUpdated = false;
-        for (auto& inst : instances)
-        {
-            if (inst.prototypeIndex != targetIdx)
-                continue;
-            inst.rotationY = (rotRand > 0.001f) ? (unitDist(TerrainBrushController::GetRng()) * 6.28318530718f * rotRand) : 0.0f;
-            const float sampledS = glm::mix(minS, maxS, unitDist(TerrainBrushController::GetRng()));
-            inst.scale = glm::mix(midS, sampledS, scaleRand);
-            anyUpdated = true;
-        }
-        if (anyUpdated)
-        {
-            asset.MarkTreesDirty();
-            CommandHistory::Get().Execute(std::make_unique<TerrainPropStrokeCommand>(
-                asset.GetUUID(), std::move(before), instances, "Re-randomize Placed Props"));
-            scene.SetDirty(true);
-        }
-    }
+        TerrainBrush::RandomizeProps(scene, asset, selected);
 
     bool changed = false;
+    const auto previous = proto;
     if (ImGui::BeginTabBar("PropPrototype", ImGuiTabBarFlags_FittingPolicyScroll))
     {
         if (ImGui::BeginTabItem("Source"))
@@ -492,7 +347,8 @@ void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
             {
                 UI::PropertyLabel("Name");
                 char nameBuf[64]{};
-                std::snprintf(nameBuf, sizeof(nameBuf), "%s", proto.name.c_str());
+                const std::string label = PrototypeLabel(proto.name, "Tree", "Prop");
+                std::snprintf(nameBuf, sizeof(nameBuf), "%s", label.c_str());
                 if (ImGui::InputText("##PropName", nameBuf, sizeof(nameBuf)))
                 {
                     proto.name = nameBuf;
@@ -515,21 +371,36 @@ void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
         {
             if (UI::BeginPropertyTable("PropPlacement"))
             {
+                UI::PropertyLabel("Y Offset");
+                changed |= ImGui::DragFloat("##PropYOffset", &proto.yOffset, 0.01f, -100, 100, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+                UI::PropertyLabel("Y Scale");
+                changed |= ImGui::DragFloat("##PropYScale", &proto.yScale, 0.01f, 0.01f, 20, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
                 UI::PropertyLabel("Scale Range");
-                changed |= ImGui::DragFloatRange2("##PropScale", &proto.minScale, &proto.maxScale, 0.02f, 0.05f, 20.0f, "%.2f", "%.2f");
+                changed |= ImGui::DragFloatRange2("##PropScale", &proto.minScale, &proto.maxScale, 0.02f, 0.05f, 20.0f, "%.2f", "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
                 UI::PropertyLabel("Scale Randomness");
-                changed |= ImGui::SliderFloat("##PropScaleRand", &proto.scaleRandomness, 0.0f, 1.0f, "%.2f");
+                changed |= ImGui::SliderFloat("##PropScaleRand", &proto.scaleRandomness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+
+                UI::PropertyLabel("Rotation Axes");
+                int axes = proto.fullRotation ? 1 : 0;
+                if (ImGui::Combo("##PropRotationAxes", &axes, "Y Only\0All Axes\0"))
+                {
+                    proto.fullRotation = axes == 1;
+                    changed = true;
+                }
 
                 UI::PropertyLabel("Rotation Randomness");
-                if (ImGui::SliderFloat("##PropRotRand", &proto.rotationRandomness, 0.0f, 1.0f, "%.2f"))
+                if (ImGui::SliderFloat("##PropRotRand", &proto.rotationRandomness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
                 {
                     proto.randomYaw = (proto.rotationRandomness > 0.001f);
                     changed = true;
                 }
 
-                UI::PropertyLabel("Tilt Randomness");
-                changed |= ImGui::SliderFloat("##PropTiltRand", &proto.tiltRandomness, 0.0f, 1.0f, "%.2f");
+                if (!proto.fullRotation)
+                {
+                    UI::PropertyLabel("Tilt Randomness");
+                    changed |= ImGui::SliderFloat("##PropTiltRand", &proto.tiltRandomness, 0.0f, 1.0f, "%.2f");
+                }
 
                 UI::PropertyLabel("Max Cull Distance");
                 changed |= ImGui::SliderFloat("##PropDist", &proto.maxDistance, 20.0f, 2500.0f, "%.0f m");
@@ -580,20 +451,51 @@ void TerrainFolliageTool::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
             }
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Generate"))
-        {
-            TerrainDistributionTool::DrawProps(scene, asset, static_cast<size_t>(selected));
-            ImGui::EndTabItem();
-        }
         ImGui::EndTabBar();
     }
     if (changed)
     {
-        asset.RebuildDependencies();
-        asset.MarkTreesDirty();
+        const bool sourceChanged = previous.prefabUUID != proto.prefabUUID ||
+            previous.meshUUID != proto.meshUUID || previous.materialUUID != proto.materialUUID;
+        const bool transformChanged = previous.yOffset != proto.yOffset || previous.yScale != proto.yScale ||
+            previous.minScale != proto.minScale || previous.maxScale != proto.maxScale ||
+            previous.scaleRandomness != proto.scaleRandomness || previous.rotationRandomness != proto.rotationRandomness ||
+            previous.fullRotation != proto.fullRotation || previous.tiltRandomness != proto.tiltRandomness ||
+            previous.alignToNormal != proto.alignToNormal;
+        const bool colliderChanged = previous.colliderMode != proto.colliderMode ||
+            previous.colliderRadius != proto.colliderRadius || previous.colliderHalfHeight != proto.colliderHalfHeight ||
+            previous.colliderOffset != proto.colliderOffset;
+        if (sourceChanged)
+        {
+            asset.RebuildDependencies();
+            if (previous.prefabUUID != proto.prefabUUID)
+                asset.MarkTreeSourcesDirty();
+            else
+                asset.MarkTreeMaterialsDirty();
+        }
+        else
+        {
+            asset.SetAssetDirty(true);
+            if (transformChanged)
+                asset.MarkTreeTransformDirty(selected);
+            else if (previous.maxDistance != proto.maxDistance || previous.castShadows != proto.castShadows)
+                asset.MarkTreeAppearanceDirty();
+
+            if (colliderChanged || (transformChanged && proto.hasCollider))
+            {
+                if (pendingPhysicsAsset != asset.GetUUID() || pendingPhysicsPrototype != static_cast<size_t>(selected))
+                    CommitPendingPropPhysics();
+                if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+                {
+                    pendingPhysicsAsset = asset.GetUUID();
+                    pendingPhysicsPrototype = static_cast<size_t>(selected);
+                }
+                else
+                    asset.MarkTreePhysicsDirty(selected);
+            }
+        }
         scene.SetDirty(true);
     }
 }
 
-} // namespace rv
-
+}

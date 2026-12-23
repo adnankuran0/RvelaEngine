@@ -17,6 +17,17 @@ constexpr size_t MAX_TERRAIN_LAYERS = 8;
 constexpr size_t MAX_TERRAIN_GRASS_PROTOTYPES = 16;
 constexpr size_t MAX_TERRAIN_TREE_PROTOTYPES = 32;
 
+constexpr uint32_t TREE_GRID_SIDE = 8;
+constexpr uint32_t TREE_GRID_COUNT = TREE_GRID_SIDE * TREE_GRID_SIDE;
+
+struct TerrainTreeCell
+{
+    std::vector<uint32_t> indices;
+    std::array<uint32_t, MAX_TERRAIN_TREE_PROTOTYPES> counts{};
+    uint64_t renderRevision = 1;
+    uint64_t physicsRevision = 1;
+};
+
 struct TerrainDirtyRect
 {
     uint32_t minX = 0;
@@ -140,12 +151,15 @@ struct TerrainTreePrototype
 
     float minScale = 0.85f;
     float maxScale = 1.15f;
+    float yOffset = 0.0f;
+    float yScale = 1.0f;
     float scaleRandomness = 1.0f;
     float maxDistance = 350.0f;
 
     float rotationRandomness = 1.0f;
     float tiltRandomness = 0.0f;
     bool randomYaw = true;
+    bool fullRotation = false;
     bool alignToNormal = false;
     bool castShadows = true;
 
@@ -163,8 +177,20 @@ struct TerrainTreePrototype
 struct TerrainTreeInstance
 {
     glm::vec2 normalizedXZ{ 0.5f, 0.5f };
-    float rotationY = 0.0f;
-    float scale = 1.0f;
+    float yawSample = 0.0f;
+    float scaleSample = 0.5f;
+    glm::vec2 orientationSample{ 0.5f, 0.5f };
+
+    float Scale(const TerrainTreePrototype& proto) const
+    {
+        return glm::mix(proto.minScale, proto.maxScale, glm::mix(0.5f, scaleSample, proto.scaleRandomness));
+    }
+
+    float Yaw(const TerrainTreePrototype& proto) const
+    {
+        return yawSample * 6.28318530718f * proto.rotationRandomness;
+    }
+
     uint32_t prototypeIndex = 0;
     float verticalOffset = 0.0f;
 };
@@ -253,6 +279,8 @@ public:
 
     float SampleNormalizedHeight(float u, float v) const;
     float GetLocalHeightAt(float localX, float localZ) const;
+    glm::mat4 GetTreeLocalMatrix(const TerrainTreePrototype& proto, const TerrainTreeInstance& inst) const;
+    glm::mat3 GetTreeRotation(const TerrainTreePrototype& proto, const TerrainTreeInstance& inst) const;
     glm::vec3 GetLocalNormalAt(float localX, float localZ) const;
     int GetDominantLayerAtUV(float u, float v) const;
     int GetDominantLayerAtLocal(float localX, float localZ) const;
@@ -273,7 +301,19 @@ public:
     void MarkAllSplatsDirty();
     void MarkLayersDirty() { ++m_LayerRevision; m_AssetDirty = true; }
     void MarkGrassDirty() { ++m_GrassRevision; m_AssetDirty = true; }
-    void MarkTreesDirty() { ++m_TreeRevision; m_AssetDirty = true; }
+    void MarkTreesDirty();
+    void InsertTree(size_t index, const TerrainTreeInstance& instance);
+    void EraseTree(size_t index);
+    void MarkTreeAppearanceDirty() { ++m_TreeRevision; m_AssetDirty = true; }
+    void MarkTreeTransformDirty(size_t prototype);
+    void MarkTreePhysicsDirty(size_t prototype);
+    void MarkTreeSourcesDirty();
+    void MarkTreeMaterialsDirty() { ++m_TreeSourceRevision; MarkTreeAppearanceDirty(); }
+    uint64_t GetTreeShapeRevision() const { return m_TreeShapeRevision; }
+    uint64_t GetTreeSourceRevision() const { return m_TreeSourceRevision; }
+    uint64_t GetTreePhysicsRevision() const { return m_TreePhysicsRevision; }
+    const auto& GetTreeCells() const { return m_TreeCells; }
+    static uint32_t TreeCellAxis(float uv);
 
     uint64_t GetHeightRevision() const { return m_HeightRevision; }
     uint64_t GetHoleRevision() const { return m_HoleRevision; }
@@ -348,6 +388,13 @@ private:
     uint64_t m_SplatRevision = 1;
     uint64_t m_LayerRevision = 1;
     uint64_t m_GrassRevision = 1;
+    void IndexTree(uint32_t index);
+    void SwapTrees(uint32_t a, uint32_t b);
+    std::array<TerrainTreeCell, TREE_GRID_COUNT> m_TreeCells{};
+    std::vector<uint32_t> m_TreeSlots;
+    uint64_t m_TreeShapeRevision = 1;
+    uint64_t m_TreeSourceRevision = 1;
+    uint64_t m_TreePhysicsRevision = 1;
     uint64_t m_TreeRevision = 1;
 
     TerrainDirtyRect m_RenderHeightDirtyRect;

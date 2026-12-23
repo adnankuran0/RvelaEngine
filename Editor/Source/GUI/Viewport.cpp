@@ -45,7 +45,7 @@
 #include "Scene/Components/TagComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TerrainColliderComponent.h"
-#include "Panels/Inspector/TerrainBrushController.h"
+#include "GUI/Panels/Terrain/TerrainBrushController.h"
 #include "Scene/SceneSerializer.h"
 #include "Commands/ComponentCommands.h"
 #include "Script/ScriptPropertyRegistry.h"
@@ -75,7 +75,7 @@ bool Viewport::ContainsPoint(const glm::vec2& point) const
 void Viewport::SetGizmoOperation(ImGuizmo::OPERATION operation)
 {
     m_CurrentGizmoOperation = operation;
-    TerrainBrushController::GetToolState().activeTab = TerrainToolTab::None;
+    TerrainBrush::GetToolState().activeTab = TerrainToolTab::None;
 }
 
 void Viewport::Draw(Engine* engine, bool orbitDragActive, entt::entity terrainBrushTarget)

@@ -6,10 +6,9 @@
 
 namespace rv {
 
-class TerrainPaintTool
+class TerrainPaintUI
 {
 public:
-    static void ApplyDab(TerrainAsset& asset, const glm::vec3& centerLocal, float localRadius, float dt, bool invert);
     static void DrawBrush();
     static void DrawLayers(Scene& scene, TerrainAsset& asset);
 };

@@ -375,6 +375,18 @@ public:
 
     std::string GetName() const override { return m_Name; }
 
+    bool MergeWith(Command& next) override
+    {
+        auto* stroke = dynamic_cast<TerrainFolliageStrokeCommand*>(&next);
+        if (!stroke || stroke->m_TerrainUUID != m_TerrainUUID || stroke->m_PrototypeIndex != m_PrototypeIndex ||
+            stroke->m_Rect.minX != m_Rect.minX || stroke->m_Rect.minZ != m_Rect.minZ ||
+            stroke->m_Rect.maxX != m_Rect.maxX || stroke->m_Rect.maxZ != m_Rect.maxZ)
+            return false;
+
+        m_AfterDensity = std::move(stroke->m_AfterDensity);
+        return true;
+    }
+
 private:
     AssetUUID m_TerrainUUID;
     size_t m_PrototypeIndex = 0;
@@ -382,6 +394,45 @@ private:
     std::vector<uint8_t> m_BeforeDensity;
     std::vector<uint8_t> m_AfterDensity;
     std::string m_Name;
+};
+
+struct TerrainPropEdit
+{
+    size_t index;
+    TerrainTreeInstance instance;
+    bool added;
+};
+
+class TerrainPropBrushCommand final : public Command
+{
+public:
+    TerrainPropBrushCommand(AssetUUID uuid, std::vector<TerrainPropEdit> edits)
+        : m_UUID(uuid), m_Edits(std::move(edits)) {}
+
+    void Execute() override
+    {
+        if (auto asset = AssetManager::Get().GetAsset<TerrainAsset>(m_UUID))
+            for (const auto& edit : m_Edits)
+                Apply(*asset, edit, edit.added);
+    }
+
+    void Undo() override
+    {
+        if (auto asset = AssetManager::Get().GetAsset<TerrainAsset>(m_UUID))
+            for (auto it = m_Edits.rbegin(); it != m_Edits.rend(); ++it)
+                Apply(*asset, *it, !it->added);
+    }
+
+    std::string GetName() const override { return "Paint Terrain Props"; }
+
+private:
+    static void Apply(TerrainAsset& asset, const TerrainPropEdit& edit, bool add)
+    {
+        if (add) asset.InsertTree(edit.index, edit.instance);
+        else asset.EraseTree(edit.index);
+    }
+    AssetUUID m_UUID;
+    std::vector<TerrainPropEdit> m_Edits;
 };
 
 class TerrainPropStrokeCommand : public Command
@@ -416,6 +467,16 @@ public:
     }
 
     std::string GetName() const override { return m_Name; }
+
+    bool MergeWith(Command& next) override
+    {
+        auto* stroke = dynamic_cast<TerrainPropStrokeCommand*>(&next);
+        if (!stroke || stroke->m_TerrainUUID != m_TerrainUUID)
+            return false;
+
+        m_AfterInstances = std::move(stroke->m_AfterInstances);
+        return true;
+    }
 
 private:
     AssetUUID m_TerrainUUID;

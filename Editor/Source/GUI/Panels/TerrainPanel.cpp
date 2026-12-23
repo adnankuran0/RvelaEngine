@@ -1,10 +1,10 @@
 #include "editorpch.h"
 #include "TerrainPanel.h"
 #include "Inspector/InspectorUIUtils.h"
-#include "Inspector/TerrainBrushController.h"
-#include "Inspector/TerrainFolliageTool.h"
-#include "Inspector/TerrainPaintTool.h"
-#include "Inspector/TerrainSculptTool.h"
+#include "GUI/Panels/Terrain/TerrainBrushController.h"
+#include "GUI/Panels/Terrain/TerrainFoliageUI.h"
+#include "GUI/Panels/Terrain/TerrainPaintUI.h"
+#include "GUI/Panels/Terrain/TerrainSculptUI.h"
 #include "AssetImporters/TerrainSerializer.h"
 #include "Commands/CommandHistory.h"
 #include "Commands/TerrainCommands.h"
@@ -204,9 +204,10 @@ void TerrainPanel::OpenForTerrain(EntityUUID terrain)
 
 entt::entity TerrainPanel::Draw(Engine* engine)
 {
+    TerrainFoliageUI::FlushPropPhysics();
     if (!m_IsOpen)
     {
-        TerrainBrushController::GetToolState().activeTab = TerrainToolTab::None;
+        TerrainBrush::GetToolState().activeTab = TerrainToolTab::None;
         return entt::null;
     }
 
@@ -226,7 +227,7 @@ entt::entity TerrainPanel::Draw(Engine* engine)
 
 entt::entity TerrainPanel::DrawContents(Scene& scene)
 {
-    auto& tools = TerrainBrushController::GetToolState();
+    auto& tools = TerrainBrush::GetToolState();
     if (scene.GetState() != SceneState::EDIT)
     {
         tools.activeTab = TerrainToolTab::None;
@@ -318,14 +319,14 @@ entt::entity TerrainPanel::DrawContents(Scene& scene)
     const auto& terrain = view.get<TerrainComponent>(target);
     if (m_LastBrushTarget != m_Target || m_LastBrushAsset != terrain.terrainAssetUUID)
     {
-        TerrainBrushController::CommitBrushStroke(scene);
+        TerrainBrush::CommitBrushStroke(scene);
         tools.rampHasStart = false;
         m_LastBrushTarget = m_Target;
         m_LastBrushAsset = terrain.terrainAssetUUID;
     }
     else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
     {
-        TerrainBrushController::CommitBrushStroke(scene);
+        TerrainBrush::CommitBrushStroke(scene);
     }
 
     const Ref<TerrainAsset> asset = terrain.GetTerrainAsset();
@@ -384,18 +385,18 @@ void TerrainPanel::DrawWorkspace(Scene& scene, const Ref<TerrainAsset>& asset)
     const auto drawBrush = [&]() {
         switch (m_SelectedTool)
         {
-        case TerrainToolTab::Paint: TerrainPaintTool::DrawBrush(); break;
-        case TerrainToolTab::Folliage: TerrainFolliageTool::DrawFolliageBrush(); break;
-        case TerrainToolTab::Props: TerrainFolliageTool::DrawPropBrush(); break;
+        case TerrainToolTab::Paint: TerrainPaintUI::DrawBrush(); break;
+        case TerrainToolTab::Folliage: TerrainFoliageUI::DrawFolliageBrush(); break;
+        case TerrainToolTab::Props: TerrainFoliageUI::DrawPropBrush(); break;
         default: break;
         }
     };
     const auto drawDetails = [&]() {
         switch (m_SelectedTool)
         {
-        case TerrainToolTab::Paint: TerrainPaintTool::DrawLayers(scene, *asset); break;
-        case TerrainToolTab::Folliage: TerrainFolliageTool::DrawFolliagePrototypes(scene, *asset); break;
-        case TerrainToolTab::Props: TerrainFolliageTool::DrawPropPrototypes(scene, *asset); break;
+        case TerrainToolTab::Paint: TerrainPaintUI::DrawLayers(scene, *asset); break;
+        case TerrainToolTab::Folliage: TerrainFoliageUI::DrawFolliagePrototypes(scene, *asset); break;
+        case TerrainToolTab::Props: TerrainFoliageUI::DrawPropPrototypes(scene, *asset); break;
         default: break;
         }
     };
@@ -408,7 +409,7 @@ void TerrainPanel::DrawWorkspace(Scene& scene, const Ref<TerrainAsset>& asset)
         {
             if (m_SelectedTool == TerrainToolTab::Sculpt)
             {
-                TerrainSculptToolUI::DrawTab(*asset);
+                TerrainSculptUI::DrawTab(*asset);
             }
             else
             {

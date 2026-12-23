@@ -5,6 +5,8 @@
 
 namespace rv {
 
+class AssetUUID;
+
 class PreviewRenderer
 {
 public:
@@ -16,6 +18,7 @@ public:
     GLuint RenderMaterialPreview(const std::filesystem::path& path);
     GLuint RenderPrefabPreview(const std::filesystem::path& path);
 
+    GLuint GetPropPreview(const AssetUUID& uuid, bool prefab);
     void Shutdown();
 
 private:

@@ -1,18 +1,15 @@
-﻿#include "editorpch.h"
-#include "TerrainSculptTool.h"
-#include "TerrainBrushController.h"
-#include "InspectorUIUtils.h"
-#include "GUI/Style.h"
-#include "ImGui/imgui.h"
+#include "editorpch.h"
+#include "TerrainBrush.h"
 #include <algorithm>
 #include <cmath>
 
 namespace rv {
-void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
+
+void TerrainBrush::Sculpt(TerrainAsset& asset,
                     const glm::vec3& centerLocal,
                     float localRadius,
                     float dt,
-                    bool shiftDown)
+                    bool shiftDown, const BrushAlphaMask* mask)
 {
     const uint32_t res = asset.GetHeightResolution();
     const uint32_t quads = asset.GetQuadCountPerSide();
@@ -22,10 +19,10 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
     const float worldW = std::max(asset.GetWorldWidth(), 1e-3f);
     const float worldL = std::max(asset.GetWorldLength(), 1e-3f);
     const float maxH = std::max(asset.GetMaxHeight(), 1e-3f);
-    const BrushDabSampler sampler = TerrainBrushController::MakeBrushDabSampler(localRadius);
+    const BrushDabSampler sampler = MakeBrushDabSampler(localRadius, mask);
     const float boundRadius = (sampler.mask != nullptr) ? (localRadius * 1.41421356f) : localRadius;
 
-    if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Hole)
+    if (GetToolState().sculptTool == TerrainSculptTool::Hole)
     {
         glm::vec2 minUV = asset.LocalXZToUV(centerLocal.x - boundRadius, centerLocal.z - boundRadius);
         glm::vec2 maxUV = asset.LocalXZToUV(centerLocal.x + boundRadius, centerLocal.z + boundRadius);
@@ -60,24 +57,24 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
         if (modified)
         {
             asset.MarkHolesDirty(minX, minZ, maxX, maxZ);
-            TerrainBrushController::GetActiveStroke().holeRect.Expand(minX, minZ, maxX, maxZ);
+            GetActiveStroke().holeRect.Expand(minX, minZ, maxX, maxZ);
         }
         return;
     }
 
-    if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Ramp)
+    if (GetToolState().sculptTool == TerrainSculptTool::Ramp)
     {
-        if (!TerrainBrushController::GetToolState().rampHasStart)
+        if (!GetToolState().rampHasStart)
             return;
 
-        glm::vec2 startXZ(TerrainBrushController::GetToolState().rampStartLocal.x, TerrainBrushController::GetToolState().rampStartLocal.z);
+        glm::vec2 startXZ(GetToolState().rampStartLocal.x, GetToolState().rampStartLocal.z);
         glm::vec2 endXZ(centerLocal.x, centerLocal.z);
         glm::vec2 seg = endXZ - startXZ;
         float segLenSq = glm::dot(seg, seg);
         if (segLenSq < 1e-4f)
             return;
 
-        float startNormH = std::clamp(TerrainBrushController::GetToolState().rampStartLocal.y / maxH, 0.0f, 1.0f);
+        float startNormH = std::clamp(GetToolState().rampStartLocal.y / maxH, 0.0f, 1.0f);
         float endNormH = std::clamp(centerLocal.y / maxH, 0.0f, 1.0f);
 
         float minLocalX = std::min(startXZ.x, endXZ.x) - localRadius;
@@ -93,7 +90,7 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
         uint32_t maxX = static_cast<uint32_t>(std::clamp(std::ceil(maxUV.x * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
         uint32_t maxZ = static_cast<uint32_t>(std::clamp(std::ceil(maxUV.y * static_cast<float>(res - 1)), 0.0f, static_cast<float>(res - 1)));
 
-        const float blendRate = std::clamp(TerrainBrushController::GetToolState().brushStrength * dt * 8.0f, 0.0f, 1.0f);
+        const float blendRate = std::clamp(GetToolState().brushStrength * dt * 8.0f, 0.0f, 1.0f);
         for (uint32_t z = minZ; z <= maxZ; ++z)
         {
             float v = static_cast<float>(z) / static_cast<float>(res - 1);
@@ -104,7 +101,7 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
                 float projT = std::clamp(glm::dot(p - startXZ, seg) / segLenSq, 0.0f, 1.0f);
                 glm::vec2 closest = startXZ + seg * projT;
                 float dist = glm::length(p - closest);
-                float w = TerrainBrushController::ComputeFalloffWeight(dist, localRadius, TerrainBrushController::GetToolState().brushFalloff);
+                float w = ComputeFalloffWeight(dist, localRadius, GetToolState().brushFalloff);
                 if (w <= 0.0f)
                     continue;
 
@@ -114,7 +111,7 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
             }
         }
         asset.MarkHeightsDirty(minX, minZ, maxX, maxZ);
-        TerrainBrushController::GetActiveStroke().heightRect.Expand(minX, minZ, maxX, maxZ);
+        GetActiveStroke().heightRect.Expand(minX, minZ, maxX, maxZ);
         return;
     }
 
@@ -128,7 +125,7 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
 
     std::vector<float> smoothCopy;
     uint32_t smoothW = 0;
-    if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Smooth)
+    if (GetToolState().sculptTool == TerrainSculptTool::Smooth)
     {
         uint32_t sMinX = (minX > 0) ? (minX - 1) : 0;
         uint32_t sMinZ = (minZ > 0) ? (minZ - 1) : 0;
@@ -163,12 +160,12 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
             float curH = asset.GetNormalizedHeightTexel(x, z);
             float nextH = curH;
 
-            switch (TerrainBrushController::GetToolState().sculptTool)
+            switch (GetToolState().sculptTool)
             {
             case TerrainSculptTool::RaiseLower:
             {
                 float dir = shiftDown ? -1.0f : 1.0f;
-                float worldDelta = dir * TerrainBrushController::GetToolState().brushStrength * (localRadius * 0.6f + 4.0f) * dt;
+                float worldDelta = dir * GetToolState().brushStrength * (localRadius * 0.6f + 4.0f) * dt;
                 nextH = curH + (worldDelta / maxH) * w;
                 break;
             }
@@ -188,23 +185,23 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
                     }
                 }
                 float avg = (count > 0.0f) ? (sum / count) : curH;
-                float alpha = std::clamp(w * TerrainBrushController::GetToolState().brushStrength * dt * 10.0f, 0.0f, 1.0f);
+                float alpha = std::clamp(w * GetToolState().brushStrength * dt * 10.0f, 0.0f, 1.0f);
                 nextH = glm::mix(curH, avg, alpha);
                 break;
             }
             case TerrainSculptTool::Flatten:
             {
-                float alpha = std::clamp(w * TerrainBrushController::GetToolState().brushStrength * dt * 10.0f, 0.0f, 1.0f);
-                nextH = glm::mix(curH, TerrainBrushController::GetToolState().flattenTargetNormHeight, alpha);
+                float alpha = std::clamp(w * GetToolState().brushStrength * dt * 10.0f, 0.0f, 1.0f);
+                nextH = glm::mix(curH, GetToolState().flattenTargetNormHeight, alpha);
                 break;
             }
             case TerrainSculptTool::Noise:
             {
                 float dir = shiftDown ? -1.0f : 1.0f;
-                float n = TerrainBrushController::FBMNoise2D((p.x + worldW * 0.5f) * TerrainBrushController::GetToolState().noiseFrequency,
-                                     (p.y + worldL * 0.5f) * TerrainBrushController::GetToolState().noiseFrequency,
-                                     TerrainBrushController::GetToolState().noiseSeed);
-                float worldDelta = dir * n * TerrainBrushController::GetToolState().brushStrength * (localRadius * 0.5f + 3.0f) * dt;
+                float n = FBMNoise2D((p.x + worldW * 0.5f) * GetToolState().noiseFrequency,
+                                     (p.y + worldL * 0.5f) * GetToolState().noiseFrequency,
+                                     GetToolState().noiseSeed);
+                float worldDelta = dir * n * GetToolState().brushStrength * (localRadius * 0.5f + 3.0f) * dt;
                 nextH = curH + (worldDelta / maxH) * w;
                 break;
             }
@@ -217,91 +214,8 @@ void TerrainSculptToolUI::ApplyDab(TerrainAsset& asset,
     }
 
     asset.MarkHeightsDirty(minX, minZ, maxX, maxZ);
-    TerrainBrushController::GetActiveStroke().heightRect.Expand(minX, minZ, maxX, maxZ);
+    GetActiveStroke().heightRect.Expand(minX, minZ, maxX, maxZ);
 }
 
 
-void TerrainSculptToolUI::DrawTab(TerrainAsset& asset)
-{
-    const char* toolLabels[] = { "Raise / Lower", "Smooth", "Flatten", "Ramp", "Noise", "Hole" };
-    const float available = ImGui::GetContentRegionAvail().x;
-    auto& tool = TerrainBrushController::GetToolState().sculptTool;
-    if (available < 200.0f)
-    {
-        int index = static_cast<int>(tool);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::Combo("##SculptTool", &index, toolLabels, IM_ARRAYSIZE(toolLabels)))
-            tool = static_cast<TerrainSculptTool>(index);
-    }
-    else
-    {
-        const int columns = available >= 290.0f ? 3 : 2;
-        const float spacing = ImGui::GetStyle().ItemSpacing.x;
-        const float buttonWidth = (available - spacing * (columns - 1)) / columns;
-        for (int i = 0; i < IM_ARRAYSIZE(toolLabels); ++i)
-        {
-            if (i % columns != 0)
-                ImGui::SameLine();
-
-            const bool selected = static_cast<int>(tool) == i;
-            if (selected)
-                ImGui::PushStyleColor(ImGuiCol_Button, GetAccentColor());
-            if (ImGui::Button(toolLabels[i], ImVec2(buttonWidth, ImGui::GetFrameHeight())))
-                tool = static_cast<TerrainSculptTool>(i);
-            if (selected)
-                ImGui::PopStyleColor();
-        }
-    }
-
-    ImGui::Spacing();
-    TerrainBrushController::DrawCommonBrushSettings();
-
-    if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Flatten)
-    {
-        ImGui::Spacing();
-        if (UI::BeginPropertyTable("FlattenSettings"))
-        {
-            float worldTarget = TerrainBrushController::GetToolState().flattenTargetNormHeight * asset.GetMaxHeight();
-            UI::PropertyLabel("Target Height");
-            if (ImGui::DragFloat("##FlattenWorldH", &worldTarget, 0.25f, 0.0f, asset.GetMaxHeight(), "%.2f m", ImGuiSliderFlags_AlwaysClamp))
-            {
-                TerrainBrushController::GetToolState().flattenTargetNormHeight = std::clamp(worldTarget / std::max(asset.GetMaxHeight(), 1e-3f), 0.0f, 1.0f);
-            }
-            UI::EndPropertyTable();
-        }
-        ImGui::TextWrapped("Ctrl + click the terrain to sample a height.");
-    }
-    else if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Ramp)
-    {
-        ImGui::Spacing();
-        if (TerrainBrushController::GetToolState().rampHasStart)
-        {
-            ImGui::Text("Ramp Start: (%.1f, %.1f, %.1f)",
-                TerrainBrushController::GetToolState().rampStartLocal.x, TerrainBrushController::GetToolState().rampStartLocal.y, TerrainBrushController::GetToolState().rampStartLocal.z);
-            if (ImGui::SmallButton("Clear Start Point"))
-                TerrainBrushController::GetToolState().rampHasStart = false;
-        }
-        else
-        {
-            ImGui::TextWrapped("Ctrl + click to set the ramp start, then drag to its end.");
-        }
-    }
-    else if (TerrainBrushController::GetToolState().sculptTool == TerrainSculptTool::Noise)
-    {
-        ImGui::Spacing();
-        if (UI::BeginPropertyTable("NoiseSettings"))
-        {
-            UI::PropertyLabel("Frequency");
-            ImGui::DragFloat("##NoiseFreq", &TerrainBrushController::GetToolState().noiseFrequency, 0.001f, 0.005f, 0.5f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-
-            UI::PropertyLabel("Seed");
-            ImGui::DragInt("##NoiseSeed", &TerrainBrushController::GetToolState().noiseSeed, 1.0f, 0, 999999);
-            UI::EndPropertyTable();
-        }
-    }
-    TerrainBrushController::DrawBrushMask();
 }
-
-} // namespace rv
-
-

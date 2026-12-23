@@ -1,6 +1,6 @@
 #include "editorpch.h"
 #include "TerrainInspectors.h"
-#include "TerrainBrushController.h"
+#include "GUI/Panels/Terrain/TerrainBrushController.h"
 #include "../TerrainPanel.h"
 #include "InspectorUIUtils.h"
 #include "ImGui/imgui.h"
