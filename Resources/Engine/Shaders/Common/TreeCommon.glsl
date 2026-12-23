@@ -4,7 +4,7 @@
 struct TreeInstanceGPU
 {
     mat4 model;
-    vec4 fadePad; // x = fade
+    vec4 fadePad;
 };
 
 layout(std430, binding = 4) readonly buffer TreeInstanceBuffer

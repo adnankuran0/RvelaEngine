@@ -81,6 +81,14 @@ json TerrainComponent::Serialize() const
 
     j["castShadows"] = castShadows;
     j["receiveShadows"] = receiveShadows;
+    j["shadingMode"] = static_cast<int>(shadingMode);
+    j["toonShadeColor"] = { toonShadeColor.r, toonShadeColor.g, toonShadeColor.b };
+    j["toonThreshold"] = toonThreshold;
+    j["toonSmoothness"] = toonSmoothness;
+    j["toonLightSteps"] = toonLightSteps;
+    j["toonAmbientStrength"] = toonAmbientStrength;
+    j["toonSpecularStrength"] = toonSpecularStrength;
+    j["toonNormalStrength"] = toonNormalStrength;
     j["lodDistanceMultiplier"] = lodDistanceMultiplier;
     j["maxLODLevels"] = maxLODLevels;
     j["antiTilingStrength"] = antiTilingStrength;
@@ -107,6 +115,22 @@ void TerrainComponent::Deserialize(const json& j)
 
     castShadows = j.value("castShadows", castShadows);
     receiveShadows = j.value("receiveShadows", receiveShadows);
+    const TerrainComponent defaults;
+    toonShadeColor = defaults.toonShadeColor;
+    shadingMode = j.value("shadingMode", 0) == static_cast<int>(ShadingMode::Toon)
+        ? ShadingMode::Toon : ShadingMode::Lit;
+    if (auto color = j.find("toonShadeColor"); color != j.end() && color->is_array() && color->size() == 3)
+    {
+        for (int i = 0; i < 3; ++i)
+            if ((*color)[i].is_number())
+                toonShadeColor[i] = std::clamp((*color)[i].get<float>(), 0.0f, 1.0f);
+    }
+    toonThreshold = std::clamp(j.value("toonThreshold", defaults.toonThreshold), -1.0f, 1.0f);
+    toonSmoothness = std::clamp(j.value("toonSmoothness", defaults.toonSmoothness), 0.001f, 0.5f);
+    toonLightSteps = std::clamp(j.value("toonLightSteps", defaults.toonLightSteps), 2, 5);
+    toonAmbientStrength = std::clamp(j.value("toonAmbientStrength", defaults.toonAmbientStrength), 0.0f, 2.0f);
+    toonSpecularStrength = std::clamp(j.value("toonSpecularStrength", defaults.toonSpecularStrength), 0.0f, 1.0f);
+    toonNormalStrength = std::clamp(j.value("toonNormalStrength", defaults.toonNormalStrength), 0.0f, 1.0f);
     lodDistanceMultiplier = std::max(0.1f, j.value("lodDistanceMultiplier", lodDistanceMultiplier));
     maxLODLevels = std::clamp(j.value("maxLODLevels", maxLODLevels), 1, 10);
     antiTilingStrength = std::clamp(j.value("antiTilingStrength", antiTilingStrength), 0.0f, 1.0f);

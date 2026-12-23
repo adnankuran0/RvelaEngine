@@ -19,12 +19,18 @@ out vec3 v_WorldNormal;
 out vec3 v_WorldTangent;
 out vec2 v_UV;
 out float v_Fade;
+#ifdef RV_PROP_BLEND
+flat out vec3 v_GroundBlend;
+#endif
 
 void main()
 {
     TreeInstanceGPU inst = b_TreeInstances[u_InstanceOffset + uint(gl_InstanceID)];
     mat4 model = inst.model;
     v_Fade = inst.fadePad.x;
+#ifdef RV_PROP_BLEND
+    v_GroundBlend = inst.fadePad.yzw;
+#endif
 
     vec4 worldPos = model * vec4(aPos, 1.0);
     mat3 m3 = mat3(model);
@@ -53,6 +59,9 @@ in float v_Fade;
 #include "Common/Camera.glsl"
 #include "Common/Lighting.glsl"
 #include "Common/NormalMapping.glsl"
+#ifdef RV_PROP_BLEND
+#include "Common/TreeGroundBlend.glsl"
+#endif
 #include "Common/Dither.glsl"
 
 layout(binding = 0) uniform sampler2D albedoMap;
@@ -107,7 +116,7 @@ uniform float iblIntensity;
 
 void main()
 {
-    if (v_Fade < 0.999 && GetDitherThreshold(gl_FragCoord.xy) > v_Fade)
+    if (v_Fade < 1.0 && GetDitherThreshold(gl_FragCoord.xy) > v_Fade)
         discard;
 
     vec4 albTex = useAlbedoMap ? texture(albedoMap, v_UV) : vec4(1.0);
@@ -141,6 +150,9 @@ void main()
 
     vec2 screenUV = gl_FragCoord.xy / windowSize;
     float roughness = clamp(roughnessValue * roughTex, 0.04, 1.0);
+#ifdef RV_PROP_BLEND
+    BlendTreeGround(v_WorldPos, albedo, Nmap, roughness, metallic, matAO);
+#endif
     vec3 V = normalize(camPos - v_WorldPos);
     float viewDepth = abs(view[0][2] * v_WorldPos.x + view[1][2] * v_WorldPos.y + view[2][2] * v_WorldPos.z + view[3][2]);
 

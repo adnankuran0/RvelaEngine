@@ -19,6 +19,15 @@ struct TerrainComponent
     bool castShadows = true;
     bool receiveShadows = true;
 
+    ShadingMode shadingMode = ShadingMode::Lit;
+    glm::vec3 toonShadeColor{ 0.5f };
+    float toonThreshold = 0.35f;
+    float toonSmoothness = 0.10f;
+    int toonLightSteps = 3;
+    float toonAmbientStrength = 1.0f;
+    float toonSpecularStrength = 0.0f;
+    float toonNormalStrength = 0.6f;
+
     float lodDistanceMultiplier = 1.0f;
     int maxLODLevels = 6;
     float antiTilingStrength = 0.75f;

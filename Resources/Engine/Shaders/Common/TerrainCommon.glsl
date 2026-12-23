@@ -1,10 +1,17 @@
 #ifndef RV_TERRAIN_COMMON_GLSL
 #define RV_TERRAIN_COMMON_GLSL
 
+#ifdef RV_TREE_GROUND_BLEND
+layout(binding = 20) uniform sampler2DArray u_AlbedoHeightArray;
+layout(binding = 21) uniform sampler2DArray u_NormalArray;
+layout(binding = 22) uniform sampler2DArray u_ARMArray;
+layout(binding = 19) uniform sampler2D u_HeightMap;
+#else
 layout(binding = 0) uniform sampler2DArray u_AlbedoHeightArray;
 layout(binding = 1) uniform sampler2DArray u_NormalArray;
 layout(binding = 2) uniform sampler2DArray u_ARMArray;
 layout(binding = 3) uniform sampler2D u_HeightMap;
+#endif
 layout(binding = 4) uniform sampler2D u_HoleMap;
 layout(binding = 5) uniform sampler2D u_SplatMap0;
 layout(binding = 18) uniform sampler2D u_SplatMap1;

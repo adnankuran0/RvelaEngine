@@ -384,6 +384,17 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
                 changed |= ImGui::DragFloat("##PropYOffset", &proto.yOffset, 0.01f, -100, 100, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
                 UI::PropertyLabel("Y Scale");
                 changed |= ImGui::DragFloat("##PropYScale", &proto.yScale, 0.01f, 0.01f, 20, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+                UI::PropertyLabel("Ground Blend");
+                changed |= ImGui::SliderFloat("##PropGroundBlend", &proto.groundBlend, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                if (proto.groundBlend > 0.0f)
+                {
+                    UI::PropertyLabel("Albedo Only");
+                    changed |= ImGui::Checkbox("##PropBlendAlbedo", &proto.groundBlendAlbedoOnly);
+                    UI::PropertyLabel("Blend Distance");
+                    changed |= ImGui::DragFloat("##PropBlendDist", &proto.groundBlendDistance, 0.5f, 1.0f, 500.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                    UI::PropertyLabel("Blend Height");
+                    changed |= ImGui::DragFloat("##PropBlendHeight", &proto.groundBlendHeight, 0.01f, 0.01f, 10.0f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+                }
                 UI::PropertyLabel("Scale Range");
                 changed |= ImGui::DragFloatRange2("##PropScale", &proto.minScale, &proto.maxScale, 0.02f, 0.05f, 20.0f, "%.2f", "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
@@ -492,7 +503,10 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
             asset.SetAssetDirty(true);
             if (transformChanged)
                 asset.MarkTreeTransformDirty(selected);
-            else if (previous.maxDistance != proto.maxDistance || previous.castShadows != proto.castShadows)
+            else if (previous.groundBlend != proto.groundBlend || previous.groundBlendHeight != proto.groundBlendHeight ||
+                     previous.groundBlendDistance != proto.groundBlendDistance ||
+                     previous.groundBlendAlbedoOnly != proto.groundBlendAlbedoOnly ||
+                     previous.maxDistance != proto.maxDistance || previous.castShadows != proto.castShadows)
                 asset.MarkTreeAppearanceDirty();
 
             if (colliderChanged || (transformChanged && proto.hasCollider))

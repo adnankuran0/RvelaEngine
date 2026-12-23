@@ -153,6 +153,10 @@ struct TerrainTreePrototype
     float maxScale = 1.15f;
     float yOffset = 0.0f;
     float yScale = 1.0f;
+    float groundBlend = 0.0f;
+    float groundBlendHeight = 0.4f;
+    float groundBlendDistance = 45.0f;
+    bool groundBlendAlbedoOnly = true;
     float scaleRandomness = 1.0f;
     float maxDistance = 350.0f;
 

@@ -16,10 +16,68 @@
 #include "Core/Time.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <array>
 #include <type_traits>
 #include <vector>
 
 using namespace rv;
+
+namespace {
+
+glm::vec4 TerrainToonShade(const TerrainComponent& terrain)
+{
+    return glm::vec4(terrain.toonShadeColor, terrain.toonThreshold);
+}
+
+glm::vec4 TerrainToonControls(const TerrainComponent& terrain)
+{
+    return glm::vec4(terrain.toonSmoothness, static_cast<float>(terrain.toonLightSteps),
+                     terrain.toonAmbientStrength, terrain.toonSpecularStrength);
+}
+
+constexpr size_t MaxDeferredToonTerrains = 32;
+
+struct DeferredTerrainStyles
+{
+    std::array<const TerrainRenderCommand*, MaxDeferredToonTerrains> entries;
+    size_t count = 0;
+
+    bool Collect(const std::vector<TerrainRenderCommand>& commands, GLuint entityTexture)
+    {
+        for (const auto& command : commands)
+        {
+            if (!command.terrain || command.terrain->shadingMode != ShadingMode::Toon)
+                continue;
+            if (count == entries.size())
+                return false;
+            entries[count++] = &command;
+        }
+        return count == 0 || commands.size() == 1 || entityTexture != 0;
+    }
+
+    void Bind(Shader& shader, bool singleTerrain)
+    {
+        std::sort(entries.begin(), entries.begin() + count, [](const auto* a, const auto* b) {
+            return a->entityId < b->entityId;
+        });
+        std::array<GLuint, MaxDeferredToonTerrains> entities;
+        std::array<glm::vec4, MaxDeferredToonTerrains> shades, controls;
+        for (size_t i = 0; i < count; ++i)
+        {
+            entities[i] = entries[i]->entityId;
+            shades[i] = TerrainToonShade(*entries[i]->terrain);
+            controls[i] = TerrainToonControls(*entries[i]->terrain);
+        }
+        const auto size = static_cast<GLsizei>(count);
+        shader.setInt("u_ToonCount", singleTerrain ? 0 : size);
+        if (!singleTerrain)
+            glUniform1uiv(shader.GetUniformLocation("u_ToonEntities[0]"), size, entities.data());
+        glUniform4fv(shader.GetUniformLocation("u_ToonShade[0]"), size, glm::value_ptr(shades[0]));
+        glUniform4fv(shader.GetUniformLocation("u_ToonControls[0]"), size, glm::value_ptr(controls[0]));
+    }
+};
+
+}
 
 void LightingPass::Init(const RenderContext& ctx, RenderFrame& frame)
 {
@@ -501,6 +559,11 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     bool useTerrainDeferred = !frame.terrainCommands.empty() && ctx.camera && useDepthPrepass && hasValidGBuffer
         && albedoTexID != 0 && normalTexID != 0 && roughnessTexID != 0 && metallicTexID != 0 && depthTexID != 0;
 
+    DeferredTerrainStyles terrainStyles;
+    const GLuint terrainEntityTexture = useTerrainDeferred ? resourceRegistry.GetID(RenderTargetID::EntityTexture) : 0;
+    if (useTerrainDeferred)
+        useTerrainDeferred = terrainStyles.Collect(frame.terrainCommands, terrainEntityTexture);
+
     if (useTerrainDeferred)
     {
         state.SetDepthTest(false);
@@ -509,8 +572,11 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         state.SetCullMode(CullMode::Back);
         state.SetWireframe(false);
 
-        Shader& deferredTerrainShader = ShaderManager::Get("TerrainDeferredLighting");
+        const bool hasToon = terrainStyles.count != 0;
+        Shader& deferredTerrainShader = ShaderManager::Get(hasToon ? "TerrainDeferredToon" : "TerrainDeferredLighting");
         BindGlobalTexturesAndUniforms(deferredTerrainShader);
+        if (hasToon)
+            terrainStyles.Bind(deferredTerrainShader, frame.terrainCommands.size() == 1);
 
         glBindTextureUnit(0, albedoTexID);
         glBindTextureUnit(1, normalTexID);
@@ -519,10 +585,10 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glBindTextureUnit(4, depthTexID);
 
         const TerrainBrushPreview& brush = TerrainCache::Get().GetBrushPreview();
-        const GLuint entityTexID = resourceRegistry.GetID(RenderTargetID::EntityTexture);
-        const bool showBrush = isEditMode && brush.active && entityTexID != 0;
+        const bool showBrush = isEditMode && brush.active && terrainEntityTexture != 0;
+        const bool needsEntity = showBrush || (hasToon && frame.terrainCommands.size() > 1);
         glBindSampler(5, 0);
-        glBindTextureUnit(5, showBrush ? entityTexID : 0);
+        glBindTextureUnit(5, needsEntity ? terrainEntityTexture : 0);
         deferredTerrainShader.setBool("u_ShowBrushRing", showBrush);
         if (showBrush)
         {
@@ -576,9 +642,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
         if (!useTerrainDeferred)
         {
-            Shader& terrainShader = ShaderManager::Get("TerrainPBR");
-            BindGlobalTexturesAndUniforms(terrainShader);
-            terrainShader.setBool("u_UseTerrainGBuffer", false);
+            Shader* activeTerrainShader = nullptr;
 
             const TerrainBrushPreview& brush = TerrainCache::Get().GetBrushPreview();
             const bool isEditScene = (ctx.scene && ctx.scene->GetState() == SceneState::EDIT);
@@ -611,6 +675,19 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 if (instances.empty())
                     continue;
 
+                const bool toon = command.terrain->shadingMode == ShadingMode::Toon;
+                Shader& terrainShader = ShaderManager::Get(toon ? "TerrainToon" : "TerrainPBR");
+                if (activeTerrainShader != &terrainShader)
+                {
+                    BindGlobalTexturesAndUniforms(terrainShader);
+                    terrainShader.setBool("u_UseTerrainGBuffer", false);
+                    activeTerrainShader = &terrainShader;
+                }
+                if (toon)
+                {
+                    terrainShader.setVec4("u_ToonShade", TerrainToonShade(*command.terrain));
+                    terrainShader.setVec4("u_ToonControls", TerrainToonControls(*command.terrain));
+                }
                 terrainShader.setBool("receiveShadows", command.terrain->receiveShadows);
 
                 bool showBrush = isEditScene && brush.active && brush.targetEntity == static_cast<entt::entity>(command.entityId);
@@ -651,8 +728,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
         if (hasAnyTrees)
         {
-            Shader& treeShader = ShaderManager::Get("TreeInstancedPBR");
-            BindGlobalTexturesAndUniforms(treeShader);
+            BindGlobalTextures();
             for (const auto& command : frame.terrainCommands)
             {
                 if (!command.asset || !command.terrain || !command.transform)
@@ -662,7 +738,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
                 if (!gpu)
                     continue;
-                TerrainCache::Get().RenderTreesPBR(treeShader, *gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera);
+                TerrainCache::Get().RenderTreesPBR(ApplyGlobalUniforms, *gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, frame.stats);
             }
         }
 

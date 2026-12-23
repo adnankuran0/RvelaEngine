@@ -19,12 +19,18 @@ out vec3 v_WorldNormal;
 out vec3 v_WorldTangent;
 out vec2 v_UV;
 out float v_Fade;
+#ifdef RV_PROP_BLEND
+flat out vec3 v_GroundBlend;
+#endif
 
 void main()
 {
     TreeInstanceGPU inst = b_TreeInstances[u_InstanceOffset + uint(gl_InstanceID)];
     mat4 model = inst.model;
     v_Fade = inst.fadePad.x;
+#ifdef RV_PROP_BLEND
+    v_GroundBlend = inst.fadePad.yzw;
+#endif
 
     vec4 worldPos = model * vec4(aPos, 1.0);
     mat3 m3 = mat3(model);
@@ -45,6 +51,9 @@ void main()
 #include "Common/Camera.glsl"
 #include "Common/Dither.glsl"
 #include "Common/NormalMapping.glsl"
+#ifdef RV_PROP_BLEND
+#include "Common/TreeGroundBlend.glsl"
+#endif
 
 in vec3 v_WorldPos;
 in vec3 v_WorldNormal;
@@ -76,7 +85,7 @@ uniform uint u_EntityID;
 
 void main()
 {
-    if (v_Fade < 0.999 && GetDitherThreshold(gl_FragCoord.xy) > v_Fade)
+    if (v_Fade < 1.0 && GetDitherThreshold(gl_FragCoord.xy) > v_Fade)
         discard;
 
     if (transparencyMode > 0)
@@ -91,8 +100,13 @@ void main()
         ? normalize(TBN * UnpackNormalRG(texture(normalMap, v_UV).rg, normalScale))
         : TBN[2];
 
-    gNormal = normalize(mat3(view) * worldNmap);
     gRoughness = clamp(useRoughnessMap ? texture(roughnessMap, v_UV).r : roughness, 0.04, 1.0);
     gMetallic = clamp(useMetallicMap ? texture(metallicMap, v_UV).r : metallic, 0.0, 1.0);
+#ifdef RV_PROP_BLEND
+    vec3 unusedColor = vec3(0.0);
+    float unusedAO = 1.0;
+    BlendTreeGround(v_WorldPos, unusedColor, worldNmap, gRoughness, gMetallic, unusedAO);
+#endif
+    gNormal = normalize(mat3(view) * worldNmap);
     gEntityID = u_EntityID;
 }

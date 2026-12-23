@@ -155,6 +155,23 @@ vec3 EvaluateAmbientIBL(
     return (kD * diffuse + specular) * ao;
 }
 
+float ToonLightRamp(float cosine, float threshold, float feather, int lightSteps)
+{
+    if (lightSteps <= 2)
+        return smoothstep(threshold - feather, threshold + feather, cosine);
+
+    int transitions = lightSteps - 1;
+    float span = min(0.6, 2.0 * (1.0 - abs(threshold)));
+    float spacing = span / float(transitions - 1);
+    float ramp = 0.0;
+    for (int i = 0; i < transitions; ++i)
+    {
+        float edge = threshold - 0.5 * span + float(i) * spacing;
+        ramp += smoothstep(edge - feather, edge + feather, cosine);
+    }
+    return ramp / float(transitions);
+}
+
 vec3 EvaluateDirectToonLighting(
     vec3 worldPos,
     vec3 N,
@@ -171,7 +188,9 @@ vec3 EvaluateDirectToonLighting(
     bool doReceiveShadows,
     sampler2DArray dirShadowMap,
     samplerCubeArray ptShadowMap,
-    sampler2DArray spShadowMap)
+    sampler2DArray spShadowMap,
+    int lightSteps,
+    float extraDirShadow)
 {
     float feather = max(smoothness, 0.001);
     float specExp = mix(128.0, 8.0, clamp(roughness, 0.04, 1.0));
@@ -182,7 +201,7 @@ vec3 EvaluateDirectToonLighting(
     {
         vec3 L = normalize(-directionalLight.direction.xyz);
         float NdotL = dot(N, L);
-        float ramp = smoothstep(threshold - feather, threshold + feather, NdotL);
+        float ramp = ToonLightRamp(NdotL, threshold, feather, lightSteps);
 
         bool castShadows = directionalLight.direction.w > 0.5;
         float shadow = (castShadows && doReceiveShadows)
@@ -190,6 +209,7 @@ vec3 EvaluateDirectToonLighting(
                 dirShadowMap, worldPos, N, L, viewDepth,
                 directionalLight.shadowBias, directionalLight.normalBias, directionalLight.blurRadius)
             : 0.0;
+        shadow = max(shadow, extraDirShadow);
         ramp *= (1.0 - shadow);
 
         vec3 radiance = directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.w * INV_PI;
@@ -214,7 +234,7 @@ vec3 EvaluateDirectToonLighting(
 
         vec3 L = toLight * inversesqrt(max(dist2, 1e-8));
         float NdotL = dot(N, L);
-        float ramp = smoothstep(threshold - feather, threshold + feather, NdotL);
+        float ramp = ToonLightRamp(NdotL, threshold, feather, lightSteps);
         float attenuation = ComputeWindowedAttenuation(dist2, light.radius);
 
         float shadow = (light.shadowIndex >= 0 && doReceiveShadows)
@@ -257,7 +277,7 @@ vec3 EvaluateDirectToonLighting(
         float attenuation = ComputeWindowedAttenuation(dist2, radius) * spotFactor;
 
         float NdotL = dot(N, L);
-        float ramp = smoothstep(threshold - feather, threshold + feather, NdotL);
+        float ramp = ToonLightRamp(NdotL, threshold, feather, lightSteps);
 
         int sIndex = int(light.direction.w);
         float shadow = (sIndex >= 0 && doReceiveShadows)
@@ -287,6 +307,29 @@ vec3 EvaluateDirectToonLighting(
     }
 
     return Lo;
+}
+
+vec3 EvaluateDirectToonLighting(
+    vec3 worldPos,
+    vec3 N,
+    vec3 V,
+    vec3 albedo,
+    float roughness,
+    vec3 shadeColor,
+    float threshold,
+    float smoothness,
+    float specStrength,
+    vec3 rimColor,
+    float rimStrength,
+    float viewDepth,
+    bool doReceiveShadows,
+    sampler2DArray dirShadowMap,
+    samplerCubeArray ptShadowMap,
+    sampler2DArray spShadowMap)
+{
+    return EvaluateDirectToonLighting(worldPos, N, V, albedo, roughness, shadeColor,
+        threshold, smoothness, specStrength, rimColor, rimStrength, viewDepth,
+        doReceiveShadows, dirShadowMap, ptShadowMap, spShadowMap, 2, 0.0);
 }
 
 #endif

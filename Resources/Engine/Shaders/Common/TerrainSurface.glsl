@@ -41,17 +41,19 @@ vec2 SampleNormalArrayAntiTiled(float layerIdx, vec2 baseUV, vec2 ddx, vec2 ddy,
     return mix(nearN, farN, macroBlend * 0.65);
 }
 
-TerrainSurfaceSample EvaluateTerrainLayers(
+TerrainSurfaceSample EvaluateTerrainLayersGrad(
     vec2 terrainUV,
     vec3 worldPos,
     vec3 geomN,
     vec3 geomT,
     vec3 geomB,
     float distToCam,
-    bool skipNormalAndARM)
+    bool skipNormalAndARM,
+    vec3 dPosX, vec3 dPosY,
+    vec2 uvDx, vec2 uvDy)
 {
-    vec4 s0 = texture(u_SplatMap0, terrainUV);
-    vec4 s1 = texture(u_SplatMap1, terrainUV);
+    vec4 s0 = textureGrad(u_SplatMap0, terrainUV, uvDx, uvDy);
+    vec4 s1 = textureGrad(u_SplatMap1, terrainUV, uvDx, uvDy);
 
     float rawW[8];
     rawW[0] = s0.r * u_LayerBlend[0].w;
@@ -118,8 +120,6 @@ TerrainSurfaceSample EvaluateTerrainLayers(
     float slopeFactor = 1.0 - abs(geomN.y);
     float cliffMask = smoothstep(max(0.05, u_TriplanarSlopeThreshold - 0.15), min(0.98, u_TriplanarSlopeThreshold + 0.15), slopeFactor);
 
-    vec3 dPosX = dFdx(worldPos);
-    vec3 dPosY = dFdy(worldPos);
     mat3 TBN = mat3(geomT, geomB, geomN);
 
     vec4 sampledAlbedoH[8];
@@ -298,6 +298,14 @@ TerrainSurfaceSample EvaluateTerrainLayers(
     surf.metallic = clamp(surf.metallic, 0.0, 1.0);
     surf.ao = clamp(surf.ao, 0.0, 1.0);
     return surf;
+}
+
+TerrainSurfaceSample EvaluateTerrainLayers(
+    vec2 terrainUV, vec3 worldPos, vec3 geomN, vec3 geomT, vec3 geomB,
+    float distToCam, bool skipNormalAndARM)
+{
+    return EvaluateTerrainLayersGrad(terrainUV, worldPos, geomN, geomT, geomB, distToCam,
+        skipNormalAndARM, dFdx(worldPos), dFdy(worldPos), dFdx(terrainUV), dFdy(terrainUV));
 }
 
 TerrainSurfaceSample EvaluateTerrainLayers(

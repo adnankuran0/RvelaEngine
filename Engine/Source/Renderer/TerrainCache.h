@@ -60,6 +60,7 @@ struct CachedTreeInstance
     glm::vec3 localBase{ 0.0f };
     glm::mat4 localMatrix{ 1.0f };
     AABB localAABB;
+    float groundCeiling = 0.0f;
 };
 
 struct TerrainTreeSpatialChunk
@@ -112,6 +113,7 @@ struct TerrainGPUData
     uint64_t uploadedLayerRevision = 0;
     uint64_t uploadedGrassRevision = 0;
     uint64_t uploadedTreeRevision = 0;
+    uint64_t uploadedTreeSourceRevision = 0;
     uint64_t uploadedTreeHeightRevision = 0;
     bool bakedLayerNearest = false;
 
@@ -144,6 +146,8 @@ struct TerrainBrushPreview
     glm::vec4 color{ 0.15f, 0.75f, 1.0f, 0.85f };
 };
 
+struct RenderStats;
+
 class TerrainCache
 {
 public:
@@ -151,7 +155,6 @@ public:
     static constexpr uint32_t LAYER_ARRAY_RESOLUTION = 1024;
     static constexpr uint32_t LAYER_ARRAY_MIPS = 11;
     static constexpr uint32_t MAX_GRASS_INSTANCES_PER_PROTO = 131072;
-    static constexpr uint32_t TREE_CHUNKS_PER_SIDE = 8;
 
     static TerrainCache& Get()
     {
@@ -184,7 +187,7 @@ public:
         const TransformComponent& transform,
         const TerrainComponent& terrain,
         const glm::vec3& morphCamPos,
-        bool bindLayerArrays = true) const;
+        bool bindLayerArrays = true, bool forProps = false) const;
 
     static void UnbindTerrainTextures(bool unboundLayerArrays = true);
 
@@ -227,12 +230,12 @@ public:
         bool needsGBuffer);
 
     void RenderTreesPBR(
-        Shader& treePBRShader,
+        const std::function<void(Shader&)>& applyGlobals,
         const TerrainGPUData& gpu,
         const TerrainAsset& asset,
         const TransformComponent& transform,
         const TerrainComponent& terrain,
-        Camera& camera);
+        Camera& camera, RenderStats& stats);
 
     void RenderTreesDirectionalOrSpotShadow(
         const TerrainGPUData& gpu,
@@ -272,6 +275,8 @@ private:
         glm::vec4 fadePad{ 1.0f, 0.0f, 0.0f, 0.0f };
     };
 
+    enum class TreeBlend { Off, Albedo, Full };
+
     struct TreeDrawBatch
     {
         size_t protoIndex = 0;
@@ -282,6 +287,7 @@ private:
         uint32_t indexCount = 0;
         uint32_t instanceOffset = 0;
         uint32_t instanceCount = 0;
+        TreeBlend blend = TreeBlend::Off;
     };
 
     struct TreeBucketMeta
@@ -289,6 +295,7 @@ private:
         size_t protoIndex = 0;
         size_t partIndex = 0;
         uint32_t lodIndex = 0;
+        bool hasBlend = false;
     };
 
     struct VisibleTreeRecord
@@ -296,6 +303,7 @@ private:
         const CachedTreeInstance* instance = nullptr;
         float normDist = 0.0f;
         float fade = 1.0f;
+        float blend = 0.0f;
     };
 
     void InitSharedGrid();
@@ -307,7 +315,7 @@ private:
     void RebuildSplatTextures(TerrainGPUData& gpu, TerrainAsset& asset, bool fullRecreate);
     void BakeLayerTextureArrays(TerrainGPUData& gpu, const TerrainAsset& asset);
     void RebuildGrassDensityTexture(TerrainGPUData& gpu, const TerrainAsset& asset, bool fullRecreate);
-    void RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset, bool rebuildProtos);
+    void RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset, bool rebuildProtos, bool forceAll);
 
     void BuildQuadtreeFull(TerrainGPUData& gpu, const TerrainAsset& asset);
     void UpdateQuadtreeRegion(TerrainGPUData& gpu, const TerrainAsset& asset, const TerrainDirtyRect& rect);
@@ -367,6 +375,7 @@ private:
     uint64_t m_CachedTreeCamHeightRev = 0;
     glm::mat4 m_CachedTreeCamTerrainWorld{ 0.0f };
     glm::mat4 m_CachedTreeCamView{ 0.0f };
+    glm::mat4 m_CachedTreeCamProjection{ 1.0f };
     glm::vec3 m_CachedTreeCamPos{ 0.0f };
     std::vector<TreeInstanceGPU> m_CachedTreeCamInstances;
     std::vector<TreeDrawBatch> m_CachedTreeCamBatches;

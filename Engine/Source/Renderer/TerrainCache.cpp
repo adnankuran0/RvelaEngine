@@ -2,6 +2,7 @@
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "TerrainCache.h"
+#include "Renderer/RenderFrame.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"
 #include "Asset/AssetManager.h"
@@ -273,6 +274,7 @@ TerrainGPUData& TerrainGPUData::operator=(TerrainGPUData&& other) noexcept
     uploadedLayerRevision = other.uploadedLayerRevision;
     uploadedGrassRevision = other.uploadedGrassRevision;
     uploadedTreeRevision = other.uploadedTreeRevision;
+    uploadedTreeSourceRevision = other.uploadedTreeSourceRevision;
     uploadedTreeHeightRevision = other.uploadedTreeHeightRevision;
     bakedLayerNearest = other.bakedLayerNearest;
     leavesPerSide = other.leavesPerSide;
@@ -349,7 +351,17 @@ void TerrainCache::InvalidateAsset(const AssetUUID& uuid)
     {
         auto& protos = it.value().treeProtoCache;
         const bool usesPrefab = std::any_of(protos.begin(), protos.end(), [&uuid](const TerrainTreeProtoCache& proto) {
-            return proto.prefabUUID == uuid;
+            if (proto.prefabUUID == uuid) return true;
+            const auto matches = [&](const Ref<TextureAsset>& t) { return t && t->GetUUID() == uuid; };
+            for (const auto& part : proto.parts)
+            {
+                const auto& m = part.materialInstance;
+                if (part.meshAsset->GetUUID() == uuid || (m && (m->GetSourceUUID() == uuid ||
+                    matches(m->GetAlbedoTexture()) || matches(m->GetNormalTexture()) || matches(m->GetAOTexture()) ||
+                    matches(m->GetRoughnessTex()) || matches(m->GetMetallicTexture()) || matches(m->GetARMTexture()))))
+                    return true;
+            }
+            return false;
         });
         if (usesPrefab)
             protos.clear();
@@ -610,7 +622,8 @@ TerrainGPUData* TerrainCache::PrepareTerrain(const Ref<TerrainAsset>& asset)
         gpu.uploadedHeightRevision = asset->GetHeightRevision();
     }
 
-    if (isNew || heightResChanged || gpu.uploadedHoleRevision != asset->GetHoleRevision())
+    const bool holesChanged = isNew || heightResChanged || gpu.uploadedHoleRevision != asset->GetHoleRevision();
+    if (holesChanged)
     {
         RebuildHoleTexture(gpu, *asset, isNew || heightResChanged || gpu.holeTex == 0);
         gpu.uploadedHoleRevision = asset->GetHoleRevision();
@@ -636,11 +649,13 @@ TerrainGPUData* TerrainCache::PrepareTerrain(const Ref<TerrainAsset>& asset)
         gpu.uploadedGrassRevision = asset->GetGrassRevision();
     }
 
-    const bool treeProtosDirty = isNew || gpu.uploadedTreeRevision != asset->GetTreeRevision() ||
+    const bool treeProtosDirty = isNew || gpu.uploadedTreeSourceRevision != asset->GetTreeSourceRevision() ||
                                  gpu.treeProtoCache.size() != asset->GetTreePrototypes().size();
-    if (treeProtosDirty || gpu.uploadedTreeHeightRevision != asset->GetHeightRevision())
+    const bool treeSurfaceDirty = holesChanged || gpu.uploadedTreeHeightRevision != asset->GetHeightRevision();
+    if (treeProtosDirty || treeSurfaceDirty || gpu.uploadedTreeRevision != asset->GetTreeRevision())
     {
-        RebuildTreeSpatialChunks(gpu, *asset, treeProtosDirty);
+        RebuildTreeSpatialChunks(gpu, *asset, treeProtosDirty, treeSurfaceDirty || treeProtosDirty);
+        gpu.uploadedTreeSourceRevision = asset->GetTreeSourceRevision();
         gpu.uploadedTreeRevision = asset->GetTreeRevision();
         gpu.uploadedTreeHeightRevision = asset->GetHeightRevision();
 
@@ -995,15 +1010,35 @@ void TerrainCache::RebuildGrassDensityTexture(TerrainGPUData& gpu, const Terrain
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 }
 
-void TerrainCache::RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset, bool rebuildProtos)
+static float TreeGroundCeiling(const TerrainGPUData& gpu, const TerrainAsset& asset, const AABB& bounds)
 {
-    gpu.treeChunks.clear();
+    if (!bounds.IsValid() || gpu.quadtreeLevels.empty())
+        return asset.GetMaxHeight();
+    const auto lo = glm::clamp(asset.LocalXZToUV(bounds.min.x, bounds.min.z), glm::vec2(0), glm::vec2(1));
+    const auto hi = glm::clamp(asset.LocalXZToUV(bounds.max.x, bounds.max.z), glm::vec2(0), glm::vec2(1));
+    uint32_t level = 0, side = gpu.leavesPerSide;
+    while (level < gpu.maxTreeLOD && std::max(hi.x - lo.x, hi.y - lo.y) * side > 1.0f)
+    {
+        ++level;
+        side >>= 1;
+    }
+    auto cell = [side](float v) { return std::min(side - 1, static_cast<uint32_t>(v * side)); };
+    float highest = 0.0f;
+    for (uint32_t z = cell(lo.y); z <= cell(hi.y); ++z)
+        for (uint32_t x = cell(lo.x); x <= cell(hi.x); ++x)
+            highest = std::max(highest, gpu.quadtreeLevels[level][z * side + x].maxNormH);
+    return highest * asset.GetMaxHeight() + 0.01f;
+}
+
+void TerrainCache::RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAsset& asset, bool rebuildProtos, bool forceAll)
+{
 
     const auto& instances = asset.GetTreeInstances();
     const auto& protos = asset.GetTreePrototypes();
     if (protos.empty())
     {
         gpu.treeProtoCache.clear();
+        gpu.treeChunks.clear();
         return;
     }
 
@@ -1016,38 +1051,35 @@ void TerrainCache::RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAs
     }
 
     if (instances.empty())
-        return;
-
-    gpu.treeChunks.resize(static_cast<size_t>(TREE_CHUNKS_PER_SIDE) * TREE_CHUNKS_PER_SIDE);
-    const float wW = asset.GetWorldWidth();
-    const float wL = asset.GetWorldLength();
-    const float maxH = asset.GetMaxHeight();
-
-    for (const auto& inst : instances)
     {
-        if (inst.prototypeIndex >= protos.size())
+        gpu.treeChunks.clear();
+        return;
+    }
+
+    gpu.treeChunks.resize(TREE_GRID_COUNT);
+    for (size_t c = 0; c < TREE_GRID_COUNT; ++c)
+    {
+        const auto& cell = asset.GetTreeCells()[c];
+        if (!forceAll && cell.renderRevision <= gpu.uploadedTreeRevision)
             continue;
-        const auto& pCache = gpu.treeProtoCache[inst.prototypeIndex];
-        if (!pCache.valid || pCache.parts.empty())
-            continue;
-
-        const float u = std::clamp(inst.normalizedXZ.x, 0.0f, 1.0f);
-        const float v = std::clamp(inst.normalizedXZ.y, 0.0f, 1.0f);
-        if (asset.IsHoleAtUV(u, v))
-            continue;
-
-        const uint32_t cx = std::min(static_cast<uint32_t>(u * static_cast<float>(TREE_CHUNKS_PER_SIDE)), TREE_CHUNKS_PER_SIDE - 1);
-        const uint32_t cz = std::min(static_cast<uint32_t>(v * static_cast<float>(TREE_CHUNKS_PER_SIDE)), TREE_CHUNKS_PER_SIDE - 1);
-
-        auto& chunk = gpu.treeChunks[static_cast<size_t>(cz) * TREE_CHUNKS_PER_SIDE + cx];
-
-        const auto& proto = protos[inst.prototypeIndex];
-        const glm::vec3 localBase((u - 0.5f) * wW, asset.SampleNormalizedHeight(u, v) * maxH + inst.verticalOffset + proto.yOffset, (v - 0.5f) * wL);
-        const glm::mat4 localInstMat = asset.GetTreeLocalMatrix(proto, inst);
-        const AABB instLocalBox = pCache.combinedLocalAABB.CalculateWorldAABB(localInstMat);
-
-        chunk.cachedInstances.push_back({ inst.prototypeIndex, localBase, localInstMat, instLocalBox });
-        ExpandAABBWithBox(chunk.localAABB, instLocalBox);
+        auto& chunk = gpu.treeChunks[c];
+        chunk.localAABB = AABB{};
+        chunk.cachedInstances.clear();
+        chunk.cachedInstances.reserve(cell.indices.size());
+        for (uint32_t index : cell.indices)
+        {
+            const auto& inst = instances[index];
+            if (inst.prototypeIndex >= protos.size())
+                continue;
+            const auto& cache = gpu.treeProtoCache[inst.prototypeIndex];
+            if (!cache.valid || cache.parts.empty() || asset.IsHoleAtUV(inst.normalizedXZ.x, inst.normalizedXZ.y))
+                continue;
+            const auto model = asset.GetTreeLocalMatrix(protos[inst.prototypeIndex], inst);
+            const auto bounds = cache.combinedLocalAABB.CalculateWorldAABB(model);
+            chunk.cachedInstances.push_back({ inst.prototypeIndex, glm::vec3(model[3]), model, bounds,
+                TreeGroundCeiling(gpu, asset, bounds) });
+            ExpandAABBWithBox(chunk.localAABB, bounds);
+        }
     }
 }
 
@@ -1289,7 +1321,7 @@ void TerrainCache::BindTerrainUniformsAndTextures(
     const TransformComponent& transform,
     const TerrainComponent& terrain,
     const glm::vec3& morphCamPos,
-    bool bindLayerArrays) const
+    bool bindLayerArrays, bool forProps) const
 {
     shader.setMat4("u_Model", transform.GetWorldMatrix());
     shader.setMat3("u_NormalMatrix", transform.GetNormalMatrix());
@@ -1300,10 +1332,16 @@ void TerrainCache::BindTerrainUniformsAndTextures(
     shader.setFloat("u_PatchGridQuads", static_cast<float>(PATCH_QUADS));
     shader.setVec3("u_MorphCamPos", morphCamPos);
 
-    glBindSampler(3, 0);
-    glBindSampler(4, 0);
-    glBindTextureUnit(3, gpu.heightTex);
-    glBindTextureUnit(4, gpu.holeTex);
+    const GLuint heightUnit = forProps ? 19 : 3;
+    glBindSampler(heightUnit, 0);
+    glBindTextureUnit(heightUnit, gpu.heightTex);
+    if (forProps)
+        shader.setMat4("u_WorldToTerrain", glm::inverse(transform.GetWorldMatrix()));
+    else
+    {
+        glBindSampler(4, 0);
+        glBindTextureUnit(4, gpu.holeTex);
+    }
 
     if (!bindLayerArrays)
         return;
@@ -1312,15 +1350,15 @@ void TerrainCache::BindTerrainUniformsAndTextures(
     shader.setFloat("u_TriplanarSlopeThreshold", terrain.triplanarSlopeThreshold);
 
     const unsigned int layerSamplerID = Sampler(MakeTerrainLayerSamplerDesc(asset.GetLayerTextureFilter())).GetID();
-    glBindSampler(0, layerSamplerID);
-    glBindSampler(1, layerSamplerID);
-    glBindSampler(2, layerSamplerID);
+    const GLuint firstLayerUnit = forProps ? 20 : 0;
+    for (GLuint i = 0; i < 3; ++i)
+        glBindSampler(firstLayerUnit + i, layerSamplerID);
     glBindSampler(5, 0);
     glBindSampler(18, 0);
 
-    glBindTextureUnit(0, gpu.albedoHeightArray);
-    glBindTextureUnit(1, gpu.normalArray);
-    glBindTextureUnit(2, gpu.armArray);
+    glBindTextureUnit(firstLayerUnit, gpu.albedoHeightArray);
+    glBindTextureUnit(firstLayerUnit + 1, gpu.normalArray);
+    glBindTextureUnit(firstLayerUnit + 2, gpu.armArray);
     glBindTextureUnit(5, gpu.splatTex0);
     glBindTextureUnit(18, gpu.splatTex1);
 
@@ -1331,6 +1369,7 @@ void TerrainCache::BindTerrainUniformsAndTextures(
     std::array<glm::vec4, MAX_TERRAIN_LAYERS> layerAutoSlope{};
     std::array<glm::vec4, MAX_TERRAIN_LAYERS> layerTexFlags{};
 
+    const float normalStrength = terrain.shadingMode == ShadingMode::Toon ? terrain.toonNormalStrength : 1.0f;
     const auto& layers = asset.GetLayers();
     for (size_t i = 0; i < MAX_TERRAIN_LAYERS; ++i)
     {
@@ -1342,7 +1381,7 @@ void TerrainCache::BindTerrainUniformsAndTextures(
             l.tileOffset.x,
             l.tileOffset.y
         );
-        layerPBR[i] = glm::vec4(l.roughness, l.metallic, l.ao, l.normalScale);
+        layerPBR[i] = glm::vec4(l.roughness, l.metallic, l.ao, l.normalScale * normalStrength);
         layerBlend[i] = glm::vec4(
             l.heightBlendStrength,
             l.useTriplanar ? 1.0f : 0.0f,
@@ -2211,7 +2250,10 @@ void TerrainCache::CollectVisibleTreeBatches(
                 fade = std::clamp((maxDist - dist) / fadeRange, 0.0f, 1.0f);
             }
 
-            m_ScratchVisibleTrees.push_back({ &ci, normDist, fade });
+            float blend = 0.0f;
+            if (!shadowPassOnly && proto.groundBlend > 0.0f && dist < proto.groundBlendDistance)
+                blend = proto.groundBlend * (1.0f - glm::smoothstep(0.75f, 1.0f, dist / proto.groundBlendDistance));
+            m_ScratchVisibleTrees.push_back({ &ci, normDist, fade, blend });
 
             const auto& pCache = gpu.treeProtoCache[ci.prototypeIndex];
             for (size_t partIdx = 0; partIdx < pCache.parts.size(); ++partIdx)
@@ -2223,14 +2265,15 @@ void TerrainCache::CollectVisibleTreeBatches(
                 const auto& part = pCache.parts[partIdx];
                 const uint32_t lodIdx = ComputeTreeLodIndex(
                     static_cast<uint32_t>(part.gpuMesh->lods.size()), normDist, shadowPassOnly);
+                if (blend > 0.0f)
+                    m_ScratchBucketMeta[baseBucket + lodIdx].hasBlend = true;
                 ++m_ScratchBucketCounts[baseBucket + lodIdx];
                 ++totalVisibleInstances;
             }
         }
     }
 
-    if (totalVisibleInstances == 0)
-        return;
+    if (totalVisibleInstances == 0) return;
 
     outInstances.resize(totalVisibleInstances);
     outBatches.reserve(m_ScratchBucketMeta.size());
@@ -2246,17 +2289,19 @@ void TerrainCache::CollectVisibleTreeBatches(
 
         const TreeBucketMeta& meta = m_ScratchBucketMeta[b];
         const auto& part = gpu.treeProtoCache[meta.protoIndex].parts[meta.partIndex];
-        const auto& glod = part.gpuMesh->lods[std::min<size_t>(meta.lodIndex, part.gpuMesh->lods.size() - 1)];
+        const auto& lods = part.gpuMesh->lods;
 
         TreeDrawBatch batch;
         batch.protoIndex = meta.protoIndex;
         batch.partIndex = meta.partIndex;
         batch.mesh = part.gpuMesh;
         batch.material = part.materialInstance;
-        batch.indexOffset = glod.indexOffset;
-        batch.indexCount = glod.indexCount;
+        batch.indexOffset = lods.empty() ? 0 : lods[meta.lodIndex].indexOffset;
+        batch.indexCount = lods.empty() ? part.gpuMesh->indexCount : lods[meta.lodIndex].indexCount;
         batch.instanceOffset = runningOffset;
         batch.instanceCount = count;
+        if (meta.hasBlend && (part.gpuMesh->lods.size() <= 1 || meta.lodIndex + 1 < part.gpuMesh->lods.size()))
+            batch.blend = protos[meta.protoIndex].groundBlendAlbedoOnly ? TreeBlend::Albedo : TreeBlend::Full;
 
         outBatches.push_back(std::move(batch));
         runningOffset += count;
@@ -2290,7 +2335,15 @@ void TerrainCache::CollectVisibleTreeBatches(
 
             TreeInstanceGPU& dst = outInstances[dstIdx];
             dst.model = part.isIdentityTransform ? *worldInstMat : (*worldInstMat * part.localTransform);
-            dst.fadePad = glm::vec4(rec.fade, 0.0f, 0.0f, 0.0f);
+            const auto& proto = protos[ci.prototypeIndex];
+            float weight = rec.blend;
+            if (weight > 0.0f && part.gpuMesh->lods.size() > 1)
+            {
+                const float lastLodStart = 1.0f - 1.0f / static_cast<float>(part.gpuMesh->lods.size());
+                weight = std::min(weight, proto.groundBlend *
+                    (1.0f - glm::smoothstep(lastLodStart * 0.75f, lastLodStart, rec.normDist)));
+            }
+            dst.fadePad = glm::vec4(rec.fade, weight, proto.groundBlendHeight, ci.groundCeiling);
         }
     }
 }
@@ -2303,7 +2356,9 @@ bool TerrainCache::EnsureCameraTreeBatches(
 {
     const glm::mat4& terrainWorld = transform.GetWorldMatrix();
     const glm::mat4& viewMat = camera.GetViewMatrix();
+    const glm::mat4 projection = camera.GetProjectionMatrix();
     const bool hit =
+        (m_CachedTreeCamProjection == projection) &&
         (m_CachedTreeCamTerrainUUID == asset.GetUUID()) &&
         (m_CachedTreeCamTreeRev == asset.GetTreeRevision()) &&
         (m_CachedTreeCamHeightRev == asset.GetHeightRevision()) &&
@@ -2316,6 +2371,7 @@ bool TerrainCache::EnsureCameraTreeBatches(
         CollectVisibleTreeBatches(
             gpu, asset, transform, camera.Position, camera.frustum, false,
             m_CachedTreeCamInstances, m_CachedTreeCamBatches);
+        m_CachedTreeCamProjection = projection;
         if (!m_CachedTreeCamInstances.empty())
             UploadCameraTreeInstancesToSSBO(m_CachedTreeCamInstances);
         m_CachedTreeCamTerrainUUID = asset.GetUUID();
@@ -2392,6 +2448,82 @@ static void ApplyTreeCull(CullMode mode, bool reverse)
     glEnable(GL_CULL_FACE);
     const bool back = (mode == CullMode::Back);
     glCullFace((back != reverse) ? GL_BACK : GL_FRONT);
+}
+
+static void BindTreePBRMaterial(Shader& treePBRShader, const std::shared_ptr<MaterialInstance>& mat,
+    const TerrainComponent& terrain)
+{
+    const bool useToonShading = mat && mat->GetShadingMode() == ShadingMode::Toon;
+    treePBRShader.setBool("useToonShading", useToonShading);
+
+    if (!mat)
+    {
+        ApplyTreeCull(CullMode::Back, false);
+        for (int s = 0; s <= 4; ++s) { glBindTextureUnit(s, 0); glBindSampler(s, 0); }
+        glBindTextureUnit(12, 0); glBindSampler(12, 0);
+        treePBRShader.setVec2("UVScale", glm::vec2(1.0f));
+        treePBRShader.setVec2("UVOffset", glm::vec2(0.0f));
+        treePBRShader.setVec4("albedoColor", glm::vec4(0.62f, 0.58f, 0.52f, 1.0f));
+        treePBRShader.setFloat("metallicValue", 0.0f);
+        treePBRShader.setFloat("roughnessValue", 0.85f);
+        treePBRShader.setFloat("aoValue", 1.0f);
+        treePBRShader.setFloat("normalScale", 1.0f);
+        treePBRShader.setInt("transparencyMode", 0);
+        treePBRShader.setFloat("alphaCutoff", 0.5f);
+        treePBRShader.setBool("receiveShadows", terrain.receiveShadows);
+        treePBRShader.setBool("useAlbedoMap", false);
+        treePBRShader.setBool("useNormalMap", false);
+        treePBRShader.setBool("useMetallicMap", false);
+        treePBRShader.setBool("useRoughnessMap", false);
+        treePBRShader.setBool("useAOMap", false);
+        treePBRShader.setBool("useARMMap", false);
+    }
+    else
+    {
+        ApplyTreeCull(mat->GetCullMode(), false);
+        treePBRShader.setVec2("UVScale", mat->GetUVScale());
+        treePBRShader.setVec2("UVOffset", mat->GetUVOffset());
+        treePBRShader.setVec4("albedoColor", mat->GetAlbedoColor());
+        treePBRShader.setFloat("metallicValue", mat->GetMetallic());
+        treePBRShader.setFloat("roughnessValue", mat->GetRoughness());
+        treePBRShader.setFloat("aoValue", mat->GetAO());
+        treePBRShader.setFloat("normalScale", mat->GetNormalScale());
+        treePBRShader.setInt("transparencyMode", static_cast<int>(mat->GetTransparencyMode()));
+        treePBRShader.setFloat("alphaCutoff", mat->GetAlphaCutoff());
+        treePBRShader.setBool("receiveShadows", mat->GetReceiveShadows() && terrain.receiveShadows);
+
+        if (useToonShading)
+        {
+            treePBRShader.setVec3("toonShadeColor", mat->GetToonShadeColor());
+            treePBRShader.setFloat("toonThreshold", mat->GetToonThreshold());
+            treePBRShader.setFloat("toonSmoothness", mat->GetToonSmoothness());
+            treePBRShader.setFloat("toonSpecularStrength", mat->GetToonSpecularStrength());
+            treePBRShader.setVec3("toonRimColor", mat->GetToonRimColor());
+            treePBRShader.setFloat("toonRimStrength", mat->GetToonRimStrength());
+        }
+
+        const unsigned int samplerID = mat->GetSampler().GetID();
+        const GLuint albedoID = ResolveTextureID(mat->UsesAlbedoMap(), mat->GetAlbedoTexture());
+        const GLuint normalID = ResolveTextureID(mat->UsesNormalMap(), mat->GetNormalTexture());
+        const GLuint metalID  = ResolveTextureID(mat->UsesMetallicMap(), mat->GetMetallicTexture());
+        const GLuint roughID  = ResolveTextureID(mat->UsesRoughnessMap(), mat->GetRoughnessTex());
+        const GLuint aoID     = ResolveTextureID(mat->UsesAOMap(), mat->GetAOTexture());
+        const GLuint armID    = ResolveTextureID(mat->GetUseARMMap(), mat->GetARMTexture());
+
+        glBindTextureUnit(0, albedoID); glBindSampler(0, albedoID != 0 ? samplerID : 0);
+        glBindTextureUnit(1, normalID); glBindSampler(1, normalID != 0 ? samplerID : 0);
+        glBindTextureUnit(2, metalID);  glBindSampler(2, metalID != 0 ? samplerID : 0);
+        glBindTextureUnit(3, roughID);  glBindSampler(3, roughID != 0 ? samplerID : 0);
+        glBindTextureUnit(4, aoID);     glBindSampler(4, aoID != 0 ? samplerID : 0);
+        glBindTextureUnit(12, armID);   glBindSampler(12, armID != 0 ? samplerID : 0);
+
+        treePBRShader.setBool("useAlbedoMap", albedoID != 0);
+        treePBRShader.setBool("useNormalMap", normalID != 0);
+        treePBRShader.setBool("useMetallicMap", metalID != 0);
+        treePBRShader.setBool("useRoughnessMap", roughID != 0);
+        treePBRShader.setBool("useAOMap", aoID != 0);
+        treePBRShader.setBool("useARMMap", armID != 0);
+    }
 }
 
 static void BindTreeMaterialForGeometryOrShadow(
@@ -2504,6 +2636,15 @@ static void BindTreeMaterialForGeometryOrShadow(
     }
 }
 
+static void UnbindTreeGroundTextures()
+{
+    for (GLuint unit : { 5u, 18u, 19u, 20u, 21u, 22u })
+    {
+        glBindTextureUnit(unit, 0);
+        glBindSampler(unit, 0);
+    }
+}
+
 void TerrainCache::RenderTreesGeometry(
     const TerrainGPUData& gpu,
     const TerrainAsset& asset,
@@ -2519,47 +2660,64 @@ void TerrainCache::RenderTreesGeometry(
     if (!EnsureCameraTreeBatches(gpu, asset, transform, camera))
         return;
 
-    Shader& shader = ShaderManager::Get("TreeInstancedGeometry");
-    shader.use();
-    shader.setUInt("u_EntityID", static_cast<uint32_t>(entityID));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_CameraTreeInstanceSSBO);
-
-    const MaterialInstance* lastMat = nullptr;
-    bool hasBoundMat = false;
-    for (const auto& batch : m_CachedTreeCamBatches)
+    bool blendGround = false;
+    for (bool full : { false, true })
     {
-        if (!hasBoundMat || batch.material.get() != lastMat)
+        auto matches = [&](const TreeDrawBatch& batch) {
+            return (needsGBuffer && batch.blend == TreeBlend::Full) == full;
+        };
+        if (std::none_of(m_CachedTreeCamBatches.begin(), m_CachedTreeCamBatches.end(), matches))
+            continue;
+        Shader& shader = ShaderManager::Get(full ? "TreeInstancedGeometryGround" : "TreeInstancedGeometry");
+        shader.use();
+        shader.setUInt("u_EntityID", static_cast<uint32_t>(entityID));
+        if (full)
         {
-            BindTreeMaterialForGeometryOrShadow(shader, batch.material, needsGBuffer, false, false);
-            lastMat = batch.material.get();
-            hasBoundMat = true;
+            blendGround = true;
+            BindTerrainUniformsAndTextures(shader, gpu, asset, transform, terrain, camera.Position, true, true);
         }
-        shader.setUInt("u_InstanceOffset", batch.instanceOffset);
 
-        batch.mesh->Bind();
-        glDrawElementsInstanced(
-            GL_TRIANGLES,
-            static_cast<GLsizei>(batch.indexCount),
-            GL_UNSIGNED_INT,
-            reinterpret_cast<const void*>(static_cast<uintptr_t>(batch.indexOffset) * sizeof(unsigned int)),
-            static_cast<GLsizei>(batch.instanceCount)
-        );
+        const MaterialInstance* lastMat = nullptr;
+        bool hasBoundMat = false;
+        for (const auto& batch : m_CachedTreeCamBatches)
+        {
+            if (!matches(batch)) continue;
+            if (!hasBoundMat || batch.material.get() != lastMat)
+            {
+                BindTreeMaterialForGeometryOrShadow(shader, batch.material, needsGBuffer, false, false);
+                lastMat = batch.material.get();
+                hasBoundMat = true;
+            }
+            shader.setUInt("u_InstanceOffset", batch.instanceOffset);
+
+            batch.mesh->Bind();
+            glDrawElementsInstanced(
+                GL_TRIANGLES,
+                static_cast<GLsizei>(batch.indexCount),
+                GL_UNSIGNED_INT,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(batch.indexOffset) * sizeof(unsigned int)),
+                static_cast<GLsizei>(batch.instanceCount)
+            );
+        }
     }
 
     glBindVertexArray(0);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, 0);
     for (int s = 0; s < 4; ++s) { glBindTextureUnit(s, 0); glBindSampler(s, 0); }
+    if (blendGround)
+        UnbindTreeGroundTextures();
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
 }
 
 void TerrainCache::RenderTreesPBR(
-    Shader& treePBRShader,
+    const std::function<void(Shader&)>& applyGlobals,
     const TerrainGPUData& gpu,
     const TerrainAsset& asset,
     const TransformComponent& transform,
     const TerrainComponent& terrain,
-    Camera& camera)
+    Camera& camera, RenderStats& stats)
 {
     if (!terrain.drawTrees || gpu.treeChunks.empty())
         return;
@@ -2568,105 +2726,55 @@ void TerrainCache::RenderTreesPBR(
         return;
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_CameraTreeInstanceSSBO);
-
-    const MaterialInstance* lastMat = nullptr;
-    bool hasBoundMat = false;
-    for (const auto& batch : m_CachedTreeCamBatches)
+    bool blendGround = false;
+    for (auto mode : { TreeBlend::Off, TreeBlend::Albedo, TreeBlend::Full })
     {
-        const auto& mat = batch.material;
-
-        if (!hasBoundMat || mat.get() != lastMat)
+        auto matches = [mode](const TreeDrawBatch& batch) { return batch.blend == mode; };
+        if (std::none_of(m_CachedTreeCamBatches.begin(), m_CachedTreeCamBatches.end(), matches))
+            continue;
+        Shader& treePBRShader = ShaderManager::Get(mode == TreeBlend::Off ? "TreeInstancedPBR" :
+            mode == TreeBlend::Albedo ? "TreeInstancedPBRAlbedo" : "TreeInstancedPBRGround");
+        treePBRShader.use();
+        applyGlobals(treePBRShader);
+        if (mode != TreeBlend::Off)
         {
-            const bool useToonShading = mat && mat->GetShadingMode() == ShadingMode::Toon;
-            treePBRShader.setBool("useToonShading", useToonShading);
-
-            if (!mat)
-            {
-                ApplyTreeCull(CullMode::Back, false);
-                for (int s = 0; s <= 4; ++s) { glBindTextureUnit(s, 0); glBindSampler(s, 0); }
-                glBindTextureUnit(12, 0); glBindSampler(12, 0);
-                treePBRShader.setVec2("UVScale", glm::vec2(1.0f));
-                treePBRShader.setVec2("UVOffset", glm::vec2(0.0f));
-                treePBRShader.setVec4("albedoColor", glm::vec4(0.62f, 0.58f, 0.52f, 1.0f));
-                treePBRShader.setFloat("metallicValue", 0.0f);
-                treePBRShader.setFloat("roughnessValue", 0.85f);
-                treePBRShader.setFloat("aoValue", 1.0f);
-                treePBRShader.setFloat("normalScale", 1.0f);
-                treePBRShader.setInt("transparencyMode", 0);
-                treePBRShader.setFloat("alphaCutoff", 0.5f);
-                treePBRShader.setBool("receiveShadows", terrain.receiveShadows);
-                treePBRShader.setBool("useAlbedoMap", false);
-                treePBRShader.setBool("useNormalMap", false);
-                treePBRShader.setBool("useMetallicMap", false);
-                treePBRShader.setBool("useRoughnessMap", false);
-                treePBRShader.setBool("useAOMap", false);
-                treePBRShader.setBool("useARMMap", false);
-            }
-            else
-            {
-                ApplyTreeCull(mat->GetCullMode(), false);
-                treePBRShader.setVec2("UVScale", mat->GetUVScale());
-                treePBRShader.setVec2("UVOffset", mat->GetUVOffset());
-                treePBRShader.setVec4("albedoColor", mat->GetAlbedoColor());
-                treePBRShader.setFloat("metallicValue", mat->GetMetallic());
-                treePBRShader.setFloat("roughnessValue", mat->GetRoughness());
-                treePBRShader.setFloat("aoValue", mat->GetAO());
-                treePBRShader.setFloat("normalScale", mat->GetNormalScale());
-                treePBRShader.setInt("transparencyMode", static_cast<int>(mat->GetTransparencyMode()));
-                treePBRShader.setFloat("alphaCutoff", mat->GetAlphaCutoff());
-                treePBRShader.setBool("receiveShadows", mat->GetReceiveShadows() && terrain.receiveShadows);
-
-                if (useToonShading)
-                {
-                    treePBRShader.setVec3("toonShadeColor", mat->GetToonShadeColor());
-                    treePBRShader.setFloat("toonThreshold", mat->GetToonThreshold());
-                    treePBRShader.setFloat("toonSmoothness", mat->GetToonSmoothness());
-                    treePBRShader.setFloat("toonSpecularStrength", mat->GetToonSpecularStrength());
-                    treePBRShader.setVec3("toonRimColor", mat->GetToonRimColor());
-                    treePBRShader.setFloat("toonRimStrength", mat->GetToonRimStrength());
-                }
-
-                const unsigned int samplerID = mat->GetSampler().GetID();
-                const GLuint albedoID = ResolveTextureID(mat->UsesAlbedoMap(), mat->GetAlbedoTexture());
-                const GLuint normalID = ResolveTextureID(mat->UsesNormalMap(), mat->GetNormalTexture());
-                const GLuint metalID  = ResolveTextureID(mat->UsesMetallicMap(), mat->GetMetallicTexture());
-                const GLuint roughID  = ResolveTextureID(mat->UsesRoughnessMap(), mat->GetRoughnessTex());
-                const GLuint aoID     = ResolveTextureID(mat->UsesAOMap(), mat->GetAOTexture());
-                const GLuint armID    = ResolveTextureID(mat->GetUseARMMap(), mat->GetARMTexture());
-
-                glBindTextureUnit(0, albedoID); glBindSampler(0, albedoID != 0 ? samplerID : 0);
-                glBindTextureUnit(1, normalID); glBindSampler(1, normalID != 0 ? samplerID : 0);
-                glBindTextureUnit(2, metalID);  glBindSampler(2, metalID != 0 ? samplerID : 0);
-                glBindTextureUnit(3, roughID);  glBindSampler(3, roughID != 0 ? samplerID : 0);
-                glBindTextureUnit(4, aoID);     glBindSampler(4, aoID != 0 ? samplerID : 0);
-                glBindTextureUnit(12, armID);   glBindSampler(12, armID != 0 ? samplerID : 0);
-
-                treePBRShader.setBool("useAlbedoMap", albedoID != 0);
-                treePBRShader.setBool("useNormalMap", normalID != 0);
-                treePBRShader.setBool("useMetallicMap", metalID != 0);
-                treePBRShader.setBool("useRoughnessMap", roughID != 0);
-                treePBRShader.setBool("useAOMap", aoID != 0);
-                treePBRShader.setBool("useARMMap", armID != 0);
-            }
-            lastMat = mat.get();
-            hasBoundMat = true;
+            blendGround = true;
+            BindTerrainUniformsAndTextures(treePBRShader, gpu, asset, transform, terrain, camera.Position, true, true);
         }
 
-        treePBRShader.setUInt("u_InstanceOffset", batch.instanceOffset);
-        batch.mesh->Bind();
-        glDrawElementsInstanced(
-            GL_TRIANGLES,
-            static_cast<GLsizei>(batch.indexCount),
-            GL_UNSIGNED_INT,
-            reinterpret_cast<const void*>(static_cast<uintptr_t>(batch.indexOffset) * sizeof(unsigned int)),
-            static_cast<GLsizei>(batch.instanceCount)
-        );
+        const MaterialInstance* lastMat = nullptr;
+        bool hasBoundMat = false;
+        for (const auto& batch : m_CachedTreeCamBatches)
+        {
+            if (!matches(batch)) continue;
+            stats.RecordDraw(batch.indexCount, batch.instanceCount);
+            const auto& mat = batch.material;
+
+            if (!hasBoundMat || mat.get() != lastMat)
+            {
+                BindTreePBRMaterial(treePBRShader, mat, terrain);
+                lastMat = mat.get();
+                hasBoundMat = true;
+            }
+
+            treePBRShader.setUInt("u_InstanceOffset", batch.instanceOffset);
+            batch.mesh->Bind();
+            glDrawElementsInstanced(
+                GL_TRIANGLES,
+                static_cast<GLsizei>(batch.indexCount),
+                GL_UNSIGNED_INT,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(batch.indexOffset) * sizeof(unsigned int)),
+                static_cast<GLsizei>(batch.instanceCount)
+            );
+        }
     }
 
     glBindVertexArray(0);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, 0);
     for (int s = 0; s <= 4; ++s) { glBindTextureUnit(s, 0); glBindSampler(s, 0); }
     glBindTextureUnit(12, 0); glBindSampler(12, 0);
+    if (blendGround)
+        UnbindTreeGroundTextures();
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
 }

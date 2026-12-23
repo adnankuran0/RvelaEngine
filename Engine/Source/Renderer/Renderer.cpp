@@ -105,7 +105,9 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("TerrainGeometry", ENGINE_PATH("Shaders\\terrainGeometry.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry_EarlyZ", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "NO_TERRAIN_HOLES" }));
     ShaderManager::Add(Shader("TerrainPBR", ENGINE_PATH("Shaders\\terrainPBR.glsl")));
+    ShaderManager::Add(Shader("TerrainToon", ENGINE_PATH("Shaders\\terrainPBR.glsl"), { "RV_TERRAIN_TOON" }));
     ShaderManager::Add(Shader("TerrainDeferredLighting", ENGINE_PATH("Shaders\\terrainDeferredLighting.glsl")));
+    ShaderManager::Add(Shader("TerrainDeferredToon", ENGINE_PATH("Shaders\\terrainDeferredLighting.glsl"), { "RV_TERRAIN_TOON" }));
     ShaderManager::Add(Shader("TerrainDirectionalShadow", ENGINE_PATH("Shaders\\terrainDirectionalShadow.glsl")));
     ShaderManager::Add(Shader("TerrainPointShadow", ENGINE_PATH("Shaders\\terrainPointShadow.glsl")));
     ShaderManager::Add(Shader("TerrainMask", ENGINE_PATH("Shaders\\terrainMask.glsl")));
@@ -115,6 +117,9 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("GrassShadow", ENGINE_PATH("Shaders\\grassShadow.glsl")));
     ShaderManager::Add(Shader("TreeInstancedGeometry", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl")));
     ShaderManager::Add(Shader("TreeInstancedPBR", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedGeometryGround", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl"), { "RV_PROP_BLEND", "TERRAIN_GBUFFER_ONLY" }));
+    ShaderManager::Add(Shader("TreeInstancedPBRGround", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_PROP_BLEND" }));
+    ShaderManager::Add(Shader("TreeInstancedPBRAlbedo", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_PROP_BLEND", "RV_PROP_ALBEDO" }));
     ShaderManager::Add(Shader("TreeInstancedShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl")));
     ShaderManager::Add(Shader("TreeInstancedPointShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl"), { "POINT_SHADOW" }));
     ReflectionProbeManager::Get().Init();

@@ -28,6 +28,36 @@ void DrawTerrainSettings(Scene& scene, TerrainComponent& comp)
     if (ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen) &&
         UI::BeginPropertyTable("TerrainRenderProps"))
     {
+        UI::PropertyLabel("Shading Mode");
+        int mode = comp.shadingMode == ShadingMode::Toon ? 1 : 0;
+        if (ImGui::Combo("##TerrainShading", &mode, "PBR\0Toon\0"))
+        {
+            comp.shadingMode = mode == 1 ? ShadingMode::Toon : ShadingMode::Lit;
+            changed = true;
+        }
+        if (comp.shadingMode == ShadingMode::Toon)
+        {
+            constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+            UI::PropertyLabel("Shadow Tint");
+            changed |= ImGui::ColorEdit3("##TerrainShadeColor", &comp.toonShadeColor.x, ImGuiColorEditFlags_DisplayRGB);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Multiplies the terrain texture in shade. Equal RGB values keep its original hue.");
+            UI::PropertyLabel("Light Steps");
+            changed |= ImGui::SliderInt("##TerrainSteps", &comp.toonLightSteps, 2, 5, "%d", clamp);
+            UI::PropertyLabel("Shadow Threshold");
+            changed |= ImGui::SliderFloat("##TerrainThreshold", &comp.toonThreshold, -1.0f, 1.0f, "%.2f", clamp);
+            UI::PropertyLabel("Shadow Softness");
+            changed |= ImGui::SliderFloat("##TerrainSmoothness", &comp.toonSmoothness, 0.001f, 0.5f, "%.3f", clamp);
+            UI::PropertyLabel("Ambient Strength");
+            changed |= ImGui::SliderFloat("##TerrainAmbient", &comp.toonAmbientStrength, 0.0f, 2.0f, "%.2f", clamp);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Scales sky irradiance with IBL enabled, or Environment ambient light otherwise. Zero disables both.");
+            UI::PropertyLabel("Specular Strength");
+            changed |= ImGui::SliderFloat("##TerrainSpecular", &comp.toonSpecularStrength, 0.0f, 1.0f, "%.2f", clamp);
+            UI::PropertyLabel("Normal Map Strength");
+            changed |= ImGui::SliderFloat("##TerrainNormals", &comp.toonNormalStrength, 0.0f, 1.0f, "%.2f", clamp);
+        }
+
         UI::PropertyLabel("LOD Distance Scale");
         changed |= ImGui::SliderFloat("##LODDistScale", &comp.lodDistanceMultiplier, 0.25f, 4.0f, "%.2f");
 
@@ -253,7 +283,7 @@ void TerrainInspectors::Draw(Scene& scene, entt::entity selectedEntity, TerrainP
             changed |= ImGui::SliderFloat("##TCRestitution", &col.restitution, 0.0f, 1.0f, "%.2f");
 
             UI::PropertyLabel("Prop Colliders");
-            changed |= ImGui::Checkbox("##TCTrees", &col.includeTreeColliders);
+            changed |= ImGui::Checkbox("##TCProps", &col.includeTreeColliders);
 
             UI::EndPropertyTable();
         }

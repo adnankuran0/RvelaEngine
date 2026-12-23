@@ -65,6 +65,12 @@ uniform float u_BrushRadius;
 uniform float u_BrushFalloff;
 uniform vec4 u_BrushColor;
 
+#ifdef RV_TERRAIN_TOON
+#include "Common/TerrainToon.glsl"
+uniform vec4 u_ToonShade;
+uniform vec4 u_ToonControls;
+#endif
+
 void main()
 {
 #ifndef NO_TERRAIN_HOLES
@@ -95,10 +101,14 @@ void main()
     float ao = surf.ao * screenAO;
 
     vec3 V = normalize(camPos - v_WorldPos);
-    vec3 F0 = mix(vec3(0.04), albedo, metallic);
     float viewDepth = abs(view[0][2] * v_WorldPos.x + view[1][2] * v_WorldPos.y + view[2][2] * v_WorldPos.z + view[3][2]);
     float extraDirShadow = (useContactShadows && receiveShadows) ? texture(contactShadowTexture, screenUV).r : 0.0;
 
+#ifdef RV_TERRAIN_TOON
+    vec3 lit = ShadeToonTerrain(v_WorldPos, Nmap, V, albedo, roughness, ao, viewDepth,
+        receiveShadows, extraDirShadow, u_ToonShade, u_ToonControls);
+#else
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
     vec3 Lo = EvaluateDirectPBRLighting(
         v_WorldPos, Nmap, V, albedo, metallic, roughness, F0, 1.0,
         viewDepth, receiveShadows, extraDirShadow,
@@ -111,6 +121,8 @@ void main()
         irradianceMap, prefilterMap, brdfLUT
     );
 
-    vec3 finalColor = ApplyTerrainBrushOverlay(ambient + Lo, v_WorldPos, u_ShowBrushRing, u_BrushWorldPos, u_BrushRadius, u_BrushFalloff, u_BrushColor);
+    vec3 lit = ambient + Lo;
+#endif
+    vec3 finalColor = ApplyTerrainBrushOverlay(lit, v_WorldPos, u_ShowBrushRing, u_BrushWorldPos, u_BrushRadius, u_BrushFalloff, u_BrushColor);
     FragColor = vec4(finalColor, 1.0);
 }

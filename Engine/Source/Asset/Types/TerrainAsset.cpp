@@ -217,6 +217,10 @@ json TerrainTreePrototype::Serialize() const
     j["rotationRandomness"] = rotationRandomness;
     j["yOffset"] = yOffset;
     j["yScale"] = yScale;
+    j["groundBlend"] = groundBlend;
+    j["groundBlendHeight"] = groundBlendHeight;
+    j["groundBlendDistance"] = groundBlendDistance;
+    j["groundBlendAlbedoOnly"] = groundBlendAlbedoOnly;
     j["scaleRandomness"] = scaleRandomness;
     j["tiltRandomness"] = tiltRandomness;
     j["alignToNormal"] = alignToNormal;
@@ -248,6 +252,10 @@ void TerrainTreePrototype::Deserialize(const json& j)
     randomYaw = (rotationRandomness > 0.001f);
     yOffset = std::clamp(j.value("yOffset", yOffset), -100.0f, 100.0f);
     yScale = std::clamp(j.value("yScale", yScale), 0.01f, 20.0f);
+    groundBlend = std::clamp(j.value("groundBlend", groundBlend), 0.0f, 1.0f);
+    groundBlendDistance = std::clamp(j.value("groundBlendDistance", groundBlendDistance), 1.0f, 500.0f);
+    groundBlendAlbedoOnly = j.value("groundBlendAlbedoOnly", true);
+    groundBlendHeight = std::clamp(j.value("groundBlendHeight", groundBlendHeight), 0.01f, 10.0f);
     scaleRandomness = std::clamp(j.value("scaleRandomness", scaleRandomness), 0.0f, 1.0f);
     tiltRandomness = std::clamp(j.value("tiltRandomness", tiltRandomness), 0.0f, 1.0f);
     alignToNormal = j.value("alignToNormal", alignToNormal);
