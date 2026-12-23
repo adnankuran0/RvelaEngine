@@ -1,6 +1,8 @@
 ﻿#include "editorpch.h"
 #include "TerrainFoliageUI.h"
 #include "Render/PreviewRenderer.h"
+#include "TerrainDistributionUI.h"
+#include "Tools/Terrain/TerrainDistribution.h"
 #include "TerrainBrushController.h"
 #include "GUI/Panels/Inspector/InspectorUIUtils.h"
 #include "GUI/Style.h"
@@ -104,6 +106,7 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
     {
         const auto prototype = static_cast<size_t>(selected);
         asset.RemoveGrassPrototype(prototype);
+        TerrainDistribution::OnFolliagePrototypeRemoved(scene, asset, prototype);
         TerrainBrush::GetToolState().selectedFolliageProto = std::max(0, TerrainBrush::GetToolState().selectedFolliageProto - 1);
         asset.RebuildDependencies();
         scene.SetDirty(true);
@@ -217,6 +220,11 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
             }
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("Generate"))
+        {
+            TerrainDistributionUI::DrawFolliage(scene, asset, static_cast<size_t>(selected));
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
     if (changed)
@@ -328,6 +336,7 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
     {
         const auto prototype = static_cast<size_t>(selected);
         asset.RemoveTreePrototype(prototype);
+        TerrainDistribution::OnPropPrototypeRemoved(scene, asset, prototype);
         TerrainBrush::GetToolState().selectedPropProto = std::max(0, TerrainBrush::GetToolState().selectedPropProto - 1);
         asset.RebuildDependencies();
         scene.SetDirty(true);
@@ -449,6 +458,11 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
                 changed |= ImGui::Checkbox("##PropNav", &proto.affectNavMesh);
                 UI::EndPropertyTable();
             }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Generate"))
+        {
+            TerrainDistributionUI::DrawProps(scene, asset, static_cast<size_t>(selected));
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
