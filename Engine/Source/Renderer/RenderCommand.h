@@ -109,6 +109,10 @@ struct RenderCommand
     float distanceToCamera = 0.0f;
     float visibilityFade = 1.0f;
     uint32_t lodIndex = 0;
+    float impostorDistance = 0.0f;
+    int impostorQuality = 0;
+    bool impostorParallax = false;
+    bool impostorPixelDepth = false;
     uint32_t indexCount = 0;
     uint32_t indexOffset = 0;
     uint64_t sortKey = 0;

@@ -1,6 +1,7 @@
 #include "rvelapch.h"
 #include "Core/Profiler.h"
 #include "LightingPass.h"
+#include "Renderer/Impostors.h"
 #include "Core/Log.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/Renderer.h"
@@ -780,6 +781,28 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         glDepthFunc(GL_LESS);
     }
 
+    if (Impostors::HasDraws())
+    {
+        RV_PROFILE_GPU("Lighting / Impostors");
+        glDisable(GL_STENCIL_TEST);
+        state.SetDepthTest(true);
+        state.SetDepthWrite(!useDepthPrepass);
+        glDepthFunc(useDepthPrepass ? GL_LEQUAL : GL_LESS);
+        state.SetBlend(false);
+        for (auto group : Impostors::groups)
+        {
+            if (!Impostors::HasDraws(group)) continue;
+            auto& shader = ShaderManager::Get(group == Impostors::Group::Fast ? "ImpostorLightingFast" :
+                group == Impostors::Group::Parallax ? "ImpostorLightingParallax" : "ImpostorLighting");
+            BindGlobalTexturesAndUniforms(shader);
+            state.SetWireframe(ctx.wireframe);
+            shader.use();
+            shader.setInt("u_CardWireframe", ctx.wireframe ? 1 : 0);
+            Impostors::Draw(shader, frame, true, group);
+        }
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+    }
     if (ctx.wireframe)
         state.SetWireframe(false);
 

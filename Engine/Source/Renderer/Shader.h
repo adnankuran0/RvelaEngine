@@ -11,7 +11,7 @@ namespace rv {
 class Shader
 {
 public:
-    unsigned int ID;
+    unsigned int ID = 0;
     Shader(const std::string& name, const Path& shaderPath, const std::vector<std::string>& enabledDefines = {});
     Shader() = default;
     Shader(const Shader&) = delete;

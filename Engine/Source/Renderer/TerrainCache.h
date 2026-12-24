@@ -338,6 +338,12 @@ private:
     void BuildQuadtreeFull(TerrainGPUData& gpu, const TerrainAsset& asset);
     void UpdateQuadtreeRegion(TerrainGPUData& gpu, const TerrainAsset& asset, const TerrainDirtyRect& rect);
 
+    struct DistantProp
+    {
+        glm::mat4 model;
+        size_t prototype;
+        float meshFade, visibility;
+    };
     void CollectVisibleTreeBatches(
         const TerrainGPUData& gpu,
         const TerrainAsset& asset,
@@ -346,7 +352,7 @@ private:
         const Frustum& frustum,
         bool shadowPassOnly,
         std::vector<TreeInstanceGPU>& outInstances,
-        std::vector<TreeDrawBatch>& outBatches) const;
+        std::vector<TreeDrawBatch>& outBatches, std::vector<DistantProp>* distant = nullptr) const;
 
     bool EnsureCameraTreeBatches(
         const TerrainGPUData& gpu,
@@ -398,6 +404,8 @@ private:
     glm::vec3 m_CachedTreeCamPos{ 0.0f };
     std::vector<TreeInstanceGPU> m_CachedTreeCamInstances;
     std::vector<TreeDrawBatch> m_CachedTreeCamBatches;
+    std::vector<DistantProp> m_DistantProps;
+    uint64_t m_ImpostorRevision = 0;
 };
 
 }

@@ -105,6 +105,16 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("ProbeCapture", ENGINE_PATH("Shaders\\probeCapture.glsl")));
     ShaderManager::Add(Shader("TerrainLayerPack", ENGINE_PATH("Shaders\\terrainLayerPack.glsl")));
     ShaderManager::Add(Shader("TerrainSurfaceBake", ENGINE_PATH("Shaders\\terrainSurfaceBake.glsl")));
+    ShaderManager::Add(Shader("ImpostorBake", ENGINE_PATH("Shaders\\impostorBake.glsl")));
+    ShaderManager::Add(Shader("ImpostorGeometry", ENGINE_PATH("Shaders\\impostor.glsl")));
+    ShaderManager::Add(Shader("ImpostorGeometryFast", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_FAST" }));
+    ShaderManager::Add(Shader("ImpostorGeometryParallax", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_PLANE" }));
+    ShaderManager::Add(Shader("ImpostorLightingFast", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_FAST", "RV_IMPOSTOR_LIT" }));
+    ShaderManager::Add(Shader("ImpostorLightingParallax", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_PLANE", "RV_IMPOSTOR_LIT" }));
+    ShaderManager::Add(Shader("ImpostorLighting", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_LIT" }));
+    ShaderManager::Add(Shader("ImpostorOverdraw", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_OVERDRAW" }));
+    ShaderManager::Add(Shader("ImpostorOverdrawFast", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_FAST", "RV_OVERDRAW" }));
+    ShaderManager::Add(Shader("ImpostorOverdrawParallax", ENGINE_PATH("Shaders\\impostor.glsl"), { "RV_IMPOSTOR_PLANE", "RV_OVERDRAW" }));
     ShaderManager::Add(Shader("TerrainGeometry", ENGINE_PATH("Shaders\\terrainGeometry.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry_EarlyZ", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "NO_TERRAIN_HOLES" }));
     ShaderManager::Add(Shader("TerrainGeometry_Overdraw", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "RV_OVERDRAW" }));

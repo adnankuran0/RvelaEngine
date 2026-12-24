@@ -92,6 +92,7 @@ flat in int v_InstanceIdx;
 #include "Common/Parallax.glsl"
 #include "Common/NormalMapping.glsl"
 #include "Common/Lighting.glsl"
+#include "Common/Dither.glsl"
 
 layout(binding = 0) uniform sampler2D albedoMap;
 layout(binding = 1) uniform sampler2D normalMap;
@@ -125,6 +126,11 @@ uniform float iblIntensity;
 
 void main()
 {
+    if (v_InstanceIdx >= 0)
+    {
+        float fade = u_Instances[v_InstanceIdx].visibilityFade;
+        if (fade < 1.0 && GetDitherThreshold(gl_FragCoord.xy) > fade) discard;
+    }
     vec3 V = normalize(camPos - FragPos);
     vec3 N = normalize(Normal);
     if (!gl_FrontFacing) N = -N;

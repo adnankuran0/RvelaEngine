@@ -35,6 +35,10 @@ json MeshRendererComponent::Serialize() const
     json j;
     j["castShadows"] = castShadow;
     j["enableAutoLOD"] = enableAutoLOD;
+    j["impostorDistance"] = impostorDistance;
+    j["impostorQuality"] = impostorQuality;
+    j["impostorParallax"] = impostorParallax;
+    j["impostorPixelDepth"] = impostorPixelDepth;
     j["lodBias"] = lodBias;
     return j;
 }
@@ -46,6 +50,10 @@ void MeshRendererComponent::Deserialize(const json& j)
     else if (j.contains("castShadow"))
         castShadow = j["castShadow"].get<bool>();
 
+    impostorDistance = glm::clamp(j.value("impostorDistance", 0.0f), 0.0f, 2500.0f);
+    impostorQuality = glm::clamp(j.value("impostorQuality", 0), 0, 3);
+    impostorParallax = j.value("impostorParallax", false);
+    impostorPixelDepth = j.value("impostorPixelDepth", false);
     if (j.contains("enableAutoLOD"))
         enableAutoLOD = j["enableAutoLOD"].get<bool>();
     if (j.contains("lodBias"))

@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Renderer/Impostors.h"
 #include "Scene/Components.h"
 #include "MeshInspectors.h"
 #include "InspectorUIUtils.h"
@@ -1409,6 +1410,31 @@ void MeshInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				if (Scene* scene = InspectorContext::GetScene())
 					scene->SetDirty(true);
 			}
+
+			UI::PropertyLabel("Octahedral Impostor");
+			bool useImpostor = meshRenderer.impostorDistance > 0.0f;
+			bool impostorChanged = ImGui::Checkbox("##MeshImpostor", &useImpostor);
+			if (impostorChanged)
+				meshRenderer.impostorDistance = useImpostor ? 65.0f : 0.0f;
+			if (useImpostor)
+			{
+				UI::PropertyLabel("Impostor Start");
+				impostorChanged |= ImGui::DragFloat("##MeshImpostorStart", &meshRenderer.impostorDistance,
+					0.5f, 1.0f, 2500.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+				UI::PropertyLabel("Quality");
+				impostorChanged |= ImGui::Combo("##ImpostorQuality", &meshRenderer.impostorQuality, "Low\0Medium\0High\0Ultra\0");
+				UI::PropertyLabel("Parallax Correction");
+				impostorChanged |= ImGui::Checkbox("##impostorParallax", &meshRenderer.impostorParallax);
+				UI::PropertyLabel("Per-Pixel Depth");
+				impostorChanged |= ImGui::Checkbox("##impostorPixelDepth", &meshRenderer.impostorPixelDepth);
+				const auto& preset = rv::Impostors::presets[meshRenderer.impostorQuality];
+				UI::PropertyLabel("Atlas");
+				ImGui::Text("%d px / %d views", preset.side, preset.grid * preset.grid);
+				UI::PropertyLabel("Estimated VRAM");
+				ImGui::Text("%d MiB / %d MiB", preset.mib, rv::Impostors::budgetMiB);
+			}
+			if (impostorChanged)
+				if (Scene* scene = InspectorContext::GetScene()) scene->SetDirty(true);
 
 			if (meshRenderer.IsAutoLODEnabled())
 			{

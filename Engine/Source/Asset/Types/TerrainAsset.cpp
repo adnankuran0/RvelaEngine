@@ -220,6 +220,10 @@ json TerrainTreePrototype::Serialize() const
     j["groundBlend"] = groundBlend;
     j["groundBlendHeight"] = groundBlendHeight;
     j["groundBlendDistance"] = groundBlendDistance;
+    j["impostorDistance"] = impostorDistance;
+    j["impostorQuality"] = impostorQuality;
+    j["impostorParallax"] = impostorParallax;
+    j["impostorPixelDepth"] = impostorPixelDepth;
     j["groundBlendAlbedoOnly"] = groundBlendAlbedoOnly;
     j["scaleRandomness"] = scaleRandomness;
     j["tiltRandomness"] = tiltRandomness;
@@ -254,6 +258,10 @@ void TerrainTreePrototype::Deserialize(const json& j)
     yScale = std::clamp(j.value("yScale", yScale), 0.01f, 20.0f);
     groundBlend = std::clamp(j.value("groundBlend", groundBlend), 0.0f, 1.0f);
     groundBlendDistance = std::clamp(j.value("groundBlendDistance", groundBlendDistance), 1.0f, 500.0f);
+    impostorDistance = std::clamp(j.value("impostorDistance", 0.0f), 0.0f, 2500.0f);
+    impostorQuality = std::clamp(j.value("impostorQuality", 0), 0, 3);
+    impostorParallax = j.value("impostorParallax", false);
+    impostorPixelDepth = j.value("impostorPixelDepth", false);
     groundBlendAlbedoOnly = j.value("groundBlendAlbedoOnly", true);
     groundBlendHeight = std::clamp(j.value("groundBlendHeight", groundBlendHeight), 0.01f, 10.0f);
     scaleRandomness = std::clamp(j.value("scaleRandomness", scaleRandomness), 0.0f, 1.0f);

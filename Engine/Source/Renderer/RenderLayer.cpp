@@ -253,6 +253,10 @@ void RenderLayer::CollectStaticMeshes(Scene* scene)
 		}
 
 		cmd.lodIndex = chosenLOD;
+		cmd.impostorDistance = meshRenderer.impostorDistance;
+		cmd.impostorQuality = meshRenderer.impostorQuality;
+		cmd.impostorParallax = meshRenderer.impostorParallax;
+		cmd.impostorPixelDepth = meshRenderer.impostorPixelDepth;
 		cmd.indexOffset = chosenIndexOffset;
 		cmd.indexCount = chosenIndexCount;
 

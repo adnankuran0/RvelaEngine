@@ -19,6 +19,10 @@ public:
     std::shared_ptr<GPUMesh> gpuMesh = nullptr;
 
     bool enableAutoLOD = true;
+    float impostorDistance = 0.0f;
+    int impostorQuality = 0;
+    bool impostorParallax = false;
+    bool impostorPixelDepth = false;
     float lodBias = 1.0f;
     uint32_t currentLOD = 0; // LOD choosen by camera
 

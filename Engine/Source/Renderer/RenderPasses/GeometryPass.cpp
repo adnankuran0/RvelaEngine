@@ -1,6 +1,7 @@
 #include "rvelapch.h"
 #include "Core/Profiler.h"
 #include "GeometryPass.h"
+#include "Renderer/Impostors.h"
 #include "Renderer/Camera.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/RenderFrame.h"
@@ -68,6 +69,7 @@ void GeometryPass::OnResize(uint32_t width, uint32_t height, RenderFrame& frame)
 
 void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 {
+    Impostors::Prepare(ctx, frame);
     auto& staticCommands = frame.opaqueCommands;
     auto& skeletalCommands = frame.skeletalOpaqueCommands;
     auto& transparentCommands = frame.transparentCommands;
@@ -533,6 +535,22 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             }
         }
         state.Reset();
+    }
+
+    if (Impostors::HasDraws())
+    {
+        RV_PROFILE_GPU("Geometry / Impostors");
+        glDrawBuffers(4, gbuffer4);
+        state.SetDepthTest(true);
+        state.SetDepthWrite(true);
+        glDepthFunc(GL_LESS);
+        for (auto group : Impostors::groups)
+        {
+            if (!Impostors::HasDraws(group)) continue;
+            auto& shader = ShaderManager::Get(group == Impostors::Group::Fast ? "ImpostorGeometryFast" :
+                group == Impostors::Group::Parallax ? "ImpostorGeometryParallax" : "ImpostorGeometry");
+            Impostors::Draw(shader, frame, false, group);
+        }
     }
 
     if (isEditMode && (!transparentCommands.empty() || !skeletalTransparentCommands.empty()))

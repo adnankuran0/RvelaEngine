@@ -2,6 +2,7 @@
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "TerrainCache.h"
+#include "Impostors.h"
 #include "Renderer/RenderFrame.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"
@@ -382,6 +383,7 @@ void TerrainCache::InvalidateAsset(const AssetUUID& uuid)
 
 void TerrainCache::Clear()
 {
+    Impostors::Clear();
     m_Cache.clear();
     m_CachedTreeCamTerrainUUID = AssetUUID::Invalid();
     m_CachedTreeCamInstances.clear();
@@ -2237,8 +2239,9 @@ void TerrainCache::CollectVisibleTreeBatches(
     const Frustum& frustum,
     bool shadowPassOnly,
     std::vector<TreeInstanceGPU>& outInstances,
-    std::vector<TreeDrawBatch>& outBatches) const
+    std::vector<TreeDrawBatch>& outBatches, std::vector<DistantProp>* distant) const
 {
+    if (distant) distant->clear();
     outInstances.clear();
     outBatches.clear();
 
@@ -2332,6 +2335,14 @@ void TerrainCache::CollectVisibleTreeBatches(
             {
                 const float fadeRange = std::max(2.0f, maxDist * 0.12f);
                 fade = std::clamp((maxDist - dist) / fadeRange, 0.0f, 1.0f);
+                if (distant && proto.impostorDistance > 0.0f && dist > proto.impostorDistance &&
+                    Impostors::Ready(proto))
+                {
+                    float meshFade = Impostors::MeshFade(dist, proto.impostorDistance);
+                    distant->push_back({ terrainWorld * ci.localMatrix, ci.prototypeIndex, meshFade * fade, fade });
+                    if (meshFade <= 0.0f) continue;
+                    fade *= meshFade;
+                }
             }
 
             float blend = 0.0f;
@@ -2447,6 +2458,7 @@ bool TerrainCache::EnsureCameraTreeBatches(
     const glm::mat4& viewMat = camera.GetViewMatrix();
     const glm::mat4 projection = camera.GetProjectionMatrix();
     const bool hit =
+        m_ImpostorRevision == Impostors::Revision() &&
         (m_CachedTreeCamProjection == projection) &&
         (m_CachedTreeCamTerrainUUID == asset.GetUUID()) &&
         (m_CachedTreeCamTreeRev == asset.GetTreeRevision()) &&
@@ -2459,7 +2471,8 @@ bool TerrainCache::EnsureCameraTreeBatches(
     {
         CollectVisibleTreeBatches(
             gpu, asset, transform, camera.Position, camera.frustum, false,
-            m_CachedTreeCamInstances, m_CachedTreeCamBatches);
+            m_CachedTreeCamInstances, m_CachedTreeCamBatches, &m_DistantProps);
+        m_ImpostorRevision = Impostors::Revision();
         m_CachedTreeCamProjection = projection;
         if (!m_CachedTreeCamInstances.empty())
             UploadCameraTreeInstancesToSSBO(m_CachedTreeCamInstances);
@@ -2747,8 +2760,12 @@ void TerrainCache::RenderTreesGeometry(
     if (!terrain.drawTrees || gpu.treeChunks.empty())
         return;
 
-    if (!EnsureCameraTreeBatches(gpu, asset, transform, camera))
-        return;
+    const bool hasMeshes = EnsureCameraTreeBatches(gpu, asset, transform, camera);
+    if (!overdraw)
+        for (const auto& prop : m_DistantProps)
+            Impostors::Submit(asset.GetTreePrototypes()[prop.prototype], prop.model,
+                static_cast<uint32_t>(entityID), prop.meshFade, prop.visibility, terrain.receiveShadows);
+    if (!hasMeshes) return;
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_CameraTreeInstanceSSBO);
     bool blendGround = false;

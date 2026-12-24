@@ -159,6 +159,10 @@ struct TerrainTreePrototype
     bool groundBlendAlbedoOnly = true;
     float scaleRandomness = 1.0f;
     float maxDistance = 350.0f;
+    float impostorDistance = 0.0f; // Zero keeps mesh LODs at all distances.
+    int impostorQuality = 0;
+    bool impostorParallax = false;
+    bool impostorPixelDepth = false;
 
     float rotationRandomness = 1.0f;
     float tiltRandomness = 0.0f;

@@ -1,4 +1,5 @@
 ﻿#include "editorpch.h"
+#include "Renderer/Impostors.h"
 #include "TerrainFoliageUI.h"
 #include "Render/PreviewRenderer.h"
 #include "TerrainDistributionUI.h"
@@ -424,7 +425,6 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
 
                 UI::PropertyLabel("Max Cull Distance");
                 changed |= ImGui::SliderFloat("##PropDist", &proto.maxDistance, 20.0f, 2500.0f, "%.0f m");
-
                 UI::PropertyLabel("Align To Slope");
                 changed |= ImGui::Checkbox("##PropAlign", &proto.alignToNormal);
 
@@ -432,6 +432,42 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
                 changed |= ImGui::Checkbox("##PropShadow", &proto.castShadows);
                 UI::EndPropertyTable();
             }
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Impostor"))
+        {
+            if (UI::BeginPropertyTable("PropImpostorSettings"))
+            {
+                UI::PropertyLabel("Octahedral Impostor");
+                bool useImpostor = proto.impostorDistance > 0.0f;
+                if (ImGui::Checkbox("##PropImpostor", &useImpostor))
+                {
+                    proto.impostorDistance = useImpostor ? std::min(65.0f, proto.maxDistance * 0.65f) : 0.0f;
+                    changed = true;
+                }
+                if (useImpostor)
+                {
+                    UI::PropertyLabel("Impostor Start");
+                    changed |= ImGui::DragFloat("##PropImpostorStart", &proto.impostorDistance, 0.5f, 1.0f,
+                        proto.maxDistance, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                    if (proto.impostorDistance >= proto.maxDistance)
+                        ImGui::TextWrapped("Set start below Max Distance.");
+                    UI::PropertyLabel("Quality");
+                    changed |= ImGui::Combo("##ImpostorQuality", &proto.impostorQuality, "Low\0Medium\0High\0Ultra\0");
+                    UI::PropertyLabel("Parallax Correction");
+                    changed |= ImGui::Checkbox("##impostorParallax", &proto.impostorParallax);
+                    UI::PropertyLabel("Per-Pixel Depth");
+                    changed |= ImGui::Checkbox("##impostorPixelDepth", &proto.impostorPixelDepth);
+                    const auto& preset = rv::Impostors::presets[proto.impostorQuality];
+                    UI::PropertyLabel("Atlas");
+                    ImGui::Text("%d px / %d views", preset.side, preset.grid * preset.grid);
+                    UI::PropertyLabel("Estimated VRAM");
+                    ImGui::Text("%d MiB / %d MiB", preset.mib, rv::Impostors::budgetMiB);
+                }
+                UI::EndPropertyTable();
+            }
+            if (proto.impostorDistance > 0.0f)
+                ImGui::TextWrapped("4-view blending. Leave both effects off for faster rendering. Matching assets share an atlas. The cache uses up to 128 MiB. If full, props keep their mesh LODs.");
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Physics"))
@@ -506,6 +542,10 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
             else if (previous.groundBlend != proto.groundBlend || previous.groundBlendHeight != proto.groundBlendHeight ||
                      previous.groundBlendDistance != proto.groundBlendDistance ||
                      previous.groundBlendAlbedoOnly != proto.groundBlendAlbedoOnly ||
+                     previous.impostorDistance != proto.impostorDistance ||
+                     previous.impostorQuality != proto.impostorQuality ||
+                     previous.impostorParallax != proto.impostorParallax ||
+                     previous.impostorPixelDepth != proto.impostorPixelDepth ||
                      previous.maxDistance != proto.maxDistance || previous.castShadows != proto.castShadows)
                 asset.MarkTreeAppearanceDirty();
 

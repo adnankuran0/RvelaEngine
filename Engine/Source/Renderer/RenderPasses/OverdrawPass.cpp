@@ -1,5 +1,6 @@
 #include "rvelapch.h"
 #include "OverdrawPass.h"
+#include "Renderer/Impostors.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/RenderFrame.h"
 #include "Renderer/RenderPipeline.h"
@@ -202,6 +203,13 @@ void OverdrawPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         state.Reset();
     }
 
+    for (auto group : Impostors::groups)
+    {
+        if (!Impostors::HasDraws(group)) continue;
+        auto& shader = ShaderManager::Get(group == Impostors::Group::Fast ? "ImpostorOverdrawFast" :
+                group == Impostors::Group::Parallax ? "ImpostorOverdrawParallax" : "ImpostorOverdraw");
+        Impostors::Draw(shader, frame, false, group);
+    }
     state.BindSampler(0, 0);
     state.BindTexture2D(0, 0);
     state.SetCullMode(CullMode::Back);
