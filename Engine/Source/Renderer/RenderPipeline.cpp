@@ -32,6 +32,7 @@
 #include "Renderer/RenderPasses/DoFPass.h"
 #include "Renderer/RenderPasses/ParticlePass.h"
 #include "Renderer/RenderPasses/DecalPass.h"
+#include "Renderer/RenderPasses/OverdrawPass.h"
 #include "Renderer/RenderPasses/DebugBufferPass.h"
 
 using namespace rv;
@@ -69,6 +70,7 @@ RenderPipeline::RenderPipeline()
 	PushRenderPass(std::make_unique<MotionBlurPass>());
 	PushRenderPass(std::make_unique<CompositePass>());
 	PushRenderPass(std::make_unique<DebugPass>());
+	PushRenderPass(std::make_unique<OverdrawPass>(this));
 	PushRenderPass(std::make_unique<DebugBufferPass>(this));
 }
 

@@ -100,10 +100,13 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("Gizmo", ENGINE_PATH("Shaders\\gizmo.glsl")));
     ShaderManager::Add(Shader("UI", ENGINE_PATH("Shaders\\ui.glsl")));
     ShaderManager::Add(Shader("DebugBuffer", ENGINE_PATH("Shaders\\debugBuffer.glsl")));
+    ShaderManager::Add(Shader("Overdraw", ENGINE_PATH("Shaders\\overdraw.glsl")));
+    ShaderManager::Add(Shader("Overdraw_Skeletal", ENGINE_PATH("Shaders\\overdraw.glsl"), { "SKELETAL" }));
     ShaderManager::Add(Shader("ProbeCapture", ENGINE_PATH("Shaders\\probeCapture.glsl")));
     ShaderManager::Add(Shader("TerrainLayerPack", ENGINE_PATH("Shaders\\terrainLayerPack.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry", ENGINE_PATH("Shaders\\terrainGeometry.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry_EarlyZ", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "NO_TERRAIN_HOLES" }));
+    ShaderManager::Add(Shader("TerrainGeometry_Overdraw", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "RV_OVERDRAW" }));
     ShaderManager::Add(Shader("TerrainPBR", ENGINE_PATH("Shaders\\terrainPBR.glsl")));
     ShaderManager::Add(Shader("TerrainToon", ENGINE_PATH("Shaders\\terrainPBR.glsl"), { "RV_TERRAIN_TOON" }));
     ShaderManager::Add(Shader("TerrainDeferredLighting", ENGINE_PATH("Shaders\\terrainDeferredLighting.glsl")));
@@ -113,9 +116,11 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("TerrainMask", ENGINE_PATH("Shaders\\terrainMask.glsl")));
     ShaderManager::Add(Shader("GrassCull", ENGINE_PATH("Shaders\\grassCull.glsl")));
     ShaderManager::Add(Shader("GrassGeometry", ENGINE_PATH("Shaders\\grassGeometry.glsl")));
+    ShaderManager::Add(Shader("GrassGeometry_Overdraw", ENGINE_PATH("Shaders\\grassGeometry.glsl"), { "RV_OVERDRAW" }));
     ShaderManager::Add(Shader("GrassPBR", ENGINE_PATH("Shaders\\grassPBR.glsl")));
     ShaderManager::Add(Shader("GrassShadow", ENGINE_PATH("Shaders\\grassShadow.glsl")));
     ShaderManager::Add(Shader("TreeInstancedGeometry", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedGeometry_Overdraw", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl"), { "RV_OVERDRAW" }));
     ShaderManager::Add(Shader("TreeInstancedPBR", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl")));
     ShaderManager::Add(Shader("TreeInstancedGeometryGround", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl"), { "RV_PROP_BLEND", "TERRAIN_GBUFFER_ONLY" }));
     ShaderManager::Add(Shader("TreeInstancedPBRGround", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_PROP_BLEND" }));

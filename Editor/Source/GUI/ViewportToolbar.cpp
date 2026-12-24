@@ -255,6 +255,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         case DebugBufferMode::PointShadow: bufBtnLabel = "PointShad"; bufBtnWidth = 74.0f; break;
         case DebugBufferMode::MotionBlur: bufBtnLabel = "MotionBlur"; bufBtnWidth = 80.0f; break;
         case DebugBufferMode::LensFlare: bufBtnLabel = "LensFlare"; bufBtnWidth = 74.0f; break;
+        case DebugBufferMode::Overdraw: bufBtnLabel = "Overdraw"; bufBtnWidth = 68.0f; break;
         default: break;
         }
     }
@@ -314,6 +315,7 @@ void Viewport::DrawToolbar(Engine* engine, ImVec2& displayPos, ImVec2& displaySi
         ModeItem("Depth", DebugBufferMode::Depth);
         ModeItem("Roughness", DebugBufferMode::Roughness);
         ModeItem("Metallic", DebugBufferMode::Metallic);
+        ModeItem("Overdraw", DebugBufferMode::Overdraw);
         ImGui::Spacing();
 
         ImGui::TextDisabled("Lighting & Shadows");

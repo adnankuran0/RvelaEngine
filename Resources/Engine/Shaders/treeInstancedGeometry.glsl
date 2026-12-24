@@ -61,10 +61,14 @@ in vec3 v_WorldTangent;
 in vec2 v_UV;
 in float v_Fade;
 
+#ifdef RV_OVERDRAW
+layout(location = 0) out vec4 o_Overdraw;
+#else
 layout(location = 0) out vec3 gNormal;
 layout(location = 1) out float gRoughness;
 layout(location = 2) out float gMetallic;
 layout(location = 3) out uint gEntityID;
+#endif
 
 layout(binding = 0) uniform sampler2D albedoMap;
 layout(binding = 1) uniform sampler2D roughnessMap;
@@ -95,6 +99,9 @@ void main()
             discard;
     }
 
+#ifdef RV_OVERDRAW
+    o_Overdraw = vec4(1.0, 0.0, 0.0, 0.0);
+#else
     mat3 TBN = BuildFastTBN(v_WorldNormal, v_WorldTangent, true);
     vec3 worldNmap = useNormalMap
         ? normalize(TBN * UnpackNormalRG(texture(normalMap, v_UV).rg, normalScale))
@@ -109,4 +116,5 @@ void main()
 #endif
     gNormal = normalize(mat3(view) * worldNmap);
     gEntityID = u_EntityID;
+#endif
 }

@@ -202,6 +202,9 @@ void DebugBufferPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     case DebugBufferMode::LensFlare:
         if (auto* r = frame.registry.Get(RenderTargetID::LensFlareTexture)) tex2D = r->id;
         break;
+    case DebugBufferMode::Overdraw:
+        if (auto* r = frame.registry.Get(RenderTargetID::OverdrawTexture)) tex2D = r->id;
+        break;
     default:
         break;
     }

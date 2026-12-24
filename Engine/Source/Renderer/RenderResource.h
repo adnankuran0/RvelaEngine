@@ -59,6 +59,7 @@ enum class RenderTargetID : uint16_t
     CompositeTexture,
     FinalFramebuffer,
     FinalTexture,
+    OverdrawTexture,
     DebugBufferTexture,
     SelectedEntityMaskFBO,
     SelectedEntityMask,

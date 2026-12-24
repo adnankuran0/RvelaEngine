@@ -45,10 +45,14 @@ in vec3 v_WorldNormal;
 in vec2 v_UV;
 in float v_Fade;
 
+#ifdef RV_OVERDRAW
+layout(location = 0) out vec4 o_Overdraw;
+#else
 layout(location = 0) out vec3 gNormal;
 layout(location = 1) out float gRoughness;
 layout(location = 2) out float gMetallic;
 layout(location = 3) out uint gEntityID;
+#endif
 
 layout(binding = 0) uniform sampler2D u_GrassAlbedo;
 uniform bool u_UseAlbedoMap;
@@ -63,8 +67,12 @@ void main()
     if (u_UseAlbedoMap && texture(u_GrassAlbedo, v_UV).a < u_AlphaCutoff)
         discard;
 
+#ifdef RV_OVERDRAW
+    o_Overdraw = vec4(1.0, 0.0, 0.0, 0.0);
+#else
     gNormal = normalize(mat3(view) * normalize(v_WorldNormal));
     gRoughness = 0.88;
     gMetallic = 0.0;
     gEntityID = u_EntityID;
+#endif
 }

@@ -43,7 +43,8 @@ enum class DebugBufferMode : uint8_t
     ContactShadows,
     PointShadow,
     MotionBlur,
-    LensFlare
+    LensFlare,
+    Overdraw
 };
 
 enum class ShadingMode : uint8_t

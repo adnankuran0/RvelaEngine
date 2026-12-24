@@ -1875,13 +1875,14 @@ void TerrainCache::RenderGrassGeometry(
     const TerrainAsset& asset,
     const TerrainComponent& terrain,
     entt::entity entityID,
-    bool /*needsGBuffer*/)
+    bool /*needsGBuffer*/,
+    bool overdraw)
 {
     const auto& protos = asset.GetGrassPrototypes();
     if (!terrain.drawGrass || protos.empty() || gpu.grassSlots.empty())
         return;
 
-    Shader& defaultShader = ShaderManager::Get("GrassGeometry");
+    Shader& defaultShader = ShaderManager::Get(overdraw ? "GrassGeometry_Overdraw" : "GrassGeometry");
     Shader* activeShader = nullptr;
 
     size_t count = std::min(protos.size(), gpu.grassSlots.size());
@@ -1895,7 +1896,7 @@ void TerrainCache::RenderGrassGeometry(
         Shader* customShader = nullptr;
         Ref<ShaderAsset> customShaderAsset;
         std::shared_ptr<GPUShaderSet> customShaderSet;
-        if (ResolveCustomGrassVariant(slot, 0, customShader, customShaderAsset, customShaderSet))
+        if (!overdraw && ResolveCustomGrassVariant(slot, 0, customShader, customShaderAsset, customShaderSet))
         {
             if (activeShader != customShader)
             {
@@ -2652,7 +2653,8 @@ void TerrainCache::RenderTreesGeometry(
     const TerrainComponent& terrain,
     Camera& camera,
     entt::entity entityID,
-    bool needsGBuffer)
+    bool needsGBuffer,
+    bool overdraw)
 {
     if (!terrain.drawTrees || gpu.treeChunks.empty())
         return;
@@ -2664,12 +2666,14 @@ void TerrainCache::RenderTreesGeometry(
     bool blendGround = false;
     for (bool full : { false, true })
     {
+        if (overdraw && full)
+            continue;
         auto matches = [&](const TreeDrawBatch& batch) {
-            return (needsGBuffer && batch.blend == TreeBlend::Full) == full;
+            return overdraw || (needsGBuffer && batch.blend == TreeBlend::Full) == full;
         };
         if (std::none_of(m_CachedTreeCamBatches.begin(), m_CachedTreeCamBatches.end(), matches))
             continue;
-        Shader& shader = ShaderManager::Get(full ? "TreeInstancedGeometryGround" : "TreeInstancedGeometry");
+        Shader& shader = ShaderManager::Get(overdraw ? "TreeInstancedGeometry_Overdraw" : (full ? "TreeInstancedGeometryGround" : "TreeInstancedGeometry"));
         shader.use();
         shader.setUInt("u_EntityID", static_cast<uint32_t>(entityID));
         if (full)

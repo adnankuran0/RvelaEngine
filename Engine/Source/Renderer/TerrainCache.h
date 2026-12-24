@@ -205,7 +205,8 @@ public:
         const TerrainAsset& asset,
         const TerrainComponent& terrain,
         entt::entity entityID,
-        bool needsGBuffer);
+        bool needsGBuffer,
+        bool overdraw = false);
 
     void RenderGrassPBR(
         Shader& grassPBRShader,
@@ -227,7 +228,8 @@ public:
         const TerrainComponent& terrain,
         Camera& camera,
         entt::entity entityID,
-        bool needsGBuffer);
+        bool needsGBuffer,
+        bool overdraw = false);
 
     void RenderTreesPBR(
         const std::function<void(Shader&)>& applyGlobals,

@@ -119,6 +119,27 @@ void main()
         else
             FragColor = vec4(vec3(texture(u_TextureCubeArray, vec4(dir, float(u_Layer))).r), 1.0);
     }
+    else if (u_Mode == 18)
+    {
+        vec2 counts = texture(u_Texture2D, TexCoords).rg;
+        float total = counts.r + counts.g;
+        if (total < 0.5)
+            FragColor = vec4(0.02, 0.02, 0.03, 1.0);
+        else if (total < 1.5)
+            FragColor = vec4(0.05, 0.20, 0.65, 1.0);
+        else if (total < 2.5)
+            FragColor = vec4(0.0, 0.65, 0.75, 1.0);
+        else if (total < 3.5)
+            FragColor = vec4(0.10, 0.75, 0.20, 1.0);
+        else if (total < 5.5)
+            FragColor = vec4(0.95, 0.85, 0.10, 1.0);
+        else if (total < 7.5)
+            FragColor = vec4(0.98, 0.45, 0.05, 1.0);
+        else if (total < 12.5)
+            FragColor = vec4(0.95, 0.10, 0.10, 1.0);
+        else
+            FragColor = vec4(1.0, 1.0, 1.0, 1.0);
+    }
     else
     {
         FragColor = texture(u_Texture2D, TexCoords);
