@@ -195,6 +195,10 @@ void ProfilerPanel::DrawGPUTable()
     auto& profiler = Profiler::Get();
     const auto& samples = profiler.GetGPUSamples();
     float totalGPU = profiler.GetGPUFrameTime();
+    static bool showDetails = true;
+    ImGui::Checkbox("GPU breakdown", &showDetails);
+    ImGui::SameLine();
+    ImGui::TextDisabled("Indented times are included in pass totals. Averages use active frames.");
 
     if (totalGPU > 0.001f && !samples.empty())
     {
@@ -209,6 +213,7 @@ void ProfilerPanel::DrawGPUTable()
         float currentX = p0.x;
         for (size_t i = 0; i < samples.size(); ++i)
         {
+            if (!samples[i].parent.empty()) continue;
             float segWidth = (samples[i].durationMs / totalGPU) * availX;
             if (segWidth < 1.0f) continue;
 
@@ -222,9 +227,9 @@ void ProfilerPanel::DrawGPUTable()
         ImGui::Dummy(ImVec2(availX, barHeight + 6.0f));
     }
 
-    std::vector<size_t> indices(samples.size());
+    std::vector<size_t> indices;
     for (size_t i = 0; i < samples.size(); ++i)
-        indices[i] = i;
+        if (samples[i].parent.empty()) indices.push_back(i);
 
     if (m_SortByShare)
     {
@@ -233,6 +238,14 @@ void ProfilerPanel::DrawGPUTable()
         });
     }
 
+    std::vector<size_t> rows;
+    for (size_t pass : indices)
+    {
+        rows.push_back(pass);
+        if (showDetails)
+            for (size_t i = pass + 1; i < samples.size(); ++i)
+                if (samples[i].parent == samples[pass].name) rows.push_back(i);
+    }
     static ImGuiTableFlags tableFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
     if (ImGui::BeginTable("GPUTable", 6, tableFlags))
     {
@@ -244,7 +257,7 @@ void ProfilerPanel::DrawGPUTable()
         ImGui::TableSetupColumn("Max (ms)", ImGuiTableColumnFlags_WidthFixed, 70.0f);
         ImGui::TableHeadersRow();
 
-        for (size_t idx : indices)
+        for (size_t idx : rows)
         {
             const auto& s = samples[idx];
             if (m_Filter[0] != '\0' && s.name.find(m_Filter) == std::string::npos)
@@ -253,10 +266,17 @@ void ProfilerPanel::DrawGPUTable()
             ImGui::TableNextRow();
 
             ImGui::TableNextColumn();
-            const ImVec4& color = s_PassColors[idx % IM_ARRAYSIZE(s_PassColors)];
-            ImGui::ColorButton("##passColor", color, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoInputs, ImVec2(12.0f, 12.0f));
-            ImGui::SameLine();
-            ImGui::Text("%s", s.name.c_str());
+            if (!s.parent.empty())
+                ImGui::TextDisabled("    %s", s.name.c_str());
+            else
+            {
+                const ImVec4& color = s_PassColors[idx % IM_ARRAYSIZE(s_PassColors)];
+                ImGui::PushID(static_cast<int>(idx));
+                ImGui::ColorButton("##passColor", color, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoInputs, ImVec2(12.0f, 12.0f));
+                ImGui::PopID();
+                ImGui::SameLine();
+                ImGui::Text("%s", s.name.c_str());
+            }
 
             ImGui::TableNextColumn();
             ImGui::Text("%.2f", s.durationMs);

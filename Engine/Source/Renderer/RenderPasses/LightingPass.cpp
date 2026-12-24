@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Core/Profiler.h"
 #include "LightingPass.h"
 #include "Core/Log.h"
 #include "Renderer/RenderContext.h"
@@ -311,6 +312,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     auto RenderOpaqueList = [&](const auto& commands, Shader& defaultShader, auto skeletalTag)
     {
         constexpr bool kSkeletal = decltype(skeletalTag)::value;
+        RV_PROFILE_GPU(kSkeletal ? "Lighting / Skeletal Mesh" : "Lighting / Static Mesh");
 
         if constexpr (!kSkeletal)
         {
@@ -566,6 +568,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
     if (useTerrainDeferred)
     {
+        RV_PROFILE_GPU("Lighting / Terrain (Deferred)");
         state.SetDepthTest(false);
         state.SetDepthWrite(false);
         state.SetBlend(false);
@@ -642,6 +645,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
         if (!useTerrainDeferred)
         {
+            RV_PROFILE_GPU("Lighting / Terrain (Forward)");
             Shader* activeTerrainShader = nullptr;
 
             const TerrainBrushPreview& brush = TerrainCache::Get().GetBrushPreview();
@@ -676,6 +680,8 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                     continue;
 
                 const bool toon = command.terrain->shadingMode == ShadingMode::Toon;
+                const bool surfaceReady = TerrainCache::Get().PrepareSurfaceCache(
+                    *gpu, *command.asset, *command.transform, *command.terrain);
                 Shader& terrainShader = ShaderManager::Get(toon ? "TerrainToon" : "TerrainPBR");
                 if (activeTerrainShader != &terrainShader)
                 {
@@ -683,6 +689,9 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                     terrainShader.setBool("u_UseTerrainGBuffer", false);
                     activeTerrainShader = &terrainShader;
                 }
+                else
+                    terrainShader.use(); // A cache dispatch may have switched programs.
+                TerrainCache::BindSurfaceCache(terrainShader, *gpu, surfaceReady);
                 if (toon)
                 {
                     terrainShader.setVec4("u_ToonShade", TerrainToonShade(*command.terrain));
@@ -728,7 +737,11 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
         if (hasAnyTrees)
         {
+            RV_PROFILE_GPU("Lighting / Trees");
             BindGlobalTextures();
+            // Geometry already resolved alpha coverage. Early tests require read-only depth.
+            if (useDepthPrepass)
+                glDepthFunc(GL_EQUAL);
             for (const auto& command : frame.terrainCommands)
             {
                 if (!command.asset || !command.terrain || !command.transform)
@@ -738,12 +751,15 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
                 if (!gpu)
                     continue;
-                TerrainCache::Get().RenderTreesPBR(ApplyGlobalUniforms, *gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, frame.stats);
+                TerrainCache::Get().RenderTreesPBR(ApplyGlobalUniforms, *gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, frame.stats, useDepthPrepass);
             }
+            if (useDepthPrepass)
+                glDepthFunc(GL_LEQUAL);
         }
 
         if (hasAnyGrass)
         {
+            RV_PROFILE_GPU("Lighting / Grass");
             Shader& grassShader = ShaderManager::Get("GrassPBR");
             BindGlobalTexturesAndUniforms(grassShader);
             for (const auto& command : frame.terrainCommands)

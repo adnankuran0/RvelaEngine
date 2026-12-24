@@ -55,7 +55,7 @@ void UpdateHorizon(
     vec3 geomNormal,
     vec3 viewDir,
     float radiusSq,
-    float invRadius,
+    float invRadiusSq,
     float effectiveBias,
     float lowHorizonCos,
     inout float horizonCos)
@@ -78,9 +78,7 @@ void UpdateHorizon(
     float nDotD = dot(geomNormal, horizonVec);
     if (nDotD > effectiveBias)
     {
-        float dist = distSq * invDist;
-        float distFactor = dist * invRadius;
-        float weight = clamp(1.0 - distFactor * distFactor, 0.0, 1.0);
+        float weight = clamp(1.0 - distSq * invRadiusSq, 0.0, 1.0);
         weight *= weight;
         float shc = mix(lowHorizonCos, dot(horizonVec, viewDir), weight);
         horizonCos = max(horizonCos, shc);
@@ -126,7 +124,7 @@ void main()
     float invStepCount = 1.0 / float(stepCount);
     float safeRadius = max(radius, 0.01);
     float radiusSq = safeRadius * safeRadius;
-    float invRadius = 1.0 / safeRadius;
+    float invRadiusSq = 1.0 / radiusSq;
 
     float radiusUV = (safeRadius * projection[1][1]) / (2.0 * max(-fragPos.z, 0.1));
     radiusUV = clamp(radiusUV, 8.0 / u_TargetResolution.y, 0.25);
@@ -167,8 +165,8 @@ void main()
         float n = signNorm * FastACos(cosNorm);
         float sinN = sin(n);
 
-        float lowHorizonCos0 = cos(n + HALF_PI);
-        float lowHorizonCos1 = cos(n - HALF_PI);
+        float lowHorizonCos0 = -sinN;
+        float lowHorizonCos1 = sinN;
 
         float horizonCos0 = lowHorizonCos0;
         float horizonCos1 = lowHorizonCos1;
@@ -179,8 +177,8 @@ void main()
             float sDist = minStepUV + (radiusUV - minStepUV) * (stepFrac * stepFrac);
             vec2 sampleOffset = sDist * dirUV;
 
-            UpdateHorizon(TexCoords + sampleOffset, fragPos, geomNormal, viewDir, radiusSq, invRadius, effectiveBias, lowHorizonCos0, horizonCos0);
-            UpdateHorizon(TexCoords - sampleOffset, fragPos, geomNormal, viewDir, radiusSq, invRadius, effectiveBias, lowHorizonCos1, horizonCos1);
+            UpdateHorizon(TexCoords + sampleOffset, fragPos, geomNormal, viewDir, radiusSq, invRadiusSq, effectiveBias, lowHorizonCos0, horizonCos0);
+            UpdateHorizon(TexCoords - sampleOffset, fragPos, geomNormal, viewDir, radiusSq, invRadiusSq, effectiveBias, lowHorizonCos1, horizonCos1);
         }
 
         float h0 = -FastACos(clamp(horizonCos1, -1.0, 1.0));

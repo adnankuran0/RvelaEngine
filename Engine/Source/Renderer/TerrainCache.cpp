@@ -256,6 +256,8 @@ TerrainGPUData& TerrainGPUData::operator=(TerrainGPUData&& other) noexcept
     Destroy();
 
     heightTex = other.heightTex; other.heightTex = 0;
+    surface = other.surface;
+    other.surface = {};
     holeTex = other.holeTex; other.holeTex = 0;
     splatTex0 = other.splatTex0; other.splatTex0 = 0;
     splatTex1 = other.splatTex1; other.splatTex1 = 0;
@@ -290,6 +292,8 @@ TerrainGPUData& TerrainGPUData::operator=(TerrainGPUData&& other) noexcept
 void TerrainGPUData::Destroy()
 {
     if (heightTex != 0) { glDeleteTextures(1, &heightTex); heightTex = 0; }
+    if (surface.maps[0]) glDeleteTextures(2, surface.maps);
+    surface = {};
     if (holeTex != 0) { glDeleteTextures(1, &holeTex); holeTex = 0; }
     if (splatTex0 != 0) { glDeleteTextures(1, &splatTex0); splatTex0 = 0; }
     if (splatTex1 != 0) { glDeleteTextures(1, &splatTex1); splatTex1 = 0; }
@@ -316,6 +320,7 @@ void TerrainCache::Init()
 
 void TerrainCache::BeginFrame()
 {
+    ++m_SurfaceFrame;
     m_TreeSSBOCursor = 0;
     m_InstanceVBOCursor = 0;
 }
@@ -1417,6 +1422,79 @@ void TerrainCache::BindTerrainUniformsAndTextures(
     uploadVec4Array("u_LayerTexFlags[0]", "u_LayerTexFlags", layerTexFlags.data());
 }
 
+bool TerrainCache::PrepareSurfaceCache(TerrainGPUData& gpu, const TerrainAsset& asset,
+    const TransformComponent& transform, const TerrainComponent& terrain) const
+{
+    constexpr int size = 1024;
+    constexpr int rowsPerDispatch = 64;
+    auto& cache = gpu.surface;
+    const auto& world = transform.GetWorldMatrix();
+    const glm::vec3 dims(asset.GetWorldWidth(), asset.GetMaxHeight(), asset.GetWorldLength());
+    const glm::vec3 settings(terrain.antiTilingStrength, terrain.triplanarSlopeThreshold,
+        terrain.shadingMode == ShadingMode::Toon ? terrain.toonNormalStrength : 1.0f);
+    const int filter = static_cast<int>(asset.GetLayerTextureFilter());
+    if (cache.heightRev != gpu.uploadedHeightRevision || cache.splatRev != gpu.uploadedSplatRevision ||
+        cache.layerRev != gpu.uploadedLayerRevision || cache.world != world || cache.dimensions != dims ||
+        cache.settings != settings || cache.filter != filter)
+    {
+        cache.heightRev = gpu.uploadedHeightRevision;
+        cache.splatRev = gpu.uploadedSplatRevision;
+        cache.layerRev = gpu.uploadedLayerRevision;
+        cache.world = world;
+        cache.dimensions = dims;
+        cache.settings = settings;
+        cache.filter = filter;
+        cache.rows = cache.stableFrames = 0;
+    }
+    if (cache.rows == size) return true;
+    if (cache.lastFrame == m_SurfaceFrame) return false;
+    cache.lastFrame = m_SurfaceFrame;
+    // Keep live shading while the editor brush or transform is moving.
+    if (cache.stableFrames < 8)
+    {
+        ++cache.stableFrames;
+        return false;
+    }
+    Shader& bake = ShaderManager::Get("TerrainSurfaceBake");
+    if (!bake.ID) return false;
+    if (!cache.maps[0])
+    {
+        glCreateTextures(GL_TEXTURE_2D, 2, cache.maps);
+        for (GLuint map : cache.maps)
+        {
+            glTextureStorage2D(map, 11, GL_RGBA8, size, size);
+            glTextureParameteri(map, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTextureParameteri(map, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTextureParameteri(map, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTextureParameteri(map, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+    }
+    bake.use();
+    BindTerrainUniformsAndTextures(bake, gpu, asset, transform, terrain, glm::vec3(0.0f), true);
+    bake.setInt("u_Row", cache.rows);
+    for (GLuint i = 0; i < 2; ++i)
+        glBindImageTexture(i, cache.maps[i], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+    glDispatchCompute(size / 8, rowsPerDispatch / 8, 1);
+    for (GLuint i = 0; i < 2; ++i)
+        glBindImageTexture(i, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+    cache.rows += rowsPerDispatch;
+    if (cache.rows != size) return false;
+    glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+    for (GLuint map : cache.maps) glGenerateTextureMipmap(map);
+    return true;
+}
+
+void TerrainCache::BindSurfaceCache(Shader& shader, const TerrainGPUData& gpu, bool ready)
+{
+    shader.setBool("u_SurfaceReady", ready);
+    if (!ready) return;
+    for (GLuint i = 0; i < 2; ++i)
+    {
+        glBindSampler(21 + i, 0);
+        glBindTextureUnit(21 + i, gpu.surface.maps[i]);
+    }
+}
+
 void TerrainCache::UnbindTerrainTextures(bool unboundLayerArrays)
 {
     glBindTextureUnit(3, 0);
@@ -1431,6 +1509,8 @@ void TerrainCache::UnbindTerrainTextures(bool unboundLayerArrays)
         glBindTextureUnit(2, 0);
         glBindTextureUnit(5, 0);
         glBindTextureUnit(18, 0);
+        glBindTextureUnit(21, 0);
+        glBindTextureUnit(22, 0);
     }
 }
 
@@ -1569,6 +1649,7 @@ void TerrainCache::DispatchGrassForCamera(
         {
             cullShaderPtr = &ShaderManager::Get("GrassCull");
             cullShaderPtr->use();
+            cullShaderPtr->setBool("u_HasHoles", asset.HasAnyHoles());
             cullShaderPtr->setMat4("u_TerrainModel", worldMat);
             cullShaderPtr->setMat3("u_TerrainNormalMatrix", transform.GetNormalMatrix());
             cullShaderPtr->setVec3("u_TerrainDims", glm::vec3(asset.GetWorldWidth(), asset.GetMaxHeight(), asset.GetWorldLength()));
@@ -2243,7 +2324,9 @@ void TerrainCache::CollectVisibleTreeBatches(
                 continue;
 
             const float dist = std::sqrt(distSq);
-            const float normDist = dist / std::max(1.0f, maxDist);
+            // Transition about 11% earlier, keeping the visibility and fade distances intact.
+            constexpr float treeLodBias = 1.12f;
+            const float normDist = std::min(1.0f, treeLodBias * dist / std::max(1.0f, maxDist));
             float fade = 1.0f;
             if (!shadowPassOnly)
             {
@@ -2307,6 +2390,11 @@ void TerrainCache::CollectVisibleTreeBatches(
         outBatches.push_back(std::move(batch));
         runningOffset += count;
     }
+
+    // Scatter near trees first within each prototype/part/LOD without splitting draws.
+    if (!shadowPassOnly)
+        std::sort(m_ScratchVisibleTrees.begin(), m_ScratchVisibleTrees.end(),
+            [](const VisibleTreeRecord& a, const VisibleTreeRecord& b) { return a.normDist < b.normDist; });
 
     const bool terrainWorldIsIdentity = (terrainWorld == glm::mat4(1.0f));
     for (const VisibleTreeRecord& rec : m_ScratchVisibleTrees)
@@ -2721,7 +2809,7 @@ void TerrainCache::RenderTreesPBR(
     const TerrainAsset& asset,
     const TransformComponent& transform,
     const TerrainComponent& terrain,
-    Camera& camera, RenderStats& stats)
+    Camera& camera, RenderStats& stats, bool useDepthPrepass)
 {
     if (!terrain.drawTrees || gpu.treeChunks.empty())
         return;
@@ -2736,8 +2824,12 @@ void TerrainCache::RenderTreesPBR(
         auto matches = [mode](const TreeDrawBatch& batch) { return batch.blend == mode; };
         if (std::none_of(m_CachedTreeCamBatches.begin(), m_CachedTreeCamBatches.end(), matches))
             continue;
-        Shader& treePBRShader = ShaderManager::Get(mode == TreeBlend::Off ? "TreeInstancedPBR" :
-            mode == TreeBlend::Albedo ? "TreeInstancedPBRAlbedo" : "TreeInstancedPBRGround");
+        const char* program = mode == TreeBlend::Off
+            ? (useDepthPrepass ? "TreeInstancedPBR_EarlyZ" : "TreeInstancedPBR")
+            : mode == TreeBlend::Albedo
+                ? (useDepthPrepass ? "TreeInstancedPBRAlbedo_EarlyZ" : "TreeInstancedPBRAlbedo")
+                : (useDepthPrepass ? "TreeInstancedPBRGround_EarlyZ" : "TreeInstancedPBRGround");
+        Shader& treePBRShader = ShaderManager::Get(program);
         treePBRShader.use();
         applyGlobals(treePBRShader);
         if (mode != TreeBlend::Off)
@@ -2783,22 +2875,14 @@ void TerrainCache::RenderTreesPBR(
     glCullFace(GL_BACK);
 }
 
-void TerrainCache::DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, bool reverseCull)
+void TerrainCache::DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, bool reverseCull,
+    const glm::mat4* lightSpaceMatrix)
 {
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_TreeInstanceSSBO);
 
-    const MaterialInstance* lastMat = nullptr;
-    bool hasBoundMat = false;
-    for (const auto& batch : m_ScratchTreeBatches)
+    auto draw = [instanceBase](Shader& program, const TreeDrawBatch& batch)
     {
-        if (!hasBoundMat || batch.material.get() != lastMat)
-        {
-            BindTreeMaterialForGeometryOrShadow(shader, batch.material, false, reverseCull, true);
-            lastMat = batch.material.get();
-            hasBoundMat = true;
-        }
-
-        shader.setUInt("u_InstanceOffset", instanceBase + batch.instanceOffset);
+        program.setUInt("u_InstanceOffset", instanceBase + batch.instanceOffset);
         batch.mesh->Bind();
         glDrawElementsInstanced(
             GL_TRIANGLES,
@@ -2807,6 +2891,46 @@ void TerrainCache::DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, 
             reinterpret_cast<const void*>(static_cast<uintptr_t>(batch.indexOffset) * sizeof(unsigned int)),
             static_cast<GLsizei>(batch.instanceCount)
         );
+    };
+
+    // Directional and spot lights can use depth-only draws. Point lights write radial depth.
+    auto opaque = [](const TreeDrawBatch& batch) {
+        return !batch.material || batch.material->GetTransparencyMode() == TransparencyMode::Opaque;
+    };
+    if (lightSpaceMatrix)
+    {
+        Shader* depth = nullptr;
+        for (const auto& batch : m_ScratchTreeBatches)
+        {
+            if (!opaque(batch)) continue;
+            if (!depth)
+            {
+                depth = &ShaderManager::Get("TreeInstancedShadowOpaque");
+                depth->use();
+                depth->setMat4("lightSpaceMatrix", *lightSpaceMatrix);
+            }
+            ApplyTreeCull(batch.material ? batch.material->GetCullMode() : CullMode::Back, reverseCull);
+            draw(*depth, batch);
+        }
+    }
+
+    const MaterialInstance* lastMat = nullptr;
+    bool hasBoundMat = false;
+    for (const auto& batch : m_ScratchTreeBatches)
+    {
+        if (lightSpaceMatrix && opaque(batch)) continue;
+        if (!hasBoundMat && lightSpaceMatrix)
+        {
+            shader.use();
+            shader.setMat4("lightSpaceMatrix", *lightSpaceMatrix);
+        }
+        if (!hasBoundMat || batch.material.get() != lastMat)
+        {
+            BindTreeMaterialForGeometryOrShadow(shader, batch.material, false, reverseCull, true);
+            lastMat = batch.material.get();
+            hasBoundMat = true;
+        }
+        draw(shader, batch);
     }
 
     glBindVertexArray(0);
@@ -2837,9 +2961,7 @@ void TerrainCache::RenderTreesDirectionalOrSpotShadow(
     const uint32_t instanceBase = UploadTreeInstancesToSSBO(m_ScratchTreeInstances);
 
     Shader& shader = ShaderManager::Get("TreeInstancedShadow");
-    shader.use();
-    shader.setMat4("lightSpaceMatrix", lightSpaceMatrix);
-    DrawTreeShadowBatches(shader, instanceBase, reverseCull);
+    DrawTreeShadowBatches(shader, instanceBase, reverseCull, &lightSpaceMatrix);
 }
 
 void TerrainCache::RenderTreesPointShadow(

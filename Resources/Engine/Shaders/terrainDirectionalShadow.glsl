@@ -27,6 +27,8 @@ in vec2 v_TerrainUV;
 
 void main()
 {
+#ifndef NO_TERRAIN_HOLES
     if (IsTerrainHole(v_TerrainUV))
         discard;
+#endif
 }

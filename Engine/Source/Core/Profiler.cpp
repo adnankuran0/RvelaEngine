@@ -20,15 +20,9 @@ Profiler::Profiler()
 
 Profiler::~Profiler()
 {
-    for (auto& [name, data] : m_GPUQueries)
-    {
-        if (data.queries[0] != 0)
-        {
-            glDeleteQueries(QUERY_BUFFER_COUNT, data.queries);
-            for (int i = 0; i < QUERY_BUFFER_COUNT; ++i)
-                data.queries[i] = 0;
-        }
-    }
+    for (auto& frame : m_GPUFrames)
+        for (auto& interval : frame.intervals)
+            glDeleteQueries(2, interval.queries);
 }
 
 void Profiler::BeginFrame()
@@ -38,31 +32,57 @@ void Profiler::BeginFrame()
     m_CurrentCPUSamples.clear();
 
     m_CurrentBuffer = (m_CurrentBuffer + 1) % QUERY_BUFFER_COUNT;
+    auto& frame = m_GPUFrames[m_CurrentBuffer];
+    const size_t count = frame.used;
+    frame.used = 0;
+    m_GPUStack.clear();
+    if (!count || m_IsPaused) return;
 
-    for (auto& [name, data] : m_GPUQueries)
+    // The final top-level scope ends last. Drop a late frame instead of blocking.
+    size_t last = count - 1;
+    last = frame.intervals[last].root;
+    GLint ready = 0;
+    glGetQueryObjectiv(frame.intervals[last].queries[1], GL_QUERY_RESULT_AVAILABLE, &ready);
+    if (!ready) return;
+
+    m_DisplayedGPUSamples.clear();
+    m_RenderStats = frame.stats;
+    m_GPUFrameTimeMs = 0.0f;
+    for (size_t i = 0; i < count; ++i)
     {
-        for (int offset = 0; offset < QUERY_BUFFER_COUNT; ++offset)
-        {
-            int idx = (m_CurrentBuffer + offset) % QUERY_BUFFER_COUNT;
-            if (!data.queryIssued[idx])
-                continue;
+        const auto& interval = frame.intervals[i];
+        GLuint64 start = 0, end = 0;
+        glGetQueryObjectui64v(interval.queries[0], GL_QUERY_RESULT, &start);
+        glGetQueryObjectui64v(interval.queries[1], GL_QUERY_RESULT, &end);
+        if (end < start) continue;
+        const float ms = static_cast<float>(end - start) * 1e-6f;
+        const bool child = interval.root != i;
+        if (!child) m_GPUFrameTimeMs += ms;
+        const auto& rootName = frame.intervals[interval.root].name;
 
-            GLint available = 0;
-            glGetQueryObjectiv(data.queries[idx], GL_QUERY_RESULT_AVAILABLE, &available);
-            if (available)
-            {
-                GLuint64 timeNs = 0;
-                glGetQueryObjectui64v(data.queries[idx], GL_QUERY_RESULT, &timeNs);
-                float durationMs = static_cast<float>(timeNs) / 1000000.0f;
-                data.lastDurationMs = durationMs;
-                data.sampleCount++;
-                data.avgMs += (durationMs - data.avgMs) / std::min(data.sampleCount, 60u);
-                data.minMs = std::min(data.minMs, durationMs);
-                data.maxMs = std::max(data.maxMs, durationMs);
-                data.queryIssued[idx] = false;
-            }
+        // Multiple terrains or views can submit the same scope more than once.
+        auto it = std::find_if(m_DisplayedGPUSamples.begin(), m_DisplayedGPUSamples.end(),
+            [&](const GPUSample& s) {
+                return s.name == interval.name && (child ? s.parent == rootName : s.parent.empty());
+            });
+        if (it == m_DisplayedGPUSamples.end())
+        {
+            auto& sample = m_DisplayedGPUSamples.emplace_back();
+            sample.name = interval.name;
+            if (child) sample.parent = rootName;
+            sample.durationMs = ms;
         }
-        data.queryIssued[m_CurrentBuffer] = false;
+        else
+            it->durationMs += ms;
+    }
+    for (auto& sample : m_DisplayedGPUSamples)
+    {
+        auto& agg = m_GPUAggregates[sample.name];
+        sample.callCount = ++agg.callCount;
+        agg.avgMs += (sample.durationMs - agg.avgMs) / std::min(agg.callCount, 60u);
+        sample.avgMs = agg.avgMs;
+        sample.minMs = agg.minMs = std::min(agg.minMs, sample.durationMs);
+        sample.maxMs = agg.maxMs = std::max(agg.maxMs, sample.durationMs);
     }
 }
 
@@ -78,31 +98,7 @@ void Profiler::EndFrame()
 
         m_DisplayedCPUSamples = m_CurrentCPUSamples;
 
-        float totalGPU = 0.0f;
-        std::vector<GPUSample> gpuSamples;
-        gpuSamples.reserve(m_GPUSampleOrder.size());
-
-        for (const auto& name : m_GPUSampleOrder)
-        {
-            auto it = m_GPUQueries.find(name);
-            if (it != m_GPUQueries.end())
-            {
-                const auto& data = it->second;
-                totalGPU += data.lastDurationMs;
-
-                GPUSample sample;
-                sample.name = name;
-                sample.durationMs = data.lastDurationMs;
-                sample.avgMs = data.avgMs;
-                sample.minMs = (data.minMs == 999999.0f) ? 0.0f : data.minMs;
-                sample.maxMs = data.maxMs;
-                sample.callCount = data.sampleCount;
-                gpuSamples.push_back(sample);
-            }
-        }
-
-        m_GPUFrameTimeMs = totalGPU;
-        m_DisplayedGPUSamples = std::move(gpuSamples);
+        // GPU samples are resolved together in BeginFrame.
 
         m_CPUHistory[m_HistoryOffset] = m_CPUFrameTimeMs;
         m_GPUHistory[m_HistoryOffset] = m_GPUFrameTimeMs;
@@ -154,41 +150,34 @@ void Profiler::EndCPUSample()
 
 void Profiler::BeginGPUSample(const char* name)
 {
-    if (!name || m_ActiveGPUSample != nullptr) return;
+    auto& frame = m_GPUFrames[m_CurrentBuffer];
+    if (frame.used == frame.intervals.size())
+        glGenQueries(2, frame.intervals.emplace_back().queries);
 
-    auto it = m_GPUQueries.find(name);
-    if (it == m_GPUQueries.end())
-    {
-        GPUQueryData data;
-        glGenQueries(QUERY_BUFFER_COUNT, data.queries);
-        m_GPUQueries[name] = data;
-        m_GPUSampleOrder.push_back(name);
-        it = m_GPUQueries.find(name);
-    }
-
-    glBeginQuery(GL_TIME_ELAPSED, it->second.queries[m_CurrentBuffer]);
-    it->second.queryIssued[m_CurrentBuffer] = true;
-    m_ActiveGPUSample = name;
+    auto& interval = frame.intervals[frame.used];
+    interval.root = m_GPUStack.empty() ? frame.used : m_GPUStack.front();
+    interval.name = name ? name : "Unnamed";
+    m_GPUStack.push_back(frame.used++);
+    glQueryCounter(interval.queries[0], GL_TIMESTAMP);
 }
 
 void Profiler::EndGPUSample()
 {
-    if (m_ActiveGPUSample == nullptr) return;
-
-    glEndQuery(GL_TIME_ELAPSED);
-    m_ActiveGPUSample = nullptr;
+    if (m_GPUStack.empty()) return;
+    auto& frame = m_GPUFrames[m_CurrentBuffer];
+    glQueryCounter(frame.intervals[m_GPUStack.back()].queries[1], GL_TIMESTAMP);
+    m_GPUStack.pop_back();
 }
 
 void Profiler::ResetStats()
 {
     m_CPUAggregates.clear();
-    for (auto& [name, data] : m_GPUQueries)
-    {
-        data.avgMs = 0.0f;
-        data.minMs = 999999.0f;
-        data.maxMs = 0.0f;
-        data.sampleCount = 0;
-    }
+    m_GPUAggregates.clear();
+    m_DisplayedGPUSamples.clear();
+    m_GPUFrameTimeMs = 0.0f;
+    for (auto& frame : m_GPUFrames)
+        frame.used = 0;
+    m_GPUStack.clear();
 
     std::fill(m_CPUHistory.begin(), m_CPUHistory.end(), 0.0f);
     std::fill(m_GPUHistory.begin(), m_GPUHistory.end(), 0.0f);

@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Core/Profiler.h"
 #include "GeometryPass.h"
 #include "Renderer/Camera.h"
 #include "Renderer/RenderContext.h"
@@ -173,6 +174,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
     auto RenderGBufferList = [&](const auto& commands, Shader& defaultShader, auto skeletalTag)
     {
         constexpr bool kSkeletal = decltype(skeletalTag)::value;
+        RV_PROFILE_GPU(kSkeletal ? "Geometry / Skeletal Mesh" : "Geometry / Static Mesh");
 
         // Pre-upload all visible static default-shader instances in a single SSBO upload
         struct InstancedBatch
@@ -464,6 +466,7 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         {
             if (!command.asset || !command.terrain || !command.transform)
                 continue;
+            RV_PROFILE_GPU("Geometry / Terrain");
             if (command.worldAABB.IsValid() && !ctx.camera->Intersects(command.worldAABB))
                 continue;
 
@@ -484,8 +487,11 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
             if (instances.empty())
                 continue;
 
+            const bool surfaceReady = needsGBuffer && TerrainCache::Get().PrepareSurfaceCache(
+                *gpu, *command.asset, *command.transform, *command.terrain);
             Shader& terrainShader = command.asset->HasAnyHoles() ? terrainHoleShader : terrainEarlyZShader;
             terrainShader.use();
+            TerrainCache::BindSurfaceCache(terrainShader, *gpu, surfaceReady);
 
             command.lastDrawnPatchCount = static_cast<uint32_t>(instances.size());
             terrainShader.setUInt("u_EntityID", command.entityId);
@@ -515,8 +521,16 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 continue;
 
             entt::entity ent = static_cast<entt::entity>(command.entityId);
-            TerrainCache::Get().RenderTreesGeometry(*gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, ent, needsGBuffer);
-            TerrainCache::Get().RenderGrassGeometry(*gpu, *command.asset, *command.terrain, ent, needsGBuffer);
+            if (command.terrain->drawTrees && !command.asset->GetTreeInstances().empty())
+            {
+                RV_PROFILE_GPU("Geometry / Trees");
+                TerrainCache::Get().RenderTreesGeometry(*gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, ent, needsGBuffer);
+            }
+            if (command.terrain->drawGrass && !command.asset->GetGrassPrototypes().empty())
+            {
+                RV_PROFILE_GPU("Geometry / Grass");
+                TerrainCache::Get().RenderGrassGeometry(*gpu, *command.asset, *command.terrain, ent, needsGBuffer);
+            }
         }
         state.Reset();
     }

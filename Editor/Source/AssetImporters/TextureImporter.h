@@ -36,6 +36,8 @@ struct TextureImportSettings
     TextureImportType textureType = TextureImportType::Auto;
     bool sRGB = true;
     bool generateMips = true;
+    bool preserveAlphaCoverage = false;
+    float alphaTestReference = 0.5f;
     TextureMipFilter mipFilter = TextureMipFilter::Linear;
     int maxSize = 4096;
     bool compress = true;
@@ -88,7 +90,7 @@ private:
         const std::vector<TextureImporter::Mip>& mips,
         int channels,
         TextureFormat format,
-        bool isSRGB);
+        bool isSRGB, float alphaThreshold);
 };
 
 }

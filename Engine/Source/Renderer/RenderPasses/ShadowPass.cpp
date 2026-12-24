@@ -1,10 +1,13 @@
 #include "rvelapch.h"
+#include "Core/Profiler.h"
 #include "ShadowPass.h"
+#include <utility>
 #include "Renderer/RenderContext.h"
 #include "Renderer/RenderTypes.h"
 #include "Renderer/RenderFrame.h"
 #include "Renderer/ShaderManager.h"
 #include "Renderer/TerrainCache.h"
+#include "Renderer/Renderer.h"
 #include "Renderer/MaterialBinder.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TerrainComponent.h"
@@ -15,6 +18,7 @@
 #include "Scene/Scene.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 #include <vector>
 
@@ -158,10 +162,18 @@ namespace
 
     template<bool Skeletal, typename Cmds, typename PassBindFn, typename VisibleFn>
     void DrawShadowCasters(RenderFrame& frame, Cmds& commands, const std::vector<ShadowCaster>& casters, Shader& defaultShader,
-        bool reverseCull, bool allowInstancing, PassBindFn&& bindPass, VisibleFn&& isVisible)
+        bool reverseCull, bool allowInstancing, PassBindFn&& bindPass, VisibleFn&& isVisible,
+        bool useCameraLOD = false)
     {
         if (casters.empty())
             return;
+
+        // Cached maps must not depend on the camera distance at the time of capture.
+        auto indexRange = [useCameraLOD](const RenderCommand& cmd) -> std::pair<uint32_t, uint32_t> {
+            if (!useCameraLOD && !cmd.mesh->lods.empty())
+                return { cmd.mesh->lods.front().indexCount, cmd.mesh->lods.front().indexOffset };
+            return { cmd.indexCount, cmd.indexOffset };
+        };
 
         int cullState = -1;
         auto setCull = [&](CullMode mode) {
@@ -270,14 +282,15 @@ namespace
                         }
 
                         defaultShader.setInt("u_InstanceOffset", static_cast<int>(batch.instanceOffset));
+                        const auto [count, offset] = indexRange(command);
                         glDrawElementsInstanced(
                             GL_TRIANGLES,
-                            command.indexCount,
+                            count,
                             GL_UNSIGNED_INT,
-                            reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))),
+                            reinterpret_cast<const void*>(static_cast<uintptr_t>(offset) * sizeof(unsigned int)),
                             static_cast<GLsizei>(batch.instanceCount)
                         );
-                        frame.stats.RecordDraw(command.indexCount, batch.instanceCount);
+                        frame.stats.RecordDraw(count, batch.instanceCount);
                     }
 
                     if (samplerBound)
@@ -393,9 +406,10 @@ namespace
             }
             else
             {
-                glDrawElements(GL_TRIANGLES, command.indexCount, GL_UNSIGNED_INT,
-                    reinterpret_cast<const void*>(static_cast<uintptr_t>(command.indexOffset * sizeof(unsigned int))));
-                frame.stats.RecordDraw(command.indexCount);
+                const auto [count, offset] = indexRange(command);
+                glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT,
+                    reinterpret_cast<const void*>(static_cast<uintptr_t>(offset) * sizeof(unsigned int)));
+                frame.stats.RecordDraw(count);
             }
         }
 
@@ -406,6 +420,8 @@ namespace
 
 void ShadowPass::InvalidateCache()
 {
+    m_NearDepthValid = false;
+    m_NearKey.clear();
     m_CachedDirectionalShadow = {};
     for (auto& s : m_CachedPointShadows)
         s = {};
@@ -550,9 +566,14 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
     auto& commands = frame.shadowOpaqueCommands;
     auto& skeletalCommands = frame.shadowSkeletalOpaqueCommands;
 
-    if (!ctx.directionalLight || !ctx.directionalLight->castShadows) return;
+    if (!ctx.directionalLight || !ctx.directionalLight->castShadows)
+    {
+        m_NearDepthValid = false;
+        return;
+    }
 
     const auto light = ctx.directionalLight;
+    if (light->staticShadow || light->shadowDirty) m_NearDepthValid = false;
     const int activeCascades = std::clamp(light->cascadeCount, 1, NUM_SHADOW_CASCADES);
 
     bool globalSame = false;
@@ -615,9 +636,10 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
     for (int cascade = 0; cascade < activeCascades; ++cascade)
     {
         if (!cascadeDirty[cascade]) continue;
+        const std::string scopeName = "Shadow / Cascade " + std::to_string(cascade);
+        RV_PROFILE_GPU(scopeName.c_str());
 
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, o_DirectionalShadowMap, 0, cascade);
-        glClear(GL_DEPTH_BUFFER_BIT);
 
         const glm::mat4& cascadeMatrix = light->cascadeMatrices[cascade];
         Frustum cascadeFrustum;
@@ -632,19 +654,148 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
             return !aabb.IsValid() || cascadeFrustum.Intersects(aabb);
             };
 
-        DrawShadowCasters<false>(frame, commands, g_DirSpotStatic, shadowShader, reverseCull, true, bindPass, isVisible);
-
-        if (!light->staticShadow)
-            DrawShadowCasters<true>(frame, skeletalCommands, g_DirSpotSkeletal, skeletalShadowShader, reverseCull, false, bindPass, isVisible);
-
-        if (!frame.terrainCommands.empty())
+        glm::vec3 morphOrigin = ctx.camera ? ctx.camera->Position : glm::vec3(0.0f);
+        const bool split = cascade == 0 && !light->staticShadow;
+        static std::vector<ShadowCaster> fixed, dynamic;
+        bool restore = false, capture = false;
+        const int side = static_cast<int>(m_CurrentShadowResolution);
+        glm::ivec2 shift(0);
+        if (split)
         {
-            Shader& terrainShadowShader = ShaderManager::Get("TerrainDirectionalShadow");
-            terrainShadowShader.use();
-            terrainShadowShader.setMat4("lightSpaceMatrix", cascadeMatrix);
+            // New strips and retained pixels must use identical CDLOD morph and tree LOD inputs.
+            const glm::vec3 travel = morphOrigin - m_NearLodOrigin;
+            if (!m_NearDepthValid || glm::dot(travel, travel) > 4.0f)
+                m_NearLodOrigin = morphOrigin;
+            morphOrigin = m_NearLodOrigin;
+            fixed.clear();
+            dynamic.clear();
+            // Compare exact inputs, including the camera-dependent terrain morph and mesh LOD.
+            auto& key = m_NearScratch;
+            key.clear();
+            auto add = [&](const auto& v) {
+                key.append(reinterpret_cast<const char*>(&v), sizeof(v));
+            };
+            add(light->lightID);
+            // XY translation can scroll. Rotation, scale and Z must match exactly.
+            add(cascadeMatrix[0]);
+            add(cascadeMatrix[1]);
+            add(cascadeMatrix[2]);
+            add(cascadeMatrix[3].z);
+            add(cascadeMatrix[3].w);
+            add(reverseCull);
+            add(shadowShader.ID);
+            for (const auto& item : g_DirSpotStatic)
+            {
+                const auto& cmd = commands[item.index];
+                if (!isVisible(cmd)) continue;
+                const auto& mat = *cmd.material;
+                if (item.shader || mat.data.billboardMode != BillboardMode::Disabled ||
+                    mat.data.transparencyMode != TransparencyMode::Opaque)
+                {
+                    dynamic.push_back(item);
+                    continue;
+                }
+                fixed.push_back(item);
+                add(cmd.entityId);
+                add(cmd.worldMatrix);
+                add(cmd.mesh->VAO.getID());
+                add(cmd.indexOffset);
+                add(cmd.indexCount);
+                add(mat.data.cullMode);
+            }
+            add(fixed.size());
+            bool hasStatic = !fixed.empty();
+            bool ready = true;
+            for (const auto& cmd : frame.terrainCommands)
+            {
+                if (!cmd.asset || !cmd.terrain || !cmd.transform || !cmd.terrain->castShadows) continue;
+                auto* gpu = TerrainCache::Get().PrepareTerrain(cmd.asset);
+                if (!gpu) { ready = false; break; }
+                hasStatic = true;
+                add(morphOrigin);
+                add(cmd.entityId);
+                add(cmd.transform->GetWorldMatrix());
+                add(cmd.asset->GetUUID());
+                add(cmd.asset->GetWorldWidth());
+                add(cmd.asset->GetWorldLength());
+                add(cmd.asset->GetMaxHeight());
+                add(gpu->heightTex);
+                add(gpu->holeTex);
+                add(ShaderManager::Get(cmd.asset->HasAnyHoles()
+                    ? "TerrainDirectionalShadow" : "TerrainDirectionalShadow_EarlyZ").ID);
+                add(gpu->uploadedHeightRevision);
+                add(gpu->uploadedHoleRevision);
+                add(cmd.terrain->lodDistanceMultiplier);
+                add(cmd.terrain->maxLODLevels);
+                add(cmd.terrain->drawTrees);
+                add(cmd.terrain->propShadowMaxCascade);
+                if (!cmd.terrain->drawTrees) continue;
+                add(ShaderManager::Get("TreeInstancedShadow").ID);
+                add(ShaderManager::Get("TreeInstancedShadowOpaque").ID);
+                add(gpu->uploadedTreeRevision);
+                add(gpu->uploadedTreeSourceRevision);
+                for (const auto& proto : gpu->treeProtoCache)
+                {
+                    add(proto.valid);
+                    add(proto.parts.size());
+                    for (const auto& part : proto.parts)
+                    {
+                        add(part.castShadows);
+                        add(part.localTransform);
+                        add(part.gpuMesh ? part.gpuMesh->VAO.getID() : 0u);
+                        const auto& mat = part.materialInstance;
+                        if (!mat) { add(false); continue; }
+                        add(true);
+                        add(mat.get());
+                        add(mat->GetRevision());
+                        add(mat->GetCullMode());
+                        add(mat->GetTransparencyMode());
+                        if (mat->GetTransparencyMode() != TransparencyMode::Opaque)
+                        {
+                            add(mat->GetAlphaCutoff());
+                            add(mat->GetAlbedoColor().a);
+                            add(mat->GetUVScale());
+                            add(mat->GetUVOffset());
+                            add(mat->GetSampler().GetID());
+                            auto tex = mat->GetAlbedoTexture();
+                            add(mat->UsesAlbedoMap() && tex && tex->IsValid()
+                                ? Renderer::GetResourceManager().GetOrUploadTexture(tex).GetID() : 0u);
+                        }
+                    }
+                }
+            }
+            if (ready && hasStatic && m_NearDepthValid && key == m_NearKey)
+            {
+                const glm::vec2 delta = glm::vec2(cascadeMatrix[3] - m_NearMatrix[3]) * (0.5f * side);
+                const glm::vec2 pixels = glm::round(delta);
+                if (glm::all(glm::lessThanEqual(glm::abs(delta - pixels), glm::vec2(0.01f))) &&
+                    glm::all(glm::lessThan(glm::abs(pixels), glm::vec2(0.5f * side))))
+                {
+                    shift = glm::ivec2(pixels);
+                    restore = true;
+                }
+            }
+            capture = ready && hasStatic && (!restore || shift != glm::ivec2(0));
+            m_NearDepthValid = restore;
+            m_NearKey.swap(key);
+        }
+        if (restore)
+        {
+            RV_PROFILE_GPU("Shadow / Near cache restore");
+            glCopyImageSubData(m_NearStaticDepth, GL_TEXTURE_2D, 0,
+                std::max(-shift.x, 0), std::max(-shift.y, 0), 0,
+                o_DirectionalShadowMap, GL_TEXTURE_2D_ARRAY, 0,
+                std::max(shift.x, 0), std::max(shift.y, 0), cascade,
+                side - std::abs(shift.x), side - std::abs(shift.y), 1);
+        }
+        auto drawStaticRegion = [&]() {
+            glClear(GL_DEPTH_BUFFER_BIT);
+            DrawShadowCasters<false>(frame, commands, split ? fixed : g_DirSpotStatic,
+                shadowShader, reverseCull, true, bindPass, isVisible, !light->staticShadow);
+            if (frame.terrainCommands.empty()) return;
+            Shader* activeTerrainShader = nullptr;
             glDisable(GL_CULL_FACE);
 
-            glm::vec3 morphOrigin = ctx.camera ? ctx.camera->Position : glm::vec3(0.0f);
             std::vector<TerrainCDLODInstance> instances;
             instances.reserve(256);
 
@@ -672,6 +823,14 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
                 if (instances.empty())
                     continue;
 
+                Shader& terrainShadowShader = ShaderManager::Get(command.asset->HasAnyHoles()
+                    ? "TerrainDirectionalShadow" : "TerrainDirectionalShadow_EarlyZ");
+                if (activeTerrainShader != &terrainShadowShader)
+                {
+                    terrainShadowShader.use();
+                    terrainShadowShader.setMat4("lightSpaceMatrix", cascadeMatrix);
+                    activeTerrainShader = &terrainShadowShader;
+                }
                 TerrainCache::Get().BindTerrainUniformsAndTextures(
                     terrainShadowShader,
                     *gpu,
@@ -691,33 +850,67 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
             {
                 if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows)
                     continue;
-                const bool doTrees = (cascade <= command.terrain->propShadowMaxCascade);
-                const bool doGrass = (cascade <= command.terrain->foliageShadowMaxCascade);
-                if (!doTrees && !doGrass)
+                if (!command.terrain->drawTrees || cascade > command.terrain->propShadowMaxCascade)
                     continue;
 
                 TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
                 if (!gpu)
                     continue;
 
-                if (doTrees)
-                {
-                    TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
-                        *gpu,
-                        *command.asset,
-                        *command.transform,
-                        *command.terrain,
-                        morphOrigin,
-                        cascadeFrustum,
-                        cascadeMatrix,
-                        reverseCull
-                    );
-                }
-                if (doGrass)
-                {
-                    TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
-                }
+                TerrainCache::Get().RenderTreesDirectionalOrSpotShadow(
+                    *gpu, *command.asset, *command.transform, *command.terrain,
+                    morphOrigin, cascadeFrustum, cascadeMatrix, reverseCull);
             }
+        };
+        if (!restore)
+            drawStaticRegion();
+        else if (shift != glm::ivec2(0))
+        {
+            RV_PROFILE_GPU("Shadow / Near cache strips");
+            glEnable(GL_SCISSOR_TEST);
+            auto drawStrip = [&](int x, int y, int w, int h) {
+                if (w == 0 || h == 0) return;
+                glScissor(x, y, w, h);
+                // Crop only the culling volume. Rasterization stays on the original texel grid.
+                glm::mat4 crop(1.0f);
+                crop[0][0] = float(side) / w;
+                crop[1][1] = float(side) / h;
+                crop[3][0] = float(side - 2 * x - w) / w;
+                crop[3][1] = float(side - 2 * y - h) / h;
+                cascadeFrustum.Update(crop * cascadeMatrix);
+                drawStaticRegion();
+            };
+            const int width = std::abs(shift.x), height = std::abs(shift.y);
+            drawStrip(shift.x > 0 ? 0 : side - width, 0, width, side);
+            drawStrip(std::max(shift.x, 0), shift.y > 0 ? 0 : side - height, side - width, height);
+            glDisable(GL_SCISSOR_TEST);
+            cascadeFrustum.Update(cascadeMatrix);
+        }
+        if (capture)
+        {
+            RV_PROFILE_GPU("Shadow / Near cache capture");
+            if (!m_NearStaticDepth)
+            {
+                glCreateTextures(GL_TEXTURE_2D, 1, &m_NearStaticDepth);
+                glTextureStorage2D(m_NearStaticDepth, 1, GL_DEPTH_COMPONENT24,
+                    m_CurrentShadowResolution, m_CurrentShadowResolution);
+            }
+            glCopyImageSubData(o_DirectionalShadowMap, GL_TEXTURE_2D_ARRAY, 0, 0, 0, cascade,
+                m_NearStaticDepth, GL_TEXTURE_2D, 0, 0, 0, 0,
+                m_CurrentShadowResolution, m_CurrentShadowResolution, 1);
+            m_NearMatrix = cascadeMatrix;
+            m_NearDepthValid = true;
+        }
+        if (split)
+            DrawShadowCasters<false>(frame, commands, dynamic, shadowShader, reverseCull, true, bindPass, isVisible, true);
+        if (!light->staticShadow)
+            DrawShadowCasters<true>(frame, skeletalCommands, g_DirSpotSkeletal, skeletalShadowShader, reverseCull, false, bindPass, isVisible);
+        for (const auto& command : frame.terrainCommands)
+        {
+            if (!command.asset || !command.terrain || !command.transform || !command.terrain->castShadows ||
+                !command.terrain->drawGrass || cascade > command.terrain->foliageShadowMaxCascade) continue;
+            if (auto* gpu = TerrainCache::Get().PrepareTerrain(command.asset))
+                TerrainCache::Get().RenderGrassDirectionalShadow(*gpu, *command.asset, *command.terrain, cascadeMatrix);
         }
     }
 
@@ -1109,9 +1302,7 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
 
         if (!frame.terrainCommands.empty())
         {
-            Shader& terrainSpotShader = ShaderManager::Get("TerrainDirectionalShadow");
-            terrainSpotShader.use();
-            terrainSpotShader.setMat4("lightSpaceMatrix", lightSpace);
+            Shader* activeTerrainShader = nullptr;
             glDisable(GL_CULL_FACE);
 
             std::vector<TerrainCDLODInstance> instances;
@@ -1146,6 +1337,14 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
                 if (instances.empty())
                     continue;
 
+                Shader& terrainSpotShader = ShaderManager::Get(command.asset->HasAnyHoles()
+                    ? "TerrainDirectionalShadow" : "TerrainDirectionalShadow_EarlyZ");
+                if (activeTerrainShader != &terrainSpotShader)
+                {
+                    terrainSpotShader.use();
+                    terrainSpotShader.setMat4("lightSpaceMatrix", lightSpace);
+                    activeTerrainShader = &terrainSpotShader;
+                }
                 TerrainCache::Get().BindTerrainUniformsAndTextures(
                     terrainSpotShader,
                     *gpu,
@@ -1212,6 +1411,9 @@ void ShadowPass::RenderSpotShadowMap(const RenderContext& ctx, RenderFrame& fram
 
 void ShadowPass::RecreateDirectionalShadowMap(uint32_t resolution, RenderFrame& frame)
 {
+    glDeleteTextures(1, &m_NearStaticDepth);
+    m_NearStaticDepth = 0;
+    m_NearDepthValid = false;
     m_CurrentShadowResolution = resolution;
     m_CachedDirectionalShadow = {};
 
@@ -1296,6 +1498,7 @@ void ShadowPass::Execute(const RenderContext& ctx, RenderFrame& frame)
 
 ShadowPass::~ShadowPass()
 {
+    glDeleteTextures(1, &m_NearStaticDepth);
     glDeleteTextures(1, &o_DirectionalShadowMap);
     glDeleteFramebuffers(1, &dirShadowFBO);
     glDeleteTextures(1, &o_PointShadowMap);

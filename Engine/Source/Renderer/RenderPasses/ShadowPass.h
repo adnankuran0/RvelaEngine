@@ -5,6 +5,7 @@
 #include "Renderer/Light.h"
 #include "Renderer/RenderTypes.h"
 #include <array>
+#include <string>
 
 namespace rv {
 
@@ -27,6 +28,11 @@ private:
 
     GLuint dirShadowFBO = 0;
     GLuint o_DirectionalShadowMap = 0;
+    GLuint m_NearStaticDepth = 0;
+    bool m_NearDepthValid = false;
+    glm::mat4 m_NearMatrix{1.0f};
+    glm::vec3 m_NearLodOrigin{0.0f};
+    std::string m_NearKey, m_NearScratch;
 
     GLuint pointFBO = 0;
     GLuint o_PointShadowMap = 0;

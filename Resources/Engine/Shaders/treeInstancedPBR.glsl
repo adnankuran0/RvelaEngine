@@ -1,5 +1,6 @@
 #shader vertex
 #version 460 core
+invariant gl_Position;
 
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
@@ -47,6 +48,9 @@ void main()
 
 #shader fragment
 #version 460 core
+#ifdef RV_TREE_EARLY_Z
+layout(early_fragment_tests) in;
+#endif
 
 out vec4 FragColor;
 
@@ -144,7 +148,7 @@ void main()
     else
     {
         if (useRoughnessMap) roughTex = texture(roughnessMap, v_UV).r;
-        if (useMetallicMap)  metallic = texture(metallicMap, v_UV).r;
+        if (!useToonShading && useMetallicMap) metallic = texture(metallicMap, v_UV).r;
         if (useAOMap)        matAO = texture(aoMap, v_UV).r;
     }
 

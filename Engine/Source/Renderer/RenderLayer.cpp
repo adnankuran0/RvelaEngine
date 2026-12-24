@@ -264,19 +264,8 @@ void RenderLayer::CollectStaticMeshes(Scene* scene)
 
 		if (!isTransparent && meshRenderer.IsCastShadow())
 		{
+			// Keep the selected index range for shadows too. Auto-LOD off still selects LOD 0.
 			RenderCommand shadowCmd = cmd;
-			if (meshRenderer.gpuMesh && !meshRenderer.gpuMesh->lods.empty())
-			{
-				shadowCmd.lodIndex = 0;
-				shadowCmd.indexOffset = meshRenderer.gpuMesh->lods[0].indexOffset;
-				shadowCmd.indexCount = meshRenderer.gpuMesh->lods[0].indexCount;
-			}
-			else
-			{
-				shadowCmd.lodIndex = 0;
-				shadowCmd.indexOffset = 0;
-				shadowCmd.indexCount = meshRenderer.indexCount;
-			}
 			shadowCmd.visibilityFade = 1.0f;
 			m_RenderPipeline->m_RenderFrame.shadowOpaqueCommands.push_back(shadowCmd);
 		}

@@ -190,7 +190,8 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
             "Roughness / Metallic / Mask",
             "Uncompressed",
             "Sprite",
-            "LUT"
+            "LUT",
+            "Foliage (Alpha Cutout)"
         };
         static int currentPreset = 0;
         ImGui::TextUnformatted("Preset:");
@@ -199,8 +200,20 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
         if (ImGui::Combo("##TexturePreset", &currentPreset, presets, IM_ARRAYSIZE(presets)))
         {
             s_SettingsDirty = true;
+            if (currentPreset != 0)
+                s.preserveAlphaCoverage = false;
             switch (currentPreset)
             {
+            case 8: // Foliage
+                s.textureType = TextureImportType::Color;
+                s.sRGB = true;
+                s.generateMips = true;
+                s.preserveAlphaCoverage = true;
+                s.alphaTestReference = 0.5f;
+                s.compress = true;
+                s.compressionFormat = TextureCompressionFormat::Auto;
+                s.invertGreenChannel = false;
+                break;
             case 1: // Default
                 s.textureType = TextureImportType::Color;
                 s.sRGB = true;
@@ -322,6 +335,30 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
                     s.mipFilter = static_cast<TextureMipFilter>(filterIdx);
                     s_SettingsDirty = true;
                     currentPreset = 0;
+                }
+                if (s.textureType == TextureImportType::Color || s.textureType == TextureImportType::Auto)
+                {
+                    if (ImGui::Checkbox("Preserve Alpha Coverage", &s.preserveAlphaCoverage))
+                    {
+                        s_SettingsDirty = true;
+                        currentPreset = 0;
+                    }
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Keeps alpha-tested leaves and grass visible in smaller mipmaps. Requires RGBA color.");
+                    if (s.preserveAlphaCoverage)
+                    {
+                        ImGui::TextUnformatted("Alpha Test Reference");
+                        ImGui::SetNextItemWidth(-FLT_MIN);
+                        if (ImGui::SliderFloat("##AlphaTestReference", &s.alphaTestReference, 0.01f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+                        {
+                            s_SettingsDirty = true;
+                            currentPreset = 0;
+                        }
+                        ImGui::TextDisabled("Match the material's Alpha Cutoff.");
+                        if (s.compress && (s.compressionFormat == TextureCompressionFormat::BC4 ||
+                                           s.compressionFormat == TextureCompressionFormat::BC5))
+                            ImGui::TextWrapped("BC4 and BC5 discard alpha. Select Auto or BC3 for foliage.");
+                    }
                 }
             }
         }
@@ -610,6 +647,8 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
             j["textureType"] = static_cast<int>(s_CurrentTextureSettings.textureType);
             j["sRGB"] = s_CurrentTextureSettings.sRGB;
             j["generateMips"] = s_CurrentTextureSettings.generateMips;
+            j["preserveAlphaCoverage"] = s_CurrentTextureSettings.preserveAlphaCoverage;
+            j["alphaTestReference"] = s_CurrentTextureSettings.alphaTestReference;
             j["mipFilter"] = static_cast<int>(s_CurrentTextureSettings.mipFilter);
             j["maxSize"] = s_CurrentTextureSettings.maxSize;
             j["compress"] = s_CurrentTextureSettings.compress;

@@ -30,6 +30,8 @@ TextureImportSettings TextureImporter::ParseSettings(const std::string& settings
     settings.textureType = static_cast<TextureImportType>(j.value("textureType", 0));
     settings.sRGB = j.value("sRGB", true);
     settings.generateMips = j.value("generateMips", true);
+    settings.preserveAlphaCoverage = j.value("preserveAlphaCoverage", false);
+    settings.alphaTestReference = std::clamp(j.value("alphaTestReference", 0.5f), 0.01f, 1.0f);
     settings.mipFilter = static_cast<TextureMipFilter>(j.value("mipFilter", 0));
     settings.maxSize = j.value("maxSize", 4096);
     settings.compress = j.value("compress", true);
@@ -47,6 +49,8 @@ std::string TextureImporter::GetDefaultSettings() const
     j["textureType"] = static_cast<int>(s.textureType);
     j["sRGB"] = s.sRGB;
     j["generateMips"] = s.generateMips;
+    j["preserveAlphaCoverage"] = s.preserveAlphaCoverage;
+    j["alphaTestReference"] = s.alphaTestReference;
     j["mipFilter"] = static_cast<int>(s.mipFilter);
     j["maxSize"] = s.maxSize;
     j["compress"] = s.compress;
@@ -246,7 +250,7 @@ std::vector<DirectX::Image> TextureImporter::BuildImages(
 }
 
 std::vector<uint8_t> TextureImporter::CompressMips(const std::vector<TextureImporter::Mip>& mips, 
-    int channels, TextureFormat format, bool isSRGB)
+    int channels, TextureFormat format, bool isSRGB, float alphaThreshold)
 {
     std::vector<std::vector<uint8_t>> expandedBuffers;
     auto images = BuildImages(mips, channels, expandedBuffers, isSRGB);
@@ -271,7 +275,7 @@ std::vector<uint8_t> TextureImporter::CompressMips(const std::vector<TextureImpo
         meta,
         dstFormat,
         flags,
-        DirectX::TEX_THRESHOLD_DEFAULT,
+        alphaThreshold,
         compressed
     );
 
@@ -532,6 +536,40 @@ bool TextureImporter::Import(
 
     unsigned int mipCount = settings.generateMips ? CalculateMipCount(w, h) : 1;
     auto mips = GenerateMipChain(pixels, w, h, channels, mipCount, isSRGB, isNormal && settings.normalizeNormals);
+    const bool preserveAlpha = settings.preserveAlphaCoverage && isAlbedo && hasAlpha && mipCount > 1 &&
+        (!settings.compress || (settings.compressionFormat != TextureCompressionFormat::BC4 &&
+                                settings.compressionFormat != TextureCompressionFormat::BC5));
+    if (preserveAlpha)
+    {
+        // Work on the completed chain so the correction never feeds into the next resize.
+        // DirectXTex measures bilinear coverage over 2x2 texel cells. Leave 1D tails alone.
+        size_t levels = 0;
+        while (levels < mips.size() && mips[levels].w > 1 && mips[levels].h > 1)
+            ++levels;
+        if (levels > 1)
+        {
+            std::vector<std::vector<uint8_t>> expanded;
+            auto images = BuildImages(mips, 4, expanded, false);
+            DirectX::ScratchImage scaled;
+            HRESULT result = scaled.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, levels);
+            if (SUCCEEDED(result))
+                result = DirectX::ScaleMipMapsAlphaForCoverage(images.data(), levels, scaled.GetMetadata(),
+                    0, settings.alphaTestReference, scaled);
+            if (FAILED(result))
+                LOG_WARN("Could not preserve alpha coverage for '{}', keeping original mipmaps", filename);
+            else
+            {
+                for (size_t level = 1; level < levels; ++level)
+                {
+                    const auto* src = scaled.GetImage(level, 0, 0);
+                    auto& mip = mips[level];
+                    for (size_t y = 0; y < src->height; ++y)
+                        for (size_t x = 0; x < src->width; ++x)
+                            mip.data[(y * src->width + x) * 4 + 3] = src->pixels[y * src->rowPitch + x * 4 + 3];
+                }
+            }
+        }
+    }
 
     std::vector<uint8_t> finalData;
     TextureCacheHeader header{};
@@ -554,7 +592,8 @@ bool TextureImporter::Import(
             else format = TextureFormat::BC1;
             break;
         }
-        finalData = CompressMips(mips, channels, format, isSRGB);
+        finalData = CompressMips(mips, channels, format, isSRGB,
+            preserveAlpha && format == TextureFormat::BC1 ? settings.alphaTestReference : DirectX::TEX_THRESHOLD_DEFAULT);
         if (finalData.empty())
         {
             LOG_WARN("Texture compression failed for '{}' ({}x{}), falling back to uncompressed format", filename, w, h);

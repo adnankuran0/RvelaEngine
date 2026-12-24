@@ -21,6 +21,7 @@ layout(binding = 1) uniform sampler2D u_HoleMap;
 layout(binding = 2) uniform sampler2DArray u_GrassDensityArray;
 
 uniform mat4 u_TerrainModel;
+uniform bool u_HasHoles;
 uniform mat3 u_TerrainNormalMatrix;
 uniform vec3 u_TerrainDims;       // x = worldWidth, y = maxHeight, z = worldLength
 uniform vec2 u_HeightMapTexel;    // x = float(heightRes), y = float(heightRes - 1)
@@ -83,11 +84,10 @@ void main()
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
         return;
 
-    if (IsHole(uv))
-        return;
-
     float density = textureLod(u_GrassDensityArray, vec3(uv, float(u_ProtoIndex)), 0.0).r;
     if (density <= 0.004 || rnd.z > density)
+        return;
+    if (u_HasHoles && IsHole(uv))
         return;
 
     // Sample center height and run distance + frustum cull before fetching 4 neighbors
@@ -95,8 +95,9 @@ void main()
     vec3 localPos = vec3(jitteredLocalXZ.x, hC, jitteredLocalXZ.y);
     vec3 worldPos = (u_TerrainModel * vec4(localPos, 1.0)).xyz;
 
-    float dist = distance(u_CameraPos, worldPos);
-    if (dist > u_DistanceFade.x)
+    vec3 delta = u_CameraPos - worldPos;
+    float distSq = dot(delta, delta);
+    if (distSq > u_DistanceFade.x * u_DistanceFade.x)
         return;
 
     vec3 rnd2 = Hash23(cellID + ivec2(31, 97), u_ProtoIndex + 53);
@@ -131,7 +132,7 @@ void main()
         return;
     }
 
-    float fade = clamp((u_DistanceFade.x - dist) / max(0.01, u_DistanceFade.y), 0.0, 1.0);
+    float fade = clamp((u_DistanceFade.x - sqrt(distSq)) / max(0.01, u_DistanceFade.y), 0.0, 1.0);
     vec3 worldN = normalize(u_TerrainNormalMatrix * localN);
     float yaw = rnd2.z * TWO_PI * u_JitterRotRandom.y;
     vec3 rnd3 = Hash23(cellID + ivec2(173, 419), u_ProtoIndex + 109);

@@ -319,7 +319,8 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			}
 
 			glm::mat4 viewMatrix = camera ? camera->GetViewMatrix() : glm::mat4(1.0f);
-			auto corners = GetFrustumCornersWorldSpace(cascadeProj, viewMatrix);
+			// Compute the bounding sphere in view space so camera motion cannot change its radius.
+			auto corners = GetFrustumCornersWorldSpace(cascadeProj, glm::mat4(1.0f));
 
 			glm::vec3 center(0.0f);
 			for (const auto& v : corners)
@@ -333,6 +334,7 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 				radius = std::max(radius, dist);
 			}
 			radius = std::ceil(radius * 16.0f) / 16.0f;
+			center = glm::vec3(glm::inverse(viewMatrix) * glm::vec4(center, 1.0f));
 
 			const float shadowMapResolution = static_cast<float>(shadowResolution);
 			float worldUnitsPerTexel = (2.0f * radius) / shadowMapResolution;
@@ -342,13 +344,15 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			glm::mat4 tempLightView = glm::lookAt(-lightDir * 100.0f, glm::vec3(0.0f), up);
 			glm::vec3 centerLightSpace = glm::vec3(tempLightView * glm::vec4(center, 1.0f));
 
-			centerLightSpace.x = std::floor(centerLightSpace.x / worldUnitsPerTexel) * worldUnitsPerTexel;
-			centerLightSpace.y = std::floor(centerLightSpace.y / worldUnitsPerTexel) * worldUnitsPerTexel;
-
-			glm::vec3 snappedCenter = glm::vec3(glm::inverse(tempLightView) * glm::vec4(centerLightSpace, 1.0f));
+			const glm::vec2 texelCenter = glm::floor(glm::vec2(centerLightSpace) / worldUnitsPerTexel);
 
 			float eyeDistance = std::max(radius * 2.5f + 250.0f, 350.0f);
-			glm::mat4 lightView = glm::lookAt(snappedCenter - lightDir * eyeDistance, snappedCenter, up);
+			// Reuse the light basis exactly. Keep depth stable within the existing 200-unit padding.
+			float centerZ = centerLightSpace.z - tempLightView[3].z;
+			if (i == 0)
+				centerZ = std::round(centerZ / 16.0f) * 16.0f;
+			glm::mat4 lightView = tempLightView;
+			lightView[3] = glm::vec4(0.0f, 0.0f, -centerZ - eyeDistance, 1.0f);
 
 			float minX = -radius;
 			float maxX =  radius;
@@ -361,6 +365,9 @@ std::optional<DirectionalLight> LightSystem::CollectDirectionalLight(Camera* cam
 			glm::mat4 lightProj = glm::ortho(minX, maxX, minY, maxY, zNear, zFar);
 
 			data.cascadeMatrices[i] = lightProj * lightView;
+			// Apply the snapped translation in clip space without a world-space round trip.
+			data.cascadeMatrices[i][3].x = -2.0f * texelCenter.x / shadowMapResolution;
+			data.cascadeMatrices[i][3].y = -2.0f * texelCenter.y / shadowMapResolution;
 			m_CascadeCache.cascadeMatrices[i] = data.cascadeMatrices[i];
 		}
 

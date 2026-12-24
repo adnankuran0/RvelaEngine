@@ -22,6 +22,7 @@ struct CPUSample
 
 struct GPUSample
 {
+    std::string parent;
     std::string name;
     float durationMs = 0.0f;
     float avgMs = 0.0f;
@@ -50,7 +51,7 @@ public:
     void BeginGPUSample(const char* name);
     void EndGPUSample();
 
-    void SetRenderStats(const RenderStats& stats) { m_RenderStats = stats; }
+    void SetRenderStats(const RenderStats& stats) { m_GPUFrames[m_CurrentBuffer].stats = stats; }
     [[nodiscard]] const RenderStats& GetRenderStats() const { return m_RenderStats; }
 
     [[nodiscard]] float GetCPUFrameTime() const { return m_CPUFrameTimeMs; }
@@ -95,15 +96,18 @@ private:
 
     static constexpr int QUERY_BUFFER_COUNT = 4;
 
-    struct GPUQueryData
+    struct GPUInterval
     {
-        uint32_t queries[QUERY_BUFFER_COUNT] = {};
-        bool queryIssued[QUERY_BUFFER_COUNT] = {};
-        float lastDurationMs = 0.0f;
-        float avgMs = 0.0f;
-        float minMs = 999999.0f;
-        float maxMs = 0.0f;
-        uint32_t sampleCount = 0;
+        uint32_t queries[2] = {};
+        std::string name;
+        size_t root = 0;
+    };
+
+    struct GPUFrame
+    {
+        std::vector<GPUInterval> intervals;
+        RenderStats stats;
+        size_t used = 0;
     };
 
     bool m_IsPaused = false;
@@ -125,9 +129,9 @@ private:
     std::unordered_map<std::string, CPUSample> m_CPUAggregates;
 
     int m_CurrentBuffer = 0;
-    const char* m_ActiveGPUSample = nullptr;
-    std::unordered_map<std::string, GPUQueryData> m_GPUQueries;
-    std::vector<std::string> m_GPUSampleOrder;
+    GPUFrame m_GPUFrames[QUERY_BUFFER_COUNT];
+    std::vector<size_t> m_GPUStack;
+    std::unordered_map<std::string, GPUSample> m_GPUAggregates;
     std::vector<GPUSample> m_DisplayedGPUSamples;
 
     RenderStats m_RenderStats;

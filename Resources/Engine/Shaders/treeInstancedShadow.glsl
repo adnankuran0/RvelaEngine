@@ -24,14 +24,12 @@ uniform vec2 UVScale;
 uniform vec2 UVOffset;
 
 out vec2 v_UV;
-out float v_Fade;
 
 void main()
 {
-    TreeInstanceGPU inst = b_TreeInstances[u_InstanceOffset + uint(gl_InstanceID)];
-    v_Fade = inst.fadePad.x;
+    mat4 model = b_TreeInstances[u_InstanceOffset + uint(gl_InstanceID)].model;
     v_UV = aTexCoords * UVScale + UVOffset;
-    vec4 worldPos = inst.model * vec4(aPos, 1.0);
+    vec4 worldPos = model * vec4(aPos, 1.0);
 #ifdef POINT_SHADOW
     v_FragPos = worldPos;
     gl_Position = shadowMatrix * worldPos;
@@ -44,10 +42,7 @@ void main()
 #shader fragment
 #version 460 core
 
-#include "Common/Dither.glsl"
-
 in vec2 v_UV;
-in float v_Fade;
 #ifdef POINT_SHADOW
 in vec4 v_FragPos;
 uniform vec3 lightPos;
@@ -62,15 +57,14 @@ uniform float alphaCutoff;
 
 void main()
 {
-    if (v_Fade < 0.999 && GetDitherThreshold(gl_FragCoord.xy) > v_Fade)
-        discard;
-
+#ifndef OPAQUE_TREE_SHADOW
     if (transparencyMode > 0)
     {
         float a = (useAlbedoMap ? texture(albedoMap, v_UV).a : 1.0) * albedoColor.a;
         if (a < alphaCutoff)
             discard;
     }
+#endif
 
 #ifdef POINT_SHADOW
     gl_FragDepth = length(v_FragPos.xyz - lightPos) / far_plane;

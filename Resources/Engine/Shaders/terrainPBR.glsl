@@ -31,6 +31,7 @@ in vec2 v_TerrainUV;
 #include "Common/Camera.glsl"
 #include "Common/Lighting.glsl"
 #include "Common/TerrainSurface.glsl"
+#include "Common/TerrainCachedSurface.glsl"
 #include "Common/TerrainBrush.glsl"
 
 uniform vec3 ambientColor;
@@ -78,11 +79,7 @@ void main()
         discard;
 #endif
 
-    vec3 geomN, geomT, geomB;
-    ComputeTerrainGeometryFrame(v_TerrainUV, geomN, geomT, geomB);
-
-    float distToCam = distance(camPos, v_WorldPos);
-    TerrainSurfaceSample surf = EvaluateTerrainLayers(v_TerrainUV, v_WorldPos, geomN, geomT, geomB, distToCam, u_UseTerrainGBuffer);
+    TerrainSurfaceSample surf = SampleTerrainSurface(v_TerrainUV, v_WorldPos, u_UseTerrainGBuffer);
 
     vec2 screenUV = gl_FragCoord.xy / windowSize;
     vec3 albedo = surf.albedo;

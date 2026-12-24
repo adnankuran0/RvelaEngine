@@ -141,6 +141,9 @@ float sampleCascadeShadow(
 float calculateDirectionalShadow(sampler2DArray shadowMap, vec3 worldPos, vec3 normal, vec3 lightDir, float viewDepth, float shadowBias, float normalBias, float blurRadius)
 {
     int numCascades = clamp(directionalLight.cascadeCount, 1, NUM_CASCADES);
+    float maxDist = cascadeSplits[numCascades - 1];
+    if (viewDepth >= maxDist)
+        return 0.0;
 
     int cascadeIndex = numCascades - 1;
     for (int i = 0; i < numCascades - 1; ++i)
@@ -169,7 +172,6 @@ float calculateDirectionalShadow(sampler2DArray shadowMap, vec3 worldPos, vec3 n
         }
     }
 
-    float maxDist = cascadeSplits[numCascades - 1];
     float fadeStart = maxDist * 0.85;
     if (viewDepth > fadeStart)
     {

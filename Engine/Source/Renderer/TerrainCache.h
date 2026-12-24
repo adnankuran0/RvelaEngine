@@ -91,6 +91,18 @@ struct TerrainTreeProtoCache
 
 struct TerrainGPUData
 {
+    struct SurfaceCache
+    {
+        GLuint maps[2]{};
+        glm::mat4 world{1.0f};
+        glm::vec3 dimensions{0.0f};
+        glm::vec3 settings{0.0f};
+        uint64_t heightRev = 0, splatRev = 0, layerRev = 0;
+        int filter = -1;
+        int rows = 0;
+        int stableFrames = 0;
+        uint64_t lastFrame = 0;
+    } surface;
     GLuint heightTex = 0;
     GLuint holeTex = 0;
     GLuint splatTex0 = 0;
@@ -189,6 +201,9 @@ public:
         const glm::vec3& morphCamPos,
         bool bindLayerArrays = true, bool forProps = false) const;
 
+    bool PrepareSurfaceCache(TerrainGPUData& gpu, const TerrainAsset& asset,
+        const TransformComponent& transform, const TerrainComponent& terrain) const;
+    static void BindSurfaceCache(Shader& shader, const TerrainGPUData& gpu, bool ready);
     static void UnbindTerrainTextures(bool unboundLayerArrays = true);
 
     void DrawInstancedPatches(const std::vector<TerrainCDLODInstance>& instances);
@@ -237,7 +252,7 @@ public:
         const TerrainAsset& asset,
         const TransformComponent& transform,
         const TerrainComponent& terrain,
-        Camera& camera, RenderStats& stats);
+        Camera& camera, RenderStats& stats, bool useDepthPrepass);
 
     void RenderTreesDirectionalOrSpotShadow(
         const TerrainGPUData& gpu,
@@ -269,7 +284,8 @@ public:
 
 private:
     TerrainCache() = default;
-    void DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, bool reverseCull);
+    void DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, bool reverseCull,
+        const glm::mat4* lightSpaceMatrix = nullptr);
 
     struct TreeInstanceGPU
     {
@@ -360,6 +376,7 @@ private:
     size_t m_CameraTreeInstanceSSBOCapacity = 0;
 
     tsl::robin_map<AssetUUID, TerrainGPUData> m_Cache;
+    uint64_t m_SurfaceFrame = 0;
     TerrainBrushPreview m_BrushPreview;
     float m_FrameWindTime = 0.0f;
 

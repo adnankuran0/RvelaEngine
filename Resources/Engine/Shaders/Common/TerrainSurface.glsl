@@ -53,7 +53,10 @@ TerrainSurfaceSample EvaluateTerrainLayersGrad(
     vec2 uvDx, vec2 uvDy)
 {
     vec4 s0 = textureGrad(u_SplatMap0, terrainUV, uvDx, uvDy);
-    vec4 s1 = textureGrad(u_SplatMap1, terrainUV, uvDx, uvDy);
+    vec4 s1 = vec4(0.0);
+    if (u_LayerBlend[4].w > 0.0 || u_LayerBlend[5].w > 0.0 ||
+        u_LayerBlend[6].w > 0.0 || u_LayerBlend[7].w > 0.0)
+        s1 = textureGrad(u_SplatMap1, terrainUV, uvDx, uvDy);
 
     float rawW[8];
     rawW[0] = s0.r * u_LayerBlend[0].w;
@@ -127,6 +130,7 @@ TerrainSurfaceSample EvaluateTerrainLayersGrad(
     vec3 sampledARM[8];
     float modHeight[8];
     float avgContrast = 0.0;
+    float maxH = -10.0;
 
     vec3 nSign = vec3(geomN.x >= 0.0 ? 1.0 : -1.0,
                       geomN.y >= 0.0 ? 1.0 : -1.0,
@@ -248,16 +252,11 @@ TerrainSurfaceSample EvaluateTerrainLayersGrad(
 
         float hbStrength = clamp(u_LayerBlend[i].x, 0.0, 1.0);
         modHeight[i] = mix(0.5, sampledAlbedoH[i].a, hbStrength) + rawW[i];
+        maxH = max(maxH, modHeight[i]);
         avgContrast += hbStrength * rawW[i];
     }
 
     float transitionDepth = mix(0.55, 0.10, clamp(avgContrast, 0.0, 1.0));
-    float maxH = -10.0;
-    for (int i = 0; i < 8; ++i)
-    {
-        if (rawW[i] > 0.02)
-            maxH = max(maxH, modHeight[i]);
-    }
     maxH -= transitionDepth;
 
     float finalW[8];
@@ -300,6 +299,7 @@ TerrainSurfaceSample EvaluateTerrainLayersGrad(
     return surf;
 }
 
+#ifndef RV_SURFACE_BAKE
 TerrainSurfaceSample EvaluateTerrainLayers(
     vec2 terrainUV, vec3 worldPos, vec3 geomN, vec3 geomT, vec3 geomB,
     float distToCam, bool skipNormalAndARM)
@@ -318,5 +318,6 @@ TerrainSurfaceSample EvaluateTerrainLayers(
 {
     return EvaluateTerrainLayers(terrainUV, worldPos, geomN, geomT, geomB, distToCam, false);
 }
+#endif
 
 #endif

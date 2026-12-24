@@ -43,6 +43,7 @@ layout(location = 4) out vec4 gAlbedoAO;
 
 uniform uint u_EntityID;
 uniform bool u_ReceiveShadows = true;
+#include "Common/TerrainCachedSurface.glsl"
 
 void main()
 {
@@ -54,11 +55,7 @@ void main()
 #ifdef RV_OVERDRAW
     o_Overdraw = vec4(1.0, 0.0, 0.0, 0.0);
 #else
-    vec3 geomN, geomT, geomB;
-    ComputeTerrainGeometryFrame(v_TerrainUV, geomN, geomT, geomB);
-
-    float distToCam = distance(camPos, v_WorldPos);
-    TerrainSurfaceSample surf = EvaluateTerrainLayers(v_TerrainUV, v_WorldPos, geomN, geomT, geomB, distToCam);
+    TerrainSurfaceSample surf = SampleTerrainSurface(v_TerrainUV, v_WorldPos, false);
 
     gNormal = normalize(mat3(view) * surf.worldNormal);
     gRoughness = surf.roughness;

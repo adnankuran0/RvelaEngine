@@ -104,6 +104,7 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("Overdraw_Skeletal", ENGINE_PATH("Shaders\\overdraw.glsl"), { "SKELETAL" }));
     ShaderManager::Add(Shader("ProbeCapture", ENGINE_PATH("Shaders\\probeCapture.glsl")));
     ShaderManager::Add(Shader("TerrainLayerPack", ENGINE_PATH("Shaders\\terrainLayerPack.glsl")));
+    ShaderManager::Add(Shader("TerrainSurfaceBake", ENGINE_PATH("Shaders\\terrainSurfaceBake.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry", ENGINE_PATH("Shaders\\terrainGeometry.glsl")));
     ShaderManager::Add(Shader("TerrainGeometry_EarlyZ", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "NO_TERRAIN_HOLES" }));
     ShaderManager::Add(Shader("TerrainGeometry_Overdraw", ENGINE_PATH("Shaders\\terrainGeometry.glsl"), { "RV_OVERDRAW" }));
@@ -112,6 +113,7 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("TerrainDeferredLighting", ENGINE_PATH("Shaders\\terrainDeferredLighting.glsl")));
     ShaderManager::Add(Shader("TerrainDeferredToon", ENGINE_PATH("Shaders\\terrainDeferredLighting.glsl"), { "RV_TERRAIN_TOON" }));
     ShaderManager::Add(Shader("TerrainDirectionalShadow", ENGINE_PATH("Shaders\\terrainDirectionalShadow.glsl")));
+    ShaderManager::Add(Shader("TerrainDirectionalShadow_EarlyZ", ENGINE_PATH("Shaders\\terrainDirectionalShadow.glsl"), { "NO_TERRAIN_HOLES" }));
     ShaderManager::Add(Shader("TerrainPointShadow", ENGINE_PATH("Shaders\\terrainPointShadow.glsl")));
     ShaderManager::Add(Shader("TerrainMask", ENGINE_PATH("Shaders\\terrainMask.glsl")));
     ShaderManager::Add(Shader("GrassCull", ENGINE_PATH("Shaders\\grassCull.glsl")));
@@ -125,7 +127,11 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("TreeInstancedGeometryGround", ENGINE_PATH("Shaders\\treeInstancedGeometry.glsl"), { "RV_PROP_BLEND", "TERRAIN_GBUFFER_ONLY" }));
     ShaderManager::Add(Shader("TreeInstancedPBRGround", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_PROP_BLEND" }));
     ShaderManager::Add(Shader("TreeInstancedPBRAlbedo", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_PROP_BLEND", "RV_PROP_ALBEDO" }));
+    ShaderManager::Add(Shader("TreeInstancedPBR_EarlyZ", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_TREE_EARLY_Z" }));
+    ShaderManager::Add(Shader("TreeInstancedPBRGround_EarlyZ", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_TREE_EARLY_Z", "RV_PROP_BLEND" }));
+    ShaderManager::Add(Shader("TreeInstancedPBRAlbedo_EarlyZ", ENGINE_PATH("Shaders\\treeInstancedPBR.glsl"), { "RV_TREE_EARLY_Z", "RV_PROP_BLEND", "RV_PROP_ALBEDO" }));
     ShaderManager::Add(Shader("TreeInstancedShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl")));
+    ShaderManager::Add(Shader("TreeInstancedShadowOpaque", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl"), { "OPAQUE_TREE_SHADOW" }));
     ShaderManager::Add(Shader("TreeInstancedPointShadow", ENGINE_PATH("Shaders\\treeInstancedShadow.glsl"), { "POINT_SHADOW" }));
     ReflectionProbeManager::Get().Init();
 
