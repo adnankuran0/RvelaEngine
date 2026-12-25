@@ -43,14 +43,6 @@ void DestroyGrassSlots(std::vector<TerrainGrassDispatchSlot>& slots)
     {
         if (slot.indirectBO != 0) { glDeleteBuffers(1, &slot.indirectBO); slot.indirectBO = 0; }
         if (slot.instanceSSBO != 0) { glDeleteBuffers(1, &slot.instanceSSBO); slot.instanceSSBO = 0; }
-        slot.cachedMeshUUID = AssetUUID::Invalid();
-        slot.meshAsset.Reset();
-        slot.mesh.reset();
-        slot.cachedAlbedoUUID = AssetUUID::Invalid();
-        slot.albedoTextureAsset.Reset();
-        slot.cachedMaterialUUID = AssetUUID::Invalid();
-        slot.materialAsset.Reset();
-        slot.materialInstance.reset();
     }
     slots.clear();
 }
@@ -109,7 +101,8 @@ void AppendTreeRenderPart(
     cache.parts.push_back(std::move(part));
 }
 
-TerrainTreeProtoCache BuildTreeProtoCache(const TerrainTreePrototype& proto)
+template<typename Prototype>
+TerrainTreeProtoCache BuildTerrainVisuals(const Prototype& proto, std::shared_ptr<GPUMesh> fallback = {})
 {
     TerrainTreeProtoCache cache;
     cache.prefabUUID = proto.prefabUUID;
@@ -234,6 +227,12 @@ TerrainTreeProtoCache BuildTreeProtoCache(const TerrainTreePrototype& proto)
     if (!loadedFromPrefab && proto.meshUUID.IsValid())
         AppendTreeRenderPart(cache, proto.meshUUID, overrideMatInst, glm::mat4(1.0f), true);
 
+    if (!cache.valid && !cache.prefabRef && fallback)
+    {
+        auto& part = cache.parts.emplace_back();
+        part.gpuMesh = std::move(fallback);
+        part.materialInstance = overrideMatInst;
+    }
     return cache;
 }
 
@@ -356,20 +355,31 @@ void TerrainCache::InvalidateAsset(const AssetUUID& uuid)
     for (auto it = m_Cache.begin(); it != m_Cache.end(); ++it)
     {
         auto& protos = it.value().treeProtoCache;
-        const bool usesPrefab = std::any_of(protos.begin(), protos.end(), [&uuid](const TerrainTreeProtoCache& proto) {
+        const auto referencesAsset = [&uuid](const TerrainTreeProtoCache& proto) {
             if (proto.prefabUUID == uuid) return true;
             const auto matches = [&](const Ref<TextureAsset>& t) { return t && t->GetUUID() == uuid; };
             for (const auto& part : proto.parts)
             {
                 const auto& m = part.materialInstance;
-                if (part.meshAsset->GetUUID() == uuid || (m && (m->GetSourceUUID() == uuid ||
+                if ((part.meshAsset && part.meshAsset->GetUUID() == uuid) || (m && (m->GetSourceUUID() == uuid ||
                     matches(m->GetAlbedoTexture()) || matches(m->GetNormalTexture()) || matches(m->GetAOTexture()) ||
                     matches(m->GetRoughnessTex()) || matches(m->GetMetallicTexture()) || matches(m->GetARMTexture()))))
                     return true;
             }
             return false;
-        });
-        if (usesPrefab)
+        };
+        for (auto& slot : it.value().grassSlots)
+        {
+            if (referencesAsset(slot.visuals) || slot.cachedMeshUUID == uuid ||
+                slot.cachedMaterialUUID == uuid || slot.cachedAlbedoUUID == uuid)
+            {
+                slot.visuals = {};
+                slot.validDispatch = false;
+                slot.cachedAlbedoUUID = AssetUUID::Invalid();
+                slot.albedoTextureAsset.Reset();
+            }
+        }
+        if (std::any_of(protos.begin(), protos.end(), referencesAsset))
             protos.clear();
     }
 
@@ -1054,7 +1064,7 @@ void TerrainCache::RebuildTreeSpatialChunks(TerrainGPUData& gpu, const TerrainAs
         gpu.treeProtoCache.clear();
         gpu.treeProtoCache.resize(protos.size());
         for (size_t p = 0; p < protos.size(); ++p)
-            gpu.treeProtoCache[p] = BuildTreeProtoCache(protos[p]);
+            gpu.treeProtoCache[p] = BuildTerrainVisuals(protos[p]);
     }
 
     if (instances.empty())
@@ -1451,7 +1461,6 @@ bool TerrainCache::PrepareSurfaceCache(TerrainGPUData& gpu, const TerrainAsset& 
     if (cache.rows == size) return true;
     if (cache.lastFrame == m_SurfaceFrame) return false;
     cache.lastFrame = m_SurfaceFrame;
-    // Keep live shading while the editor brush or transform is moving.
     if (cache.stableFrames < 8)
     {
         ++cache.stableFrames;
@@ -1483,6 +1492,7 @@ bool TerrainCache::PrepareSurfaceCache(TerrainGPUData& gpu, const TerrainAsset& 
     if (cache.rows != size) return false;
     glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
     for (GLuint map : cache.maps) glGenerateTextureMipmap(map);
+    cache.hasBaked = true;
     return true;
 }
 
@@ -1552,12 +1562,21 @@ void TerrainCache::DrawInstancedPatches(const std::vector<TerrainCDLODInstance>&
     glBindVertexArray(0);
 }
 
+void TerrainCache::ClearGrassDispatch(TerrainGPUData& gpu)
+{
+    for (auto& slot : gpu.grassSlots)
+        slot.validDispatch = false;
+}
+
 void TerrainCache::DispatchGrassForCamera(
     TerrainGPUData& gpu,
     const TerrainAsset& asset,
     const TransformComponent& transform,
     const TerrainComponent& terrain,
-    Camera& camera)
+    Camera& camera,
+    GLuint hizTexture,
+    glm::ivec2 hizSize,
+    int hizMaxMip)
 {
     m_FrameWindTime = static_cast<float>(Time::GetCurrentTime());
 
@@ -1591,28 +1610,21 @@ void TerrainCache::DispatchGrassForCamera(
         if (proto.densityMultiplier <= 0.01f || proto.maxDistance <= 0.5f)
             continue;
 
-        if (slot.cachedMeshUUID != proto.meshUUID ||
-            (proto.meshUUID.IsValid() && !slot.meshAsset) ||
-            (!proto.meshUUID.IsValid() && slot.mesh != m_DefaultGrassMesh))
+        if (slot.visuals.prefabUUID != proto.prefabUUID || slot.cachedMeshUUID != proto.meshUUID ||
+            slot.cachedMaterialUUID != proto.materialUUID || (!slot.visuals.valid && !slot.visuals.prefabRef))
         {
             slot.cachedMeshUUID = proto.meshUUID;
-            slot.meshAsset.Reset();
-            slot.mesh = m_DefaultGrassMesh;
-            slot.meshHeight = 1.0f;
-
-            if (proto.meshUUID.IsValid())
+            slot.cachedMaterialUUID = proto.materialUUID;
+            slot.visuals = BuildTerrainVisuals(proto, m_DefaultGrassMesh);
+            if (slot.visuals.valid)
             {
-                auto mAsset = AssetManager::Get().GetAsset<MeshAsset>(proto.meshUUID);
-                if (mAsset && mAsset->IsValid())
-                {
-                    auto gMesh = Renderer::GetResourceManager().GetOrUploadMesh(mAsset);
-                    if (gMesh && gMesh->indexCount > 0)
-                    {
-                        slot.meshAsset = std::move(mAsset);
-                        slot.mesh = std::move(gMesh);
-                        slot.meshHeight = std::max(0.1f, slot.meshAsset->GetAABB().max.y - slot.meshAsset->GetAABB().min.y);
-                    }
-                }
+                const auto& bounds = slot.visuals.combinedLocalAABB;
+                slot.meshHeight = std::max(0.1f, bounds.max.y - bounds.min.y);
+            }
+            else if (!slot.visuals.prefabRef && m_DefaultGrassMesh)
+            {
+                slot.meshHeight = 1.0f;
+                slot.visuals.valid = !proto.meshUUID.IsValid() && !proto.prefabUUID.IsValid();
             }
         }
 
@@ -1626,25 +1638,7 @@ void TerrainCache::DispatchGrassForCamera(
                 slot.albedoTextureAsset.Reset();
         }
 
-        if (slot.cachedMaterialUUID != proto.materialUUID ||
-            (proto.materialUUID.IsValid() && !slot.materialAsset))
-        {
-            slot.cachedMaterialUUID = proto.materialUUID;
-            slot.materialAsset.Reset();
-            slot.materialInstance.reset();
-
-            if (proto.materialUUID.IsValid())
-            {
-                auto matAsset = AssetManager::Get().GetAsset<MaterialAsset>(proto.materialUUID);
-                if (matAsset)
-                {
-                    slot.materialAsset = matAsset;
-                    slot.materialInstance = std::make_shared<MaterialInstance>(MaterialInstance::CreateFromAsset(matAsset));
-                }
-            }
-        }
-
-        if (!slot.mesh || slot.mesh->indexCount == 0)
+        if (slot.visuals.parts.empty())
             continue;
 
         if (!cullShaderPtr)
@@ -1659,6 +1653,10 @@ void TerrainCache::DispatchGrassForCamera(
             cullShaderPtr->setVec2("u_HeightMapTexel", glm::vec2(hRes, std::max(1.0f, hRes - 1.0f)));
             camera.UpdateFrustum();
             cullShaderPtr->setVec3("u_CameraPos", camera.Position);
+            glm::mat4 proj = camera.GetProjectionMatrix();
+            proj[2][0] += camera.jitterOffset.x;
+            proj[2][1] += camera.jitterOffset.y;
+            cullShaderPtr->setMat4("u_ViewProj", proj * camera.GetViewMatrix());
 
             GLint locPlanes = cullShaderPtr->GetUniformLocation("u_FrustumPlanes[0]");
             if (locPlanes == -1) locPlanes = cullShaderPtr->GetUniformLocation("u_FrustumPlanes");
@@ -1668,9 +1666,13 @@ void TerrainCache::DispatchGrassForCamera(
             glBindSampler(0, 0);
             glBindSampler(1, 0);
             glBindSampler(2, 0);
+            glBindSampler(3, 0);
             glBindTextureUnit(0, gpu.heightTex);
             glBindTextureUnit(1, gpu.holeTex);
             glBindTextureUnit(2, gpu.grassDensityArray);
+            glBindTextureUnit(3, hizTexture);
+            glUniform2i(cullShaderPtr->GetUniformLocation("u_HiZSize"), hizSize.x, hizSize.y);
+            cullShaderPtr->setInt("u_HiZMaxMip", hizMaxMip);
         }
 
         if (slot.indirectBO == 0)
@@ -1692,7 +1694,7 @@ void TerrainCache::DispatchGrassForCamera(
         }
 
         GLDrawElementsIndirectCommand resetCmd{};
-        resetCmd.count = slot.mesh->indexCount;
+        resetCmd.count = slot.visuals.parts.front().gpuMesh->indexCount;
         resetCmd.instanceCount = 0;
         resetCmd.firstIndex = 0;
         resetCmd.baseVertex = 0;
@@ -1716,6 +1718,10 @@ void TerrainCache::DispatchGrassForCamera(
             glUniform2i(locOrigin, originCell.x, originCell.y);
         cullShaderPtr->setFloat("u_CellStep", cellStep);
         cullShaderPtr->setUInt("u_GridSide", gridSide);
+        const auto& bounds = slot.visuals.combinedLocalAABB;
+        const float prefabRadius = slot.visuals.prefabRef
+            ? glm::length(glm::max(glm::abs(bounds.min), glm::abs(bounds.max))) : 0.0f;
+        cullShaderPtr->setFloat("u_PrefabRadius", prefabRadius);
         cullShaderPtr->setUInt("u_MaxInstances", slot.maxInstances);
         cullShaderPtr->setInt("u_ProtoIndex", static_cast<int>(i));
         cullShaderPtr->setVec2("u_WidthRange", glm::vec2(proto.minWidth, std::max(proto.minWidth, proto.maxWidth)));
@@ -1726,6 +1732,23 @@ void TerrainCache::DispatchGrassForCamera(
         float maxCos = std::cos(glm::radians(std::clamp(proto.minSlopeDeg, 0.0f, 89.9f)));
         cullShaderPtr->setVec2("u_SlopeCosRange", glm::vec2(std::min(minCos, maxCos), std::max(minCos, maxCos)));
         cullShaderPtr->setVec2("u_JitterRotRandom", glm::vec2(proto.positionJitter, proto.rotationRandomness));
+        cullShaderPtr->setFloat("u_YOffset", proto.yOffset);
+        cullShaderPtr->setVec2("u_ClumpParams", glm::vec2(std::clamp(proto.clumpStrength, 0.0f, 1.0f), std::max(0.5f, proto.clumpScale)));
+        cullShaderPtr->setBool("u_UseHiZ", proto.hiZOcclusion && hizTexture != 0 && hizSize.x > 0 && hizSize.y > 0);
+        cullShaderPtr->setBool("u_AlignToNormal", proto.alignToNormal);
+
+        glm::vec3 meshBounds(0.35f, 0.0f, 1.0f);
+        if (slot.visuals.valid && slot.visuals.combinedLocalAABB.IsValid())
+        {
+            const float halfXZ = std::max(
+                std::max(std::abs(bounds.min.x), std::abs(bounds.max.x)),
+                std::max(std::abs(bounds.min.z), std::abs(bounds.max.z)));
+            meshBounds = glm::vec3(std::max(0.15f, halfXZ), bounds.min.y, std::max(0.1f, bounds.max.y));
+        }
+        cullShaderPtr->setVec3("u_MeshBounds", meshBounds);
+        cullShaderPtr->setVec2("u_SwayMargin", glm::vec2(
+            std::abs(proto.windStrength * terrain.globalWindMultiplier) * 1.45f,
+            proto.tiltRandomness * 0.6f));
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, slot.indirectBO);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, slot.instanceSSBO);
@@ -1739,12 +1762,13 @@ void TerrainCache::DispatchGrassForCamera(
 
     if (dispatchedAny)
     {
-        glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT);
+        glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, 0);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, 0);
         glBindTextureUnit(0, 0);
         glBindTextureUnit(1, 0);
         glBindTextureUnit(2, 0);
+        glBindTextureUnit(3, 0);
     }
 }
 
@@ -1877,7 +1901,7 @@ static void BindGrassCustomShaderUniforms(
 }
 
 static bool ResolveCustomGrassVariant(
-    const TerrainGrassDispatchSlot& slot,
+    const std::shared_ptr<MaterialInstance>& material,
     int passKind,
     Shader*& outShader,
     Ref<ShaderAsset>& outShaderAsset,
@@ -1886,10 +1910,10 @@ static bool ResolveCustomGrassVariant(
     outShader = nullptr;
     outShaderAsset.Reset();
     outShaderSet.reset();
-    if (!slot.materialInstance)
+    if (!material)
         return false;
 
-    Ref<ShaderAsset> cs = slot.materialInstance->GetCustomShaderAsset();
+    Ref<ShaderAsset> cs = material->GetCustomShaderAsset();
     if (!cs || !cs->IsValid())
         return false;
 
@@ -1916,8 +1940,13 @@ static void BindGrassCommonUniforms(
     const TerrainGrassPrototype& proto,
     const TerrainComponent& terrain,
     const TerrainGrassDispatchSlot& slot,
+    const std::shared_ptr<MaterialInstance>& material,
     float windTime)
 {
+    const bool usePartMaterial = slot.visuals.prefabRef && material;
+    shader.setVec2("u_GrassUVScale", usePartMaterial ? material->GetUVScale() : glm::vec2(1.0f));
+    shader.setVec2("u_GrassUVOffset", usePartMaterial ? material->GetUVOffset() : glm::vec2(0.0f));
+    shader.setVec4("u_GrassColor", usePartMaterial ? material->GetAlbedoColor() : glm::vec4(1.0f));
     float rad = glm::radians(terrain.windDirectionDeg);
     glm::vec2 windDir(std::cos(rad), std::sin(rad));
 
@@ -1931,9 +1960,9 @@ static void BindGrassCommonUniforms(
 
     Ref<TextureAsset> albAsset = (slot.albedoTextureAsset && slot.albedoTextureAsset->IsValid())
         ? slot.albedoTextureAsset
-        : ((slot.materialInstance && slot.materialInstance->UsesAlbedoMap()) ? slot.materialInstance->GetAlbedoTexture() : nullptr);
-    float cutoff = (slot.materialInstance && !slot.albedoTextureAsset && slot.materialInstance->UsesAlbedoMap())
-        ? slot.materialInstance->GetAlphaCutoff()
+        : ((material && material->UsesAlbedoMap()) ? material->GetAlbedoTexture() : nullptr);
+    float cutoff = (material && !slot.albedoTextureAsset && material->UsesAlbedoMap())
+        ? material->GetAlphaCutoff()
         : proto.alphaCutoff;
     shader.setFloat("u_AlphaCutoff", cutoff);
 
@@ -1944,13 +1973,28 @@ static void BindGrassCommonUniforms(
     glBindTextureUnit(0, albID);
     if (albID != 0)
     {
-        if (slot.materialInstance)
-            slot.materialInstance->GetSampler().Bind(0);
+        if (material)
+            material->GetSampler().Bind(0);
         else
             Sampler().Bind(0);
     }
 
     shader.setBool("u_UseAlbedoMap", albID != 0);
+}
+
+static void DrawGrassPart(Shader& shader, const TerrainGrassDispatchSlot& slot, const TerrainTreeRenderPart& part)
+{
+    shader.setMat4("u_GrassPartTransform", part.localTransform);
+    const glm::mat3 linear(part.localTransform);
+    shader.setMat3("u_GrassPartNormal", part.isIdentityTransform || glm::determinant(linear) == 0.0f
+        ? glm::mat3(1.0f) : glm::transpose(glm::inverse(linear)));
+    if (slot.visuals.parts.size() > 1)
+    {
+        const GLuint count = part.gpuMesh->indexCount;
+        glBufferSubData(GL_DRAW_INDIRECT_BUFFER, 0, sizeof(count), &count);
+    }
+    part.gpuMesh->Bind();
+    glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, nullptr);
 }
 
 void TerrainCache::RenderGrassGeometry(
@@ -1972,51 +2016,53 @@ void TerrainCache::RenderGrassGeometry(
     for (size_t i = 0; i < count; ++i)
     {
         const auto& slot = gpu.grassSlots[i];
-        if (!slot.validDispatch || !slot.mesh)
+        if (!slot.validDispatch)
             continue;
 
         const auto& proto = protos[i];
-        Shader* customShader = nullptr;
-        Ref<ShaderAsset> customShaderAsset;
-        std::shared_ptr<GPUShaderSet> customShaderSet;
-        if (!overdraw && ResolveCustomGrassVariant(slot, 0, customShader, customShaderAsset, customShaderSet))
-        {
-            if (activeShader != customShader)
-            {
-                customShader->use();
-                activeShader = customShader;
-            }
-            CullMode cull = customShaderAsset->renderModes.hasCullMode
-                ? customShaderAsset->renderModes.cullMode
-                : slot.materialInstance->GetCullMode();
-            ApplyGrassCullMode(cull);
-
-            customShader->setUInt("u_EntityID", static_cast<uint32_t>(entityID));
-            customShader->setFloat("u_Time", m_FrameWindTime);
-            customShader->setVec2("UVScale", slot.materialInstance->GetUVScale());
-            customShader->setVec2("UVOffset", slot.materialInstance->GetUVOffset());
-            customShader->setBool("u_AlignToNormal", proto.alignToNormal);
-            customShader->setFloat("u_MeshHeight", slot.meshHeight);
-            customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
-            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, *customShaderSet, false);
-        }
-        else
-        {
-            if (activeShader != &defaultShader)
-            {
-                defaultShader.use();
-                defaultShader.setUInt("u_EntityID", static_cast<uint32_t>(entityID));
-                activeShader = &defaultShader;
-            }
-            glDisable(GL_CULL_FACE);
-            BindGrassCommonUniforms(defaultShader, proto, terrain, slot, m_FrameWindTime);
-        }
-
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, slot.instanceSSBO);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, slot.indirectBO);
+        for (const auto& part : slot.visuals.parts)
+        {
+            const auto& material = part.materialInstance;
+            Shader* customShader = nullptr;
+            Ref<ShaderAsset> customShaderAsset;
+            std::shared_ptr<GPUShaderSet> customShaderSet;
+            if (!overdraw && ResolveCustomGrassVariant(material, 0, customShader, customShaderAsset, customShaderSet))
+            {
+                if (activeShader != customShader)
+                {
+                    customShader->use();
+                    activeShader = customShader;
+                }
+                CullMode cull = customShaderAsset->renderModes.hasCullMode
+                    ? customShaderAsset->renderModes.cullMode
+                    : material->GetCullMode();
+                ApplyGrassCullMode(cull);
 
-        slot.mesh->Bind();
-        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, nullptr);
+                customShader->setUInt("u_EntityID", static_cast<uint32_t>(entityID));
+                customShader->setFloat("u_Time", m_FrameWindTime);
+                customShader->setVec2("UVScale", material->GetUVScale());
+                customShader->setVec2("UVOffset", material->GetUVOffset());
+                customShader->setBool("u_AlignToNormal", proto.alignToNormal);
+                customShader->setFloat("u_MeshHeight", slot.meshHeight);
+                customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
+                BindGrassCustomShaderUniforms(*customShader, *material, *customShaderAsset, *customShaderSet, false);
+            }
+            else
+            {
+                if (activeShader != &defaultShader)
+                {
+                    defaultShader.use();
+                    defaultShader.setUInt("u_EntityID", static_cast<uint32_t>(entityID));
+                    activeShader = &defaultShader;
+                }
+                glDisable(GL_CULL_FACE);
+                BindGrassCommonUniforms(defaultShader, proto, terrain, slot, material, m_FrameWindTime);
+            }
+
+            DrawGrassPart(*activeShader, slot, part);
+        }
     }
 
     glBindVertexArray(0);
@@ -2031,6 +2077,7 @@ void TerrainCache::RenderGrassPBR(
     Shader& grassPBRShader,
     const TerrainGPUData& gpu,
     const TerrainAsset& asset,
+    const TransformComponent& transform,
     const TerrainComponent& terrain,
     const std::function<void(Shader&)>& bindGlobals)
 {
@@ -2038,71 +2085,88 @@ void TerrainCache::RenderGrassPBR(
     if (!terrain.drawGrass || protos.empty() || gpu.grassSlots.empty())
         return;
 
+    const glm::mat4 worldToTerrain = glm::inverse(transform.GetWorldMatrix());
+    const glm::vec3 terrainDims(asset.GetWorldWidth(), asset.GetMaxHeight(), asset.GetWorldLength());
+    const bool surfaceReady = gpu.surface.hasBaked && gpu.surface.maps[0] != 0;
+
     Shader* activeShader = &grassPBRShader;
     grassPBRShader.setBool("receiveShadows", terrain.receiveShadows);
+    grassPBRShader.setMat4("u_WorldToTerrain", worldToTerrain);
+    grassPBRShader.setVec3("u_TerrainDims", terrainDims);
+    grassPBRShader.setBool("u_SurfaceReady", surfaceReady);
     glDisable(GL_CULL_FACE);
 
     size_t count = std::min(protos.size(), gpu.grassSlots.size());
     for (size_t i = 0; i < count; ++i)
     {
         const auto& slot = gpu.grassSlots[i];
-        if (!slot.validDispatch || !slot.mesh)
+        if (!slot.validDispatch)
             continue;
 
         const auto& proto = protos[i];
-        Shader* customShader = nullptr;
-        Ref<ShaderAsset> customShaderAsset;
-        std::shared_ptr<GPUShaderSet> customShaderSet;
-        if (ResolveCustomGrassVariant(slot, 1, customShader, customShaderAsset, customShaderSet))
-        {
-            if (activeShader != customShader)
-            {
-                if (bindGlobals)
-                    bindGlobals(*customShader);
-                else
-                    customShader->use();
-                activeShader = customShader;
-            }
-            CullMode cull = customShaderAsset->renderModes.hasCullMode
-                ? customShaderAsset->renderModes.cullMode
-                : slot.materialInstance->GetCullMode();
-            ApplyGrassCullMode(cull);
-
-            customShader->setBool("receiveShadows", terrain.receiveShadows && slot.materialInstance->GetReceiveShadows());
-            customShader->setFloat("u_Time", m_FrameWindTime);
-            customShader->setVec2("UVScale", slot.materialInstance->GetUVScale());
-            customShader->setVec2("UVOffset", slot.materialInstance->GetUVOffset());
-            customShader->setBool("u_AlignToNormal", proto.alignToNormal);
-            customShader->setFloat("u_MeshHeight", slot.meshHeight);
-            customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
-            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, *customShaderSet, true);
-        }
-        else
-        {
-            if (activeShader != &grassPBRShader)
-            {
-                if (bindGlobals)
-                    bindGlobals(grassPBRShader);
-                else
-                    grassPBRShader.use();
-                grassPBRShader.setBool("receiveShadows", terrain.receiveShadows);
-                activeShader = &grassPBRShader;
-            }
-            glDisable(GL_CULL_FACE);
-            BindGrassCommonUniforms(grassPBRShader, proto, terrain, slot, m_FrameWindTime);
-            grassPBRShader.setVec4("u_BaseColor", proto.baseColor);
-            grassPBRShader.setVec4("u_TipColor", proto.tipColor);
-            grassPBRShader.setVec4("u_DryColor", proto.dryColor);
-            grassPBRShader.setFloat("u_ColorRandomness", proto.colorRandomness);
-            grassPBRShader.setFloat("u_AlbedoTintStrength", proto.albedoTintStrength);
-            grassPBRShader.setFloat("u_Translucency", proto.translucency);
-        }
-
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, slot.instanceSSBO);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, slot.indirectBO);
+        for (const auto& part : slot.visuals.parts)
+        {
+            const auto& material = part.materialInstance;
+            Shader* customShader = nullptr;
+            Ref<ShaderAsset> customShaderAsset;
+            std::shared_ptr<GPUShaderSet> customShaderSet;
+            if (ResolveCustomGrassVariant(material, 1, customShader, customShaderAsset, customShaderSet))
+            {
+                if (activeShader != customShader)
+                {
+                    if (bindGlobals)
+                        bindGlobals(*customShader);
+                    else
+                        customShader->use();
+                    activeShader = customShader;
+                }
+                CullMode cull = customShaderAsset->renderModes.hasCullMode
+                    ? customShaderAsset->renderModes.cullMode
+                    : material->GetCullMode();
+                ApplyGrassCullMode(cull);
 
-        slot.mesh->Bind();
-        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, nullptr);
+                customShader->setBool("receiveShadows", terrain.receiveShadows && material->GetReceiveShadows());
+                customShader->setFloat("u_Time", m_FrameWindTime);
+                customShader->setVec2("UVScale", material->GetUVScale());
+                customShader->setVec2("UVOffset", material->GetUVOffset());
+                customShader->setBool("u_AlignToNormal", proto.alignToNormal);
+                customShader->setFloat("u_MeshHeight", slot.meshHeight);
+                customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
+                BindGrassCustomShaderUniforms(*customShader, *material, *customShaderAsset, *customShaderSet, true);
+            }
+            else
+            {
+                if (activeShader != &grassPBRShader)
+                {
+                    if (bindGlobals)
+                        bindGlobals(grassPBRShader);
+                    else
+                        grassPBRShader.use();
+                    activeShader = &grassPBRShader;
+                }
+                glDisable(GL_CULL_FACE);
+                BindGrassCommonUniforms(grassPBRShader, proto, terrain, slot, material, m_FrameWindTime);
+                grassPBRShader.setBool("receiveShadows", terrain.receiveShadows && (!material || material->GetReceiveShadows()));
+                grassPBRShader.setVec4("u_BaseColor", proto.baseColor);
+                grassPBRShader.setVec4("u_TipColor", proto.tipColor);
+                grassPBRShader.setVec4("u_DryColor", proto.dryColor);
+                grassPBRShader.setFloat("u_ColorRandomness", proto.colorRandomness);
+                grassPBRShader.setFloat("u_AlbedoTintStrength", proto.albedoTintStrength);
+                grassPBRShader.setFloat("u_Translucency", proto.translucency);
+                grassPBRShader.setFloat("u_GroundBlend", proto.groundBlend);
+                grassPBRShader.setFloat("u_GroundBlendHeight", std::max(0.05f, proto.groundBlendHeight));
+                grassPBRShader.setFloat("u_ClumpStrength", proto.clumpStrength);
+                if (proto.groundBlend > 0.0f && surfaceReady)
+                {
+                    glBindSampler(21, 0);
+                    glBindTextureUnit(21, gpu.surface.maps[0]);
+                }
+            }
+
+            DrawGrassPart(*activeShader, slot, part);
+        }
     }
 
     glBindVertexArray(0);
@@ -2133,7 +2197,10 @@ void TerrainCache::RenderGrassDirectionalShadow(
     bool anyShadow = false;
     for (size_t i = 0; i < std::min(protos.size(), gpu.grassSlots.size()); ++i)
     {
-        if (protos[i].castShadows && gpu.grassSlots[i].validDispatch && gpu.grassSlots[i].mesh)
+        const auto& slot = gpu.grassSlots[i];
+        if (protos[i].castShadows && slot.validDispatch &&
+            std::any_of(slot.visuals.parts.begin(), slot.visuals.parts.end(),
+                [](const auto& part) { return part.castShadows && part.gpuMesh; }))
         {
             anyShadow = true;
             break;
@@ -2150,67 +2217,70 @@ void TerrainCache::RenderGrassDirectionalShadow(
     {
         const auto& slot = gpu.grassSlots[i];
         const auto& proto = protos[i];
-        if (!proto.castShadows || !slot.validDispatch || !slot.mesh)
+        if (!proto.castShadows || !slot.validDispatch)
             continue;
-
-        Shader* customShader = nullptr;
-        Ref<ShaderAsset> customShaderAsset;
-        std::shared_ptr<GPUShaderSet> customShaderSet;
-        if (ResolveCustomGrassVariant(slot, 2, customShader, customShaderAsset, customShaderSet))
-        {
-            if (activeShader != customShader)
-            {
-                customShader->use();
-                customShader->setMat4("lightSpaceMatrix", lightSpaceMatrix);
-                activeShader = customShader;
-            }
-            CullMode cull = customShaderAsset->renderModes.hasCullMode
-                ? customShaderAsset->renderModes.cullMode
-                : slot.materialInstance->GetCullMode();
-            ApplyGrassCullMode(cull);
-
-            customShader->setFloat("u_Time", m_FrameWindTime);
-            customShader->setVec2("UVScale", slot.materialInstance->GetUVScale());
-            customShader->setVec2("UVOffset", slot.materialInstance->GetUVOffset());
-            customShader->setBool("u_AlignToNormal", proto.alignToNormal);
-            customShader->setFloat("u_MeshHeight", slot.meshHeight);
-            customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
-            customShader->setInt("transparencyMode", static_cast<int>(slot.materialInstance->GetTransparencyMode()));
-            customShader->setFloat("alphaCutoff", slot.materialInstance->GetAlphaCutoff());
-            customShader->setVec4("albedoColor", slot.materialInstance->GetAlbedoColor());
-
-            bool useAlb = slot.materialInstance->UsesAlbedoMap() && slot.materialInstance->GetAlbedoTexture();
-            customShader->setBool("useAlbedoMap", useAlb);
-            if (useAlb)
-            {
-                customShader->setInt("albedoMap", 0);
-                Renderer::GetResourceManager().GetOrUploadTexture(slot.materialInstance->GetAlbedoTexture()).Bind(0);
-                slot.materialInstance->GetSampler().Bind(0);
-            }
-            else
-            {
-                glBindSampler(0, 0);
-                glBindTextureUnit(0, 0);
-            }
-            BindGrassCustomShaderUniforms(*customShader, *slot.materialInstance, *customShaderAsset, *customShaderSet, false);
-        }
-        else
-        {
-            if (activeShader != &defaultShader)
-            {
-                defaultShader.use();
-                defaultShader.setMat4("lightSpaceMatrix", lightSpaceMatrix);
-                activeShader = &defaultShader;
-            }
-            glDisable(GL_CULL_FACE);
-            BindGrassCommonUniforms(defaultShader, proto, terrain, slot, m_FrameWindTime);
-        }
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, slot.instanceSSBO);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, slot.indirectBO);
+        for (const auto& part : slot.visuals.parts)
+        {
+            if (!part.castShadows) continue;
+            const auto& material = part.materialInstance;
+            Shader* customShader = nullptr;
+            Ref<ShaderAsset> customShaderAsset;
+            std::shared_ptr<GPUShaderSet> customShaderSet;
+            if (ResolveCustomGrassVariant(material, 2, customShader, customShaderAsset, customShaderSet))
+            {
+                if (activeShader != customShader)
+                {
+                    customShader->use();
+                    customShader->setMat4("lightSpaceMatrix", lightSpaceMatrix);
+                    activeShader = customShader;
+                }
+                CullMode cull = customShaderAsset->renderModes.hasCullMode
+                    ? customShaderAsset->renderModes.cullMode
+                    : material->GetCullMode();
+                ApplyGrassCullMode(cull);
 
-        slot.mesh->Bind();
-        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, nullptr);
+                customShader->setFloat("u_Time", m_FrameWindTime);
+                customShader->setVec2("UVScale", material->GetUVScale());
+                customShader->setVec2("UVOffset", material->GetUVOffset());
+                customShader->setBool("u_AlignToNormal", proto.alignToNormal);
+                customShader->setFloat("u_MeshHeight", slot.meshHeight);
+                customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
+                customShader->setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
+                customShader->setFloat("alphaCutoff", material->GetAlphaCutoff());
+                customShader->setVec4("albedoColor", material->GetAlbedoColor());
+
+                bool useAlb = material->UsesAlbedoMap() && material->GetAlbedoTexture();
+                customShader->setBool("useAlbedoMap", useAlb);
+                if (useAlb)
+                {
+                    customShader->setInt("albedoMap", 0);
+                    Renderer::GetResourceManager().GetOrUploadTexture(material->GetAlbedoTexture()).Bind(0);
+                    material->GetSampler().Bind(0);
+                }
+                else
+                {
+                    glBindSampler(0, 0);
+                    glBindTextureUnit(0, 0);
+                }
+                BindGrassCustomShaderUniforms(*customShader, *material, *customShaderAsset, *customShaderSet, false);
+            }
+            else
+            {
+                if (activeShader != &defaultShader)
+                {
+                    defaultShader.use();
+                    defaultShader.setMat4("lightSpaceMatrix", lightSpaceMatrix);
+                    activeShader = &defaultShader;
+                }
+                glDisable(GL_CULL_FACE);
+                BindGrassCommonUniforms(defaultShader, proto, terrain, slot, material, m_FrameWindTime);
+            }
+
+            DrawGrassPart(*activeShader, slot, part);
+        }
     }
 
     glBindVertexArray(0);
@@ -2327,7 +2397,6 @@ void TerrainCache::CollectVisibleTreeBatches(
                 continue;
 
             const float dist = std::sqrt(distSq);
-            // Transition about 11% earlier, keeping the visibility and fade distances intact.
             constexpr float treeLodBias = 1.12f;
             const float normDist = std::min(1.0f, treeLodBias * dist / std::max(1.0f, maxDist));
             float fade = 1.0f;
@@ -2402,7 +2471,6 @@ void TerrainCache::CollectVisibleTreeBatches(
         runningOffset += count;
     }
 
-    // Scatter near trees first within each prototype/part/LOD without splitting draws.
     if (!shadowPassOnly)
         std::sort(m_ScratchVisibleTrees.begin(), m_ScratchVisibleTrees.end(),
             [](const VisibleTreeRecord& a, const VisibleTreeRecord& b) { return a.normDist < b.normDist; });
@@ -2910,7 +2978,6 @@ void TerrainCache::DrawTreeShadowBatches(Shader& shader, uint32_t instanceBase, 
         );
     };
 
-    // Directional and spot lights can use depth-only draws. Point lights write radial depth.
     auto opaque = [](const TreeDrawBatch& batch) {
         return !batch.material || batch.material->GetTransparencyMode() == TransparencyMode::Opaque;
     };

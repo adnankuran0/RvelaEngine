@@ -111,7 +111,6 @@ layout(location=3) out uint gEntityID;
 void main()
 {
 #ifdef RV_IMPOSTOR_LIT
-    // Show the entire two-triangle card, including its transparent border.
     if (u_CardWireframe)
     {
 #if !defined(RV_IMPOSTOR_FAST) && !defined(RV_IMPOSTOR_PLANE)
@@ -126,8 +125,6 @@ void main()
     float cutoff = 0.24 + 0.22 * GetDitherThreshold(gl_FragCoord.yx + vec2(17,31));
     bool faded = (fadeRange.x > 0.0 && d <= fadeRange.x) || d > fadeRange.y;
 #ifdef RV_IMPOSTOR_FAST
-    // Keep hardware depth testing on the card plane. Resolve coverage before
-    // fetching the two material layers, especially on sparse foliage.
     vec3 coords[4];
     float levels[4];
     for (int i = 0; i < 4; ++i)
@@ -151,7 +148,6 @@ void main()
         vec3 q = viewCoord[i];
         vec4 slope = viewStep[i];
         vec3 uv = vec3(q.xy * 0.5 + 0.5, slope.w);
-        // Use the unwarped footprint so leaf edges don't select blurry mip levels.
         vec2 dx = dFdx(uv.xy), dy = dFdy(uv.xy);
         vec4 color = textureGrad(colors,uv,dx,dy);
         if (color.a == 0.0) continue;
@@ -162,7 +158,6 @@ void main()
             vec2 offset = slope.xy * (z - q.z) * smoothstep(0.05,0.6,color.a);
             vec3 warped = vec3(uv.xy + offset * parallax,uv.z);
             vec4 shifted = textureGrad(colors,warped,dx,dy);
-            // Keep the original sample if the depth lookup moved into a hole.
             if (shifted.a >= color.a * 0.5)
             {
                 color = shifted;
@@ -187,7 +182,6 @@ void main()
     gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
 #endif
 #endif
-    // Empty texels are zero in every attachment. Undo coverage weighting after filtering.
     nd /= c.a;
     arm /= c.a;
     vec3 Nmap = normalize(normalBasis * (nd.xyz * 2.0 - 1.0));

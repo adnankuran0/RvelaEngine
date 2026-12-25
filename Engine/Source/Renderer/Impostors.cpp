@@ -94,12 +94,10 @@ bool Bake(Atlas& atlas, const std::vector<Part>& parts, Shader& shader)
     const int Side = spec.side, Views = spec.grid * spec.grid;
     GLuint fbo = 0, depth = 0;
     glCreateFramebuffers(1, &fbo);
-    // Transient layered depth is not retained in the atlas cache.
     glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &depth);
     glTextureStorage3D(depth, 1, GL_DEPTH_COMPONENT24, Side, Side, ViewsPerStep);
     glNamedFramebufferTexture(fbo, GL_DEPTH_ATTACHMENT, depth, 0);
     if (!atlas.completed) glCreateTextures(GL_TEXTURE_2D_ARRAY, 3, atlas.maps);
-    // Alias only this step's layers, so depth storage never exceeds 2 MiB.
     GLuint layers[3]{};
     glGenTextures(3, layers);
     const GLenum targets[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
@@ -113,7 +111,6 @@ bool Bake(Atlas& atlas, const std::vector<Part>& parts, Shader& shader)
             glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            // Keep at least 8x8 texels so sparse crowns survive the alpha test.
             glTextureParameterf(tex, GL_TEXTURE_MAX_LOD, float(spec.levels - 4));
         }
         glTextureView(layers[i], GL_TEXTURE_2D_ARRAY, tex, GL_RGBA8, 0, 1,
@@ -124,7 +121,6 @@ bool Bake(Atlas& atlas, const std::vector<Part>& parts, Shader& shader)
     const bool complete = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (complete)
     {
-        // Called before GeometryPass binds and clears the scene G-buffer.
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         glViewport(0, 0, Side, Side);
@@ -194,7 +190,6 @@ Atlas* Acquire(const std::vector<Part>& parts, int quality)
     auto& bake = ShaderManager::Get("ImpostorBake");
     if (!bake.ID)
         return nullptr;
-    // Share by render inputs, including prefab part transforms, not by entity.
     std::string key;
     auto add = [&](const auto& value) { key.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
     add(bake.ID); add(spec.side); add(spec.grid);
@@ -260,11 +255,7 @@ Atlas* PreparePrototype(const TerrainTreeProtoCache& proto, int quality)
         if (const auto& m = src.materialInstance)
         {
             p.data = m->ResolveMaterialData();
-            // Instanced terrain trees do not use the mesh subsurface pass.
-            // A leaf override must not disqualify the entire prefab.
             p.data.subsurfScatterEnabled = false;
-            // treeInstancedPBR treats every non-opaque prop as a cutout.
-            // Match that path without changing blended MeshRenderer materials.
             if (p.data.transparencyMode == TransparencyMode::Alpha)
                 p.data.transparencyMode = TransparencyMode::AlphaScissor;
             p.sampler = m->GetSampler().GetID();
@@ -279,7 +270,7 @@ Atlas* PreparePrototype(const TerrainTreeProtoCache& proto, int quality)
     }
     return Acquire(parts, quality);
 }
-} // namespace
+}
 
 float MeshFade(float distance, float start)
 {
@@ -292,7 +283,6 @@ void Prepare(const RenderContext& ctx, RenderFrame& frame)
     baked = false;
     for (auto& [key, a] : atlases)
         for (auto& b : a.batches) b.cards.clear();
-    // Check only the requested shader variants, once per frame.
     int available[3]{};
     auto supportedGroup = [&](Group group) {
         int& status = available[static_cast<size_t>(group)];
@@ -430,4 +420,4 @@ void Clear()
     if (vao) glDeleteVertexArrays(1, &vao);
     vao = 0;
 }
-} // namespace rv::Impostors
+}

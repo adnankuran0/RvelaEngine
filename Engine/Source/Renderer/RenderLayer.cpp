@@ -268,7 +268,6 @@ void RenderLayer::CollectStaticMeshes(Scene* scene)
 
 		if (!isTransparent && meshRenderer.IsCastShadow())
 		{
-			// Keep the selected index range for shadows too. Auto-LOD off still selects LOD 0.
 			RenderCommand shadowCmd = cmd;
 			shadowCmd.visibilityFade = 1.0f;
 			m_RenderPipeline->m_RenderFrame.shadowOpaqueCommands.push_back(shadowCmd);
@@ -557,9 +556,6 @@ void RenderLayer::CollectTerrains(Scene* scene)
 		TerrainGPUData* terrainGPU = TerrainCache::Get().PrepareTerrain(asset);
 		if (!terrainGPU)
 			continue;
-
-		if (camera)
-			TerrainCache::Get().DispatchGrassForCamera(*terrainGPU, *asset, transform, terrain, *camera);
 
 		TerrainRenderCommand cmd;
 		cmd.entityId = static_cast<uint32_t>(entity);

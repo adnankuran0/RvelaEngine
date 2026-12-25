@@ -260,8 +260,7 @@ AssetUUID ResolveAssetUUID(const std::filesystem::path& path)
 struct PreviewRenderer::Impl
 {
     GLuint propPreview = 0;
-    AssetUUID propSource = AssetUUID::Invalid();
-    bool propIsPrefab = false;
+    PropPreviewParams propParams{};
     bool initialized = false;
     bool initFailed = false;
 
@@ -387,7 +386,7 @@ struct PreviewRenderer::Impl
         bool hasGl = (glfwGetCurrentContext() != nullptr);
         if (hasGl && propPreview) glDeleteTextures(1, &propPreview);
         propPreview = 0;
-        propSource = AssetUUID::Invalid();
+        propParams = {};
         if (hasGl)
         {
             if (msaaFBO) glDeleteFramebuffers(1, &msaaFBO);
@@ -1060,25 +1059,64 @@ struct PreviewRenderer::Impl
         return ResolveAndTonemap();
     }
 
-    GLuint RenderProp(const AssetUUID& uuid, bool prefab)
+    GLuint RenderProp(const PropPreviewParams& params)
     {
-        if (!uuid.IsValid() || !EnsureInitialized())
+        if (!params.sourceUUID.IsValid() || !EnsureInitialized())
             return 0;
 
         Scene tempScene("PrefabPreviewScene");
-        if (prefab)
+        if (params.isPrefab)
         {
-            auto asset = AssetManager::Get().GetAsset<PrefabAsset>(uuid);
-            if (!asset || !asset->IsValid() || !PrefabUtility::Instantiate(tempScene, uuid))
+            auto asset = AssetManager::Get().GetAsset<PrefabAsset>(params.sourceUUID);
+            if (!asset || !asset->IsValid() || !PrefabUtility::Instantiate(tempScene, params.sourceUUID))
                 return 0;
         }
         else
         {
-            auto mesh = AssetManager::Get().GetAsset<MeshAsset>(uuid);
+            auto mesh = AssetManager::Get().GetAsset<MeshAsset>(params.sourceUUID);
             if (!mesh || !mesh->IsValid())
                 return 0;
             auto entity = tempScene.CreateEntity("Preview Mesh");
             entity.AddComponent<MeshRendererComponent>(mesh);
+        }
+
+        const bool hasOverrides = params.materialOverrideUUID.IsValid() ||
+            params.albedoOverrideUUID.IsValid() ||
+            params.doubleSided ||
+            params.useAlphaScissor ||
+            params.tintColor != glm::vec4(1.0f);
+
+        Ref<TextureAsset> overrideAlbedoTex;
+        if (params.albedoOverrideUUID.IsValid())
+            overrideAlbedoTex = AssetManager::Get().GetAsset<TextureAsset>(params.albedoOverrideUUID);
+
+        auto applyOverrides = [&](MaterialInstance& inst) {
+            if (overrideAlbedoTex && overrideAlbedoTex->IsValid())
+                inst.SetAlbedoTexture(overrideAlbedoTex);
+            if (params.doubleSided)
+                inst.SetCullMode(CullMode::Disabled);
+            if (params.useAlphaScissor)
+            {
+                inst.SetTransparencyMode(TransparencyMode::AlphaScissor);
+                inst.SetAlphaCutoff(params.alphaCutoff);
+            }
+            if (params.doubleSided && !params.materialOverrideUUID.IsValid())
+                inst.SetRoughness(0.88f);
+            if (params.tintColor != glm::vec4(1.0f))
+                inst.SetAlbedoColor(inst.GetAlbedoColor() * params.tintColor);
+        };
+
+        std::shared_ptr<GPUMaterial> overrideMat;
+        if (params.materialOverrideUUID.IsValid() || (!params.isPrefab && hasOverrides))
+        {
+            MaterialInstance inst;
+            if (params.materialOverrideUUID.IsValid())
+            {
+                if (auto matAsset = AssetManager::Get().GetAsset<MaterialAsset>(params.materialOverrideUUID))
+                    inst = MaterialInstance::CreateFromAsset(matAsset);
+            }
+            applyOverrides(inst);
+            overrideMat = CompileLocalMaterial(inst);
         }
 
         struct DrawItem
@@ -1118,7 +1156,19 @@ struct PreviewRenderer::Impl
             const glm::mat4& worldMat = tc.GetWorldMatrix();
 
             std::shared_ptr<GPUMaterial> gpuMat = defaultMaterial;
-            if (reg.all_of<MaterialComponent>(entity))
+            if (overrideMat)
+            {
+                gpuMat = overrideMat;
+            }
+            else if (hasOverrides)
+            {
+                MaterialInstance inst;
+                if (reg.all_of<MaterialComponent>(entity))
+                    inst = reg.get<MaterialComponent>(entity).GetInstance();
+                applyOverrides(inst);
+                gpuMat = CompileLocalMaterial(inst);
+            }
+            else if (reg.all_of<MaterialComponent>(entity))
             {
                 const auto& mc = reg.get<MaterialComponent>(entity);
                 if (!mc.GetInstance().HasAnyOverride())
@@ -1259,19 +1309,29 @@ GLuint PreviewRenderer::RenderMaterialPreview(const std::filesystem::path& path)
 
 GLuint PreviewRenderer::RenderPrefabPreview(const std::filesystem::path& path)
 {
-    return m_Impl->RenderProp(ResolveAssetUUID(path), true);
+    PropPreviewParams params;
+    params.sourceUUID = ResolveAssetUUID(path);
+    params.isPrefab = true;
+    return m_Impl->RenderProp(params);
 }
 
 GLuint PreviewRenderer::GetPropPreview(const AssetUUID& uuid, bool prefab)
 {
-    if (m_Impl->propSource != uuid || m_Impl->propIsPrefab != prefab)
+    PropPreviewParams params;
+    params.sourceUUID = uuid;
+    params.isPrefab = prefab;
+    return GetPropPreview(params);
+}
+
+GLuint PreviewRenderer::GetPropPreview(const PropPreviewParams& params)
+{
+    if (m_Impl->propParams != params || m_Impl->propPreview == 0)
     {
         if (m_Impl->propPreview)
             glDeleteTextures(1, &m_Impl->propPreview);
         m_Impl->propPreview = 0;
-        m_Impl->propPreview = m_Impl->RenderProp(uuid, prefab);
-        m_Impl->propSource = uuid;
-        m_Impl->propIsPrefab = prefab;
+        m_Impl->propPreview = m_Impl->RenderProp(params);
+        m_Impl->propParams = params;
     }
     return m_Impl->propPreview;
 }

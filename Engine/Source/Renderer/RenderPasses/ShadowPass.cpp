@@ -168,7 +168,6 @@ namespace
         if (casters.empty())
             return;
 
-        // Cached maps must not depend on the camera distance at the time of capture.
         auto indexRange = [useCameraLOD](const RenderCommand& cmd) -> std::pair<uint32_t, uint32_t> {
             if (!useCameraLOD && !cmd.mesh->lods.empty())
                 return { cmd.mesh->lods.front().indexCount, cmd.mesh->lods.front().indexOffset };
@@ -662,21 +661,18 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
         glm::ivec2 shift(0);
         if (split)
         {
-            // New strips and retained pixels must use identical CDLOD morph and tree LOD inputs.
             const glm::vec3 travel = morphOrigin - m_NearLodOrigin;
             if (!m_NearDepthValid || glm::dot(travel, travel) > 4.0f)
                 m_NearLodOrigin = morphOrigin;
             morphOrigin = m_NearLodOrigin;
             fixed.clear();
             dynamic.clear();
-            // Compare exact inputs, including the camera-dependent terrain morph and mesh LOD.
             auto& key = m_NearScratch;
             key.clear();
             auto add = [&](const auto& v) {
                 key.append(reinterpret_cast<const char*>(&v), sizeof(v));
             };
             add(light->lightID);
-            // XY translation can scroll. Rotation, scale and Z must match exactly.
             add(cascadeMatrix[0]);
             add(cascadeMatrix[1]);
             add(cascadeMatrix[2]);
@@ -871,7 +867,6 @@ void ShadowPass::RenderDirectionalShadowMap(const RenderContext& ctx, RenderFram
             auto drawStrip = [&](int x, int y, int w, int h) {
                 if (w == 0 || h == 0) return;
                 glScissor(x, y, w, h);
-                // Crop only the culling volume. Rasterization stays on the original texel grid.
                 glm::mat4 crop(1.0f);
                 crop[0][0] = float(side) / w;
                 crop[1][1] = float(side) / h;

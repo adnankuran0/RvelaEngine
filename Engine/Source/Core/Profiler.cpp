@@ -38,7 +38,6 @@ void Profiler::BeginFrame()
     m_GPUStack.clear();
     if (!count || m_IsPaused) return;
 
-    // The final top-level scope ends last. Drop a late frame instead of blocking.
     size_t last = count - 1;
     last = frame.intervals[last].root;
     GLint ready = 0;
@@ -60,7 +59,6 @@ void Profiler::BeginFrame()
         if (!child) m_GPUFrameTimeMs += ms;
         const auto& rootName = frame.intervals[interval.root].name;
 
-        // Multiple terrains or views can submit the same scope more than once.
         auto it = std::find_if(m_DisplayedGPUSamples.begin(), m_DisplayedGPUSamples.end(),
             [&](const GPUSample& s) {
                 return s.name == interval.name && (child ? s.parent == rootName : s.parent.empty());
@@ -98,7 +96,6 @@ void Profiler::EndFrame()
 
         m_DisplayedCPUSamples = m_CurrentCPUSamples;
 
-        // GPU samples are resolved together in BeginFrame.
 
         m_CPUHistory[m_HistoryOffset] = m_CPUFrameTimeMs;
         m_GPUHistory[m_HistoryOffset] = m_GPUFrameTimeMs;

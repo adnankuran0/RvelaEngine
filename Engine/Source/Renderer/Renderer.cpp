@@ -126,6 +126,7 @@ void Renderer::Init(GLFWwindow* window)
     ShaderManager::Add(Shader("TerrainDirectionalShadow_EarlyZ", ENGINE_PATH("Shaders\\terrainDirectionalShadow.glsl"), { "NO_TERRAIN_HOLES" }));
     ShaderManager::Add(Shader("TerrainPointShadow", ENGINE_PATH("Shaders\\terrainPointShadow.glsl")));
     ShaderManager::Add(Shader("TerrainMask", ENGINE_PATH("Shaders\\terrainMask.glsl")));
+    ShaderManager::Add(Shader("HiZBuild", ENGINE_PATH("Shaders\\hizBuild.glsl")));
     ShaderManager::Add(Shader("GrassCull", ENGINE_PATH("Shaders\\grassCull.glsl")));
     ShaderManager::Add(Shader("GrassGeometry", ENGINE_PATH("Shaders\\grassGeometry.glsl")));
     ShaderManager::Add(Shader("GrassGeometry_Overdraw", ENGINE_PATH("Shaders\\grassGeometry.glsl"), { "RV_OVERDRAW" }));

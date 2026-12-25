@@ -115,6 +115,29 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
     }
 
     TerrainGrassPrototype& proto = asset.GetGrassPrototypeMutable(selected);
+    const bool prefab = proto.prefabUUID.IsValid();
+    const auto source = prefab ? proto.prefabUUID : proto.meshUUID;
+    if (source.IsValid())
+    {
+        PropPreviewParams params;
+        params.sourceUUID = source;
+        params.isPrefab = prefab;
+        params.materialOverrideUUID = proto.materialUUID;
+        params.albedoOverrideUUID = proto.albedoTextureUUID;
+        params.doubleSided = true;
+        params.alphaCutoff = proto.alphaCutoff;
+        params.useAlphaScissor = proto.albedoTextureUUID.IsValid();
+        const glm::vec3 midGrad = glm::mix(glm::vec3(proto.baseColor), glm::vec3(proto.tipColor), 0.5f);
+        if (proto.albedoTextureUUID.IsValid())
+            params.tintColor = glm::vec4(glm::mix(glm::vec3(1.0f), midGrad, proto.albedoTintStrength), 1.0f);
+        else if (!prefab && !proto.materialUUID.IsValid())
+            params.tintColor = glm::vec4(midGrad, 1.0f);
+        const GLuint preview = PreviewRenderer::Get().GetPropPreview(params);
+        if (preview)
+            ImGui::Image(static_cast<ImTextureID>(preview), ImVec2(128, 128));
+        else
+            ImGui::TextDisabled("Preview unavailable");
+    }
     bool changed = false;
     if (ImGui::BeginTabBar("FolliagePrototype", ImGuiTabBarFlags_FittingPolicyScroll))
     {
@@ -132,14 +155,17 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
                     changed = true;
                 }
 
-                UI::PropertyLabel("Mesh");
+                UI::PropertyLabel("Prefab (.rprefab)");
+                changed |= TerrainBrushController::DrawAssetDropFieldCustom("FolliagePrefab", proto.prefabUUID, "Drop Prefab or Model", TerrainBrushController::ResolvePrefabDropUUID);
+
+                UI::PropertyLabel(prefab ? "Fallback Mesh" : "Mesh");
                 changed |= TerrainBrushController::DrawAssetDropField("FolliageMesh", proto.meshUUID, "Crossed Blades", TerrainBrushController::IsMeshAssetPath);
 
                 UI::PropertyLabel("Albedo Texture");
                 changed |= TerrainBrushController::DrawAssetDropField("FolliageTex", proto.albedoTextureUUID, "Drop Albedo", TerrainBrushController::IsTextureAssetPath);
 
                 UI::PropertyLabel("Material");
-                changed |= TerrainBrushController::DrawAssetDropField("FolliageMat", proto.materialUUID, "Folliage Shader", TerrainBrushController::IsMaterialAssetPath);
+                changed |= TerrainBrushController::DrawAssetDropField("FolliageMat", proto.materialUUID, prefab ? "Prefab Materials" : "Folliage Shader", TerrainBrushController::IsMaterialAssetPath);
                 UI::EndPropertyTable();
             }
             ImGui::EndTabItem();
@@ -169,6 +195,14 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
                 UI::PropertyLabel("Translucency");
                 changed |= ImGui::SliderFloat("##FolliageTranslucency", &proto.translucency, 0.0f, 1.5f, "%.2f");
 
+                UI::PropertyLabel("Ground Blend");
+                changed |= ImGui::SliderFloat("##FolliageGroundBlend", &proto.groundBlend, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                if (proto.groundBlend > 0.0f)
+                {
+                    UI::PropertyLabel("Ground Blend Height");
+                    changed |= ImGui::SliderFloat("##FolliageGroundBlendH", &proto.groundBlendHeight, 0.05f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                }
+
                 UI::PropertyLabel("Wind Strength");
                 changed |= ImGui::SliderFloat("##FolliageWindStr", &proto.windStrength, 0.0f, 2.5f, "%.2f");
 
@@ -194,6 +228,9 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
                 UI::PropertyLabel("Height Range (m)");
                 changed |= ImGui::DragFloatRange2("##HeightRange", &proto.minHeight, &proto.maxHeight, 0.02f, 0.05f, 10.0f, "%.2f", "%.2f");
 
+                UI::PropertyLabel("Y Offset");
+                changed |= ImGui::DragFloat("##FolliageYOffset", &proto.yOffset, 0.01f, -10.0f, 10.0f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+
                 UI::PropertyLabel("Position Jitter");
                 changed |= ImGui::SliderFloat("##FolliageJitter", &proto.positionJitter, 0.0f, 1.5f, "%.2f");
 
@@ -206,6 +243,14 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
                 UI::PropertyLabel("Density (per m2)");
                 changed |= ImGui::SliderFloat("##FolliageDensityMult", &proto.densityMultiplier, 0.1f, 12.0f, "%.2f");
 
+                UI::PropertyLabel("Clump Strength");
+                changed |= ImGui::SliderFloat("##FolliageClumpStr", &proto.clumpStrength, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                if (proto.clumpStrength > 0.0f)
+                {
+                    UI::PropertyLabel("Clump Scale");
+                    changed |= ImGui::DragFloat("##FolliageClumpScale", &proto.clumpScale, 0.25f, 1.0f, 100.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                }
+
                 UI::PropertyLabel("Max Distance");
                 changed |= ImGui::SliderFloat("##FolliageMaxDist", &proto.maxDistance, 10.0f, 400.0f, "%.0f m");
 
@@ -217,6 +262,9 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
 
                 UI::PropertyLabel("Align To Normal");
                 changed |= ImGui::Checkbox("##FolliageAlign", &proto.alignToNormal);
+
+                UI::PropertyLabel("Hi-Z Occlusion");
+                changed |= ImGui::Checkbox("##FolliageHiZ", &proto.hiZOcclusion);
                 UI::EndPropertyTable();
             }
             ImGui::EndTabItem();
@@ -323,7 +371,11 @@ void TerrainFoliageUI::DrawPropPrototypes(Scene& scene, TerrainAsset& asset)
     const auto source = prefab ? proto.prefabUUID : proto.meshUUID;
     if (source.IsValid())
     {
-        const GLuint preview = PreviewRenderer::Get().GetPropPreview(source, prefab);
+        PropPreviewParams params;
+        params.sourceUUID = source;
+        params.isPrefab = prefab;
+        params.materialOverrideUUID = proto.materialUUID;
+        const GLuint preview = PreviewRenderer::Get().GetPropPreview(params);
         if (preview)
             ImGui::Image(static_cast<ImTextureID>(preview), ImVec2(128, 128));
         else

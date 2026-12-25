@@ -1,4 +1,3 @@
-// Full sphere octahedral layout. Keep each view in its own array slice for mip isolation.
 uniform int u_ViewGrid;
 vec2 octSign(vec2 v)
 {
@@ -14,7 +13,6 @@ vec2 impostorGrid(vec3 dir)
 
 int impostorSlice(ivec2 cell)
 {
-    // Across each octahedron edge the other coordinate runs backwards.
     int last = u_ViewGrid - 1;
     if (cell.x < 0 || cell.x > last)
         cell = ivec2(clamp(cell.x, 0, last), last - cell.y);

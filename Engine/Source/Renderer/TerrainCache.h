@@ -37,23 +37,6 @@ struct TerrainQuadNodeBounds
     float maxNormH = 0.0f;
 };
 
-struct TerrainGrassDispatchSlot
-{
-    GLuint indirectBO = 0;
-    GLuint instanceSSBO = 0;
-    uint32_t maxInstances = 0;
-    bool validDispatch = false;
-    AssetUUID cachedMeshUUID = AssetUUID::Invalid();
-    Ref<MeshAsset> meshAsset;
-    std::shared_ptr<GPUMesh> mesh;
-    float meshHeight = 1.0f;
-    AssetUUID cachedAlbedoUUID = AssetUUID::Invalid();
-    Ref<TextureAsset> albedoTextureAsset;
-    AssetUUID cachedMaterialUUID = AssetUUID::Invalid();
-    Ref<MaterialAsset> materialAsset;
-    std::shared_ptr<MaterialInstance> materialInstance;
-};
-
 struct CachedTreeInstance
 {
     uint32_t prototypeIndex = 0;
@@ -89,6 +72,20 @@ struct TerrainTreeProtoCache
     bool anyCastShadows = false;
 };
 
+struct TerrainGrassDispatchSlot
+{
+    GLuint indirectBO = 0;
+    GLuint instanceSSBO = 0;
+    uint32_t maxInstances = 0;
+    bool validDispatch = false;
+    AssetUUID cachedMeshUUID = AssetUUID::Invalid();
+    TerrainTreeProtoCache visuals;
+    float meshHeight = 1.0f;
+    AssetUUID cachedAlbedoUUID = AssetUUID::Invalid();
+    Ref<TextureAsset> albedoTextureAsset;
+    AssetUUID cachedMaterialUUID = AssetUUID::Invalid();
+};
+
 struct TerrainGPUData
 {
     struct SurfaceCache
@@ -102,6 +99,7 @@ struct TerrainGPUData
         int rows = 0;
         int stableFrames = 0;
         uint64_t lastFrame = 0;
+        bool hasBaked = false;
     } surface;
     GLuint heightTex = 0;
     GLuint holeTex = 0;
@@ -208,12 +206,17 @@ public:
 
     void DrawInstancedPatches(const std::vector<TerrainCDLODInstance>& instances);
 
+    void ClearGrassDispatch(TerrainGPUData& gpu);
+
     void DispatchGrassForCamera(
         TerrainGPUData& gpu,
         const TerrainAsset& asset,
         const TransformComponent& transform,
         const TerrainComponent& terrain,
-        Camera& camera);
+        Camera& camera,
+        GLuint hizTexture = 0,
+        glm::ivec2 hizSize = glm::ivec2(0),
+        int hizMaxMip = 0);
 
     void RenderGrassGeometry(
         const TerrainGPUData& gpu,
@@ -227,6 +230,7 @@ public:
         Shader& grassPBRShader,
         const TerrainGPUData& gpu,
         const TerrainAsset& asset,
+        const TransformComponent& transform,
         const TerrainComponent& terrain,
         const std::function<void(Shader&)>& bindGlobals = {});
 

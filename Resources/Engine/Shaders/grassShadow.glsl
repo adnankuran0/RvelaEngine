@@ -27,7 +27,7 @@ void main()
     );
 
     v_Fade = gv.fade;
-    v_UV = aTexCoords;
+    v_UV = aTexCoords * u_GrassUVScale + u_GrassUVOffset;
     gl_Position = lightSpaceMatrix * vec4(gv.worldPos, 1.0);
 }
 
@@ -40,6 +40,7 @@ in vec2 v_UV;
 in float v_Fade;
 
 layout(binding = 0) uniform sampler2D u_GrassAlbedo;
+uniform vec4 u_GrassColor;
 uniform bool u_UseAlbedoMap;
 uniform float u_AlphaCutoff;
 
@@ -48,6 +49,6 @@ void main()
     if (v_Fade < 0.999 && GetDitherThreshold(gl_FragCoord.xy) > v_Fade)
         discard;
 
-    if (u_UseAlbedoMap && texture(u_GrassAlbedo, v_UV).a < u_AlphaCutoff)
+    if (u_UseAlbedoMap && texture(u_GrassAlbedo, v_UV).a * u_GrassColor.a < u_AlphaCutoff)
         discard;
 }

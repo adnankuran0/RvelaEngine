@@ -1,11 +1,36 @@
 #pragma once
+#include "Asset/AssetUUID.h"
+#include <glm/glm.hpp>
 #include <filesystem>
 #include <memory>
 #include <glad/gl.h>
 
 namespace rv {
 
-class AssetUUID;
+struct PropPreviewParams
+{
+    AssetUUID sourceUUID = AssetUUID::Invalid();
+    bool isPrefab = false;
+    AssetUUID materialOverrideUUID = AssetUUID::Invalid();
+    AssetUUID albedoOverrideUUID = AssetUUID::Invalid();
+    glm::vec4 tintColor = glm::vec4(1.0f);
+    float alphaCutoff = 0.0f;
+    bool doubleSided = false;
+    bool useAlphaScissor = false;
+
+    bool operator==(const PropPreviewParams& o) const
+    {
+        return sourceUUID == o.sourceUUID &&
+            isPrefab == o.isPrefab &&
+            materialOverrideUUID == o.materialOverrideUUID &&
+            albedoOverrideUUID == o.albedoOverrideUUID &&
+            tintColor == o.tintColor &&
+            alphaCutoff == o.alphaCutoff &&
+            doubleSided == o.doubleSided &&
+            useAlphaScissor == o.useAlphaScissor;
+    }
+    bool operator!=(const PropPreviewParams& o) const { return !(*this == o); }
+};
 
 class PreviewRenderer
 {
@@ -19,6 +44,7 @@ public:
     GLuint RenderPrefabPreview(const std::filesystem::path& path);
 
     GLuint GetPropPreview(const AssetUUID& uuid, bool prefab);
+    GLuint GetPropPreview(const PropPreviewParams& params);
     void Shutdown();
 
 private:

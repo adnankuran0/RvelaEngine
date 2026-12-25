@@ -204,7 +204,7 @@ bool ImportSettingsPanel::DrawAssetSettingsUI(
                 s.preserveAlphaCoverage = false;
             switch (currentPreset)
             {
-            case 8: // Foliage
+            case 8:
                 s.textureType = TextureImportType::Color;
                 s.sRGB = true;
                 s.generateMips = true;

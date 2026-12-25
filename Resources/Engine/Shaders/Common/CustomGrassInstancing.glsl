@@ -14,6 +14,8 @@ layout(std430, binding = 4) readonly buffer GrassInstanceBuffer
     GrassInstanceGPU b_Instances[];
 };
 
+uniform mat4 u_GrassPartTransform;
+uniform mat3 u_GrassPartNormal;
 uniform bool u_AlignToNormal;
 uniform float u_MeshHeight;
 uniform float u_TiltRandomness;
@@ -86,6 +88,8 @@ void BuildCustomGrassMatrices(
         gRot[1] * invScaleY,
         gRot[2] * invScaleXZ
     );
+    outModel *= u_GrassPartTransform;
+    outNormalMatrix *= u_GrassPartNormal;
 }
 #endif
 

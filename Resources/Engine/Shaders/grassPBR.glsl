@@ -9,6 +9,8 @@ layout(location = 3) in vec2 aTexCoords;
 #include "Common/Camera.glsl"
 #include "Common/GrassCommon.glsl"
 
+layout(binding = 21) uniform sampler2D u_SurfaceColorAO;
+
 uniform float u_Time;
 uniform vec2 u_WindDir;
 uniform float u_WindStrength;
@@ -16,6 +18,10 @@ uniform float u_WindSpeed;
 uniform bool u_AlignToNormal;
 uniform float u_MeshHeight;
 uniform float u_TiltRandomness;
+uniform mat4 u_WorldToTerrain;
+uniform vec3 u_TerrainDims;
+uniform bool u_SurfaceReady;
+uniform float u_GroundBlend;
 
 out vec3 v_WorldPos;
 out vec3 v_WorldNormal;
@@ -23,6 +29,7 @@ out vec2 v_UV;
 out float v_Fade;
 out float v_HeightGrad;
 out float v_ColorVar;
+flat out vec3 v_GroundColor;
 
 void main()
 {
@@ -34,10 +41,17 @@ void main()
 
     v_WorldPos = gv.worldPos;
     v_WorldNormal = gv.worldNormal;
-    v_UV = aTexCoords;
+    v_UV = aTexCoords * u_GrassUVScale + u_GrassUVOffset;
     v_Fade = gv.fade;
     v_HeightGrad = gv.heightGrad;
     v_ColorVar = gv.colorVar;
+    v_GroundColor = vec3(0.0);
+    if (u_GroundBlend > 0.0 && u_SurfaceReady)
+    {
+        vec3 localBase = (u_WorldToTerrain * vec4(b_Instances[gl_InstanceID].posScaleY.xyz, 1.0)).xyz;
+        vec2 terrainUV = clamp(localBase.xz / max(u_TerrainDims.xz, vec2(0.001)) + 0.5, 0.0, 1.0);
+        v_GroundColor = textureLod(u_SurfaceColorAO, terrainUV, 1.0).rgb;
+    }
 
     gl_Position = projection * view * vec4(v_WorldPos, 1.0);
 }
@@ -53,6 +67,7 @@ in vec2 v_UV;
 in float v_Fade;
 in float v_HeightGrad;
 in float v_ColorVar;
+flat in vec3 v_GroundColor;
 
 #include "Common/Camera.glsl"
 #include "Common/Lights.glsl"
@@ -62,6 +77,7 @@ in float v_ColorVar;
 #include "Common/Dither.glsl"
 
 layout(binding = 0) uniform sampler2D u_GrassAlbedo;
+uniform vec4 u_GrassColor;
 uniform bool u_UseAlbedoMap;
 uniform float u_AlphaCutoff;
 uniform vec4 u_BaseColor;
@@ -70,6 +86,10 @@ uniform vec4 u_DryColor;
 uniform float u_ColorRandomness;
 uniform float u_AlbedoTintStrength;
 uniform float u_Translucency;
+uniform float u_GroundBlend;
+uniform float u_GroundBlendHeight;
+uniform bool u_SurfaceReady;
+uniform float u_ClumpStrength;
 uniform bool receiveShadows;
 
 uniform vec3 ambientColor;
@@ -98,19 +118,25 @@ void main()
         discard;
 
     vec4 texCol = u_UseAlbedoMap ? texture(u_GrassAlbedo, v_UV) : vec4(1.0);
+    texCol *= u_GrassColor;
     if (u_UseAlbedoMap && texCol.a < u_AlphaCutoff)
         discard;
     if (u_UseAlbedoMap && texCol.a < 0.99)
         texCol.rgb = min(texCol.rgb / max(texCol.a, 0.55), vec3(1.0));
 
     vec3 gradTint = mix(u_BaseColor.rgb, u_TipColor.rgb, v_HeightGrad);
-    vec3 baseAlbedo = u_UseAlbedoMap ? (texCol.rgb * mix(vec3(1.0), gradTint, u_AlbedoTintStrength)) : gradTint;
+    vec3 baseAlbedo = u_UseAlbedoMap ? (texCol.rgb * mix(vec3(1.0), gradTint, u_AlbedoTintStrength)) : gradTint * texCol.rgb;
     float patchNoise = 0.5 + 0.5 * sin(v_WorldPos.x * 0.17 + sin(v_WorldPos.z * 0.13)) * cos(v_WorldPos.z * 0.19);
-    float colorMixSeed = clamp(mix(v_ColorVar, patchNoise, 0.55), 0.0, 1.0);
-    vec3 dryTarget = u_UseAlbedoMap ? (texCol.rgb * u_DryColor.rgb * 1.45) : u_DryColor.rgb;
+    float colorMixSeed = clamp(mix(mix(v_ColorVar, patchNoise, 0.55), v_ColorVar, u_ClumpStrength), 0.0, 1.0);
+    vec3 dryTarget = u_UseAlbedoMap ? (texCol.rgb * u_DryColor.rgb * 1.45) : u_DryColor.rgb * texCol.rgb;
     float dryBlend = smoothstep(0.35, 0.95, colorMixSeed) * u_ColorRandomness;
     vec3 albedo = mix(baseAlbedo, dryTarget, dryBlend);
     albedo *= (1.0 + (v_ColorVar - 0.5) * 0.40 * u_ColorRandomness);
+    if (u_GroundBlend > 0.0 && u_SurfaceReady)
+    {
+        float gb = u_GroundBlend * (1.0 - smoothstep(0.0, max(0.01, u_GroundBlendHeight), v_HeightGrad));
+        albedo = mix(albedo, v_GroundColor, gb);
+    }
     vec3 albedoOverPI = albedo * INV_PI;
 
     vec3 Nmap = normalize(v_WorldNormal);

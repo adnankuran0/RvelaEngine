@@ -24,10 +24,8 @@ void main()
     vec3 p = terrainPoint(uv);
     vec2 dx = vec2(stepUV.x, 0.0);
     vec2 dy = vec2(0.0, stepUV.y);
-    // At 85 units anti-tiling reaches its full strength.
     TerrainSurfaceSample s = EvaluateTerrainLayersGrad(uv, p, n, t, b, 85.0, false,
         terrainPoint(uv + dx) - p, terrainPoint(uv + dy) - p, dx, dy);
-    // Y-up octahedral normal, leaving two channels for roughness and metalness.
     vec3 v = s.worldNormal.xzy;
     v /= dot(abs(v), vec3(1.0));
     vec2 enc = v.xy;

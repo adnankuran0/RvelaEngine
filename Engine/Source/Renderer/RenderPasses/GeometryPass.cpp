@@ -21,6 +21,94 @@
 
 using namespace rv;
 
+namespace {
+
+uint32_t PrevPow2(uint32_t v)
+{
+    if (v <= 1u) return 1u;
+    uint32_t p = 1u;
+    while ((p << 1u) <= v)
+        p <<= 1u;
+    return p;
+}
+
+}
+
+GeometryPass::~GeometryPass()
+{
+    if (m_HiZTexture != 0)
+    {
+        glDeleteTextures(1, &m_HiZTexture);
+        m_HiZTexture = 0;
+    }
+}
+
+void GeometryPass::BuildHiZPyramid(GLuint depthTex, uint32_t depthWidth, uint32_t depthHeight)
+{
+    if (depthTex == 0 || depthWidth == 0 || depthHeight == 0)
+        return;
+
+    const uint32_t targetW = std::min<uint32_t>(512u, PrevPow2(std::max<uint32_t>(1u, depthWidth / 2u)));
+    const uint32_t targetH = std::min<uint32_t>(512u, PrevPow2(std::max<uint32_t>(1u, depthHeight / 2u)));
+
+    if (m_HiZTexture == 0 || m_HiZWidth != targetW || m_HiZHeight != targetH)
+    {
+        if (m_HiZTexture != 0)
+        {
+            glDeleteTextures(1, &m_HiZTexture);
+            m_HiZTexture = 0;
+        }
+        m_HiZMipCount = 1 + static_cast<int>(std::floor(std::log2(static_cast<float>(std::max(targetW, targetH)))));
+        glCreateTextures(GL_TEXTURE_2D, 1, &m_HiZTexture);
+        glTextureStorage2D(m_HiZTexture, m_HiZMipCount, GL_R32F, static_cast<GLsizei>(targetW), static_cast<GLsizei>(targetH));
+        glTextureParameteri(m_HiZTexture, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+        glTextureParameteri(m_HiZTexture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTextureParameteri(m_HiZTexture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(m_HiZTexture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        m_HiZWidth = targetW;
+        m_HiZHeight = targetH;
+    }
+
+    Shader& hizShader = ShaderManager::Get("HiZBuild");
+    if (!hizShader.ID)
+        return;
+
+    hizShader.use();
+    const GLint locSrcSize = hizShader.GetUniformLocation("u_SrcSize");
+    const GLint locDstSize = hizShader.GetUniformLocation("u_DstSize");
+
+    glBindSampler(0, 0);
+    glBindTextureUnit(0, depthTex);
+    glBindImageTexture(0, m_HiZTexture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    if (locSrcSize != -1) glUniform2i(locSrcSize, static_cast<GLint>(depthWidth), static_cast<GLint>(depthHeight));
+    if (locDstSize != -1) glUniform2i(locDstSize, static_cast<GLint>(m_HiZWidth), static_cast<GLint>(m_HiZHeight));
+    hizShader.setInt("u_IsFirstPass", 1);
+    hizShader.dispatch((m_HiZWidth + 7u) / 8u, (m_HiZHeight + 7u) / 8u, 1u);
+    glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    glBindTextureUnit(0, 0);
+
+    hizShader.setInt("u_IsFirstPass", 0);
+    uint32_t srcW = m_HiZWidth;
+    uint32_t srcH = m_HiZHeight;
+    for (int mip = 1; mip < m_HiZMipCount; ++mip)
+    {
+        const uint32_t dstW = std::max(1u, srcW >> 1u);
+        const uint32_t dstH = std::max(1u, srcH >> 1u);
+        glBindImageTexture(1, m_HiZTexture, mip - 1, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
+        glBindImageTexture(0, m_HiZTexture, mip, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+        if (locSrcSize != -1) glUniform2i(locSrcSize, static_cast<GLint>(srcW), static_cast<GLint>(srcH));
+        if (locDstSize != -1) glUniform2i(locDstSize, static_cast<GLint>(dstW), static_cast<GLint>(dstH));
+        hizShader.dispatch((dstW + 7u) / 8u, (dstH + 7u) / 8u, 1u);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+        srcW = dstW;
+        srcH = dstH;
+    }
+
+    glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
+    glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+}
+
 void GeometryPass::Init(const RenderContext& ctx, RenderFrame& frame)
 {
     FramebufferDesc desc;
@@ -514,6 +602,8 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         if (needsGBuffer)
             glDrawBuffers(4, gbuffer4);
 
+        bool anyGrass = false;
+        bool anyHiZ = false;
         for (const auto& command : frame.terrainCommands)
         {
             if (!command.asset || !command.terrain || !command.transform)
@@ -528,8 +618,82 @@ void GeometryPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 RV_PROFILE_GPU("Geometry / Trees");
                 TerrainCache::Get().RenderTreesGeometry(*gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, ent, needsGBuffer);
             }
-            if (command.terrain->drawGrass && !command.asset->GetGrassPrototypes().empty())
+
+            const bool visible = !command.worldAABB.IsValid() || ctx.camera->Intersects(command.worldAABB);
+            const auto& grassProtos = command.asset->GetGrassPrototypes();
+            if (!visible || !command.terrain->drawGrass || grassProtos.empty())
             {
+                TerrainCache::Get().ClearGrassDispatch(*gpu);
+                continue;
+            }
+
+            anyGrass = true;
+            if (!anyHiZ)
+            {
+                for (const auto& proto : grassProtos)
+                {
+                    if (proto.hiZOcclusion)
+                    {
+                        anyHiZ = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (anyGrass)
+        {
+            const bool useHiZ = !ctx.wireframe && anyHiZ && ctx.viewportWidth > 0 && ctx.viewportHeight > 0;
+            GLuint hizTex = 0;
+            glm::ivec2 hizSize(0);
+            int hizMaxMip = 0;
+
+            if (useHiZ)
+            {
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+                RV_PROFILE_GPU("Geometry / Hi-Z Pyramid");
+                BuildHiZPyramid(m_GBuffer.GetDepthAttachment(), ctx.viewportWidth, ctx.viewportHeight);
+                if (m_HiZTexture != 0)
+                {
+                    hizTex = m_HiZTexture;
+                    hizSize = glm::ivec2(static_cast<int>(m_HiZWidth), static_cast<int>(m_HiZHeight));
+                    hizMaxMip = std::max(0, m_HiZMipCount - 1);
+                }
+            }
+
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform)
+                    continue;
+                const bool visible = !command.worldAABB.IsValid() || ctx.camera->Intersects(command.worldAABB);
+                if (!visible || !command.terrain->drawGrass || command.asset->GetGrassPrototypes().empty())
+                    continue;
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+                RV_PROFILE_GPU("Geometry / Grass Cull");
+                TerrainCache::Get().DispatchGrassForCamera(*gpu, *command.asset, *command.transform, *command.terrain, *ctx.camera, hizTex, hizSize, hizMaxMip);
+            }
+
+            if (useHiZ)
+            {
+                m_GBuffer.BindViewport();
+                if (needsGBuffer)
+                    glDrawBuffers(4, gbuffer4);
+            }
+
+            for (const auto& command : frame.terrainCommands)
+            {
+                if (!command.asset || !command.terrain || !command.transform)
+                    continue;
+                const bool visible = !command.worldAABB.IsValid() || ctx.camera->Intersects(command.worldAABB);
+                if (!visible || !command.terrain->drawGrass || command.asset->GetGrassPrototypes().empty())
+                    continue;
+                TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
+                if (!gpu)
+                    continue;
+                entt::entity ent = static_cast<entt::entity>(command.entityId);
                 RV_PROFILE_GPU("Geometry / Grass");
                 TerrainCache::Get().RenderGrassGeometry(*gpu, *command.asset, *command.terrain, ent, needsGBuffer);
             }

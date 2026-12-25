@@ -541,8 +541,6 @@ bool TextureImporter::Import(
                                 settings.compressionFormat != TextureCompressionFormat::BC5));
     if (preserveAlpha)
     {
-        // Work on the completed chain so the correction never feeds into the next resize.
-        // DirectXTex measures bilinear coverage over 2x2 texel cells. Leave 1D tails alone.
         size_t levels = 0;
         while (levels < mips.size() && mips[levels].w > 1 && mips[levels].h > 1)
             ++levels;

@@ -99,6 +99,7 @@ struct TerrainLayer
 struct TerrainGrassPrototype
 {
     std::string name = "Grass";
+    AssetUUID prefabUUID = AssetUUID::Invalid();
     AssetUUID meshUUID = AssetUUID::Invalid();
     AssetUUID albedoTextureUUID = AssetUUID::Invalid();
     AssetUUID materialUUID = AssetUUID::Invalid();
@@ -130,6 +131,12 @@ struct TerrainGrassPrototype
     float maxSlopeDeg = 45.0f;
     bool alignToNormal = true;
     bool castShadows = false;
+    float yOffset = 0.0f;
+    float groundBlend = 0.0f;
+    float groundBlendHeight = 0.45f;
+    float clumpStrength = 0.35f;
+    float clumpScale = 12.0f;
+    bool hiZOcclusion = true;
 
     nlohmann::json Serialize() const;
     void Deserialize(const nlohmann::json& j);
@@ -159,7 +166,7 @@ struct TerrainTreePrototype
     bool groundBlendAlbedoOnly = true;
     float scaleRandomness = 1.0f;
     float maxDistance = 350.0f;
-    float impostorDistance = 0.0f; // Zero keeps mesh LODs at all distances.
+    float impostorDistance = 0.0f;
     int impostorQuality = 0;
     bool impostorParallax = false;
     bool impostorPixelDepth = false;

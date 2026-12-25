@@ -21,6 +21,11 @@ layout(std430, binding = 4) readonly buffer GrassInstanceBuffer
 #endif
 
 #ifndef GRASS_BUFFER_WRITEONLY
+uniform mat4 u_GrassPartTransform;
+uniform mat3 u_GrassPartNormal;
+uniform vec2 u_GrassUVScale;
+uniform vec2 u_GrassUVOffset;
+
 struct GrassVertexResult
 {
     vec3 worldPos;
@@ -42,6 +47,8 @@ GrassVertexResult EvaluateGrassVertex(
     float windStrength,
     float windSpeed)
 {
+    aPos = (u_GrassPartTransform * vec4(aPos, 1.0)).xyz;
+    aNormal = u_GrassPartNormal * aNormal;
     vec3 basePos = inst.posScaleY.xyz;
     float scaleY = inst.posScaleY.w;
     float yaw = inst.rotScaleXZFade.x;

@@ -691,7 +691,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                     activeTerrainShader = &terrainShader;
                 }
                 else
-                    terrainShader.use(); // A cache dispatch may have switched programs.
+                    terrainShader.use();
                 TerrainCache::BindSurfaceCache(terrainShader, *gpu, surfaceReady);
                 if (toon)
                 {
@@ -740,7 +740,6 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
         {
             RV_PROFILE_GPU("Lighting / Trees");
             BindGlobalTextures();
-            // Geometry already resolved alpha coverage. Early tests require read-only depth.
             if (useDepthPrepass)
                 glDepthFunc(GL_EQUAL);
             for (const auto& command : frame.terrainCommands)
@@ -772,7 +771,7 @@ void LightingPass::Execute(const RenderContext& ctx, RenderFrame& frame)
                 TerrainGPUData* gpu = TerrainCache::Get().PrepareTerrain(command.asset);
                 if (!gpu)
                     continue;
-                TerrainCache::Get().RenderGrassPBR(grassShader, *gpu, *command.asset, *command.terrain, BindGlobalTexturesAndUniforms);
+                TerrainCache::Get().RenderGrassPBR(grassShader, *gpu, *command.asset, *command.transform, *command.terrain, BindGlobalTexturesAndUniforms);
             }
         }
 

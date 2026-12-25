@@ -128,6 +128,7 @@ json TerrainGrassPrototype::Serialize() const
 {
     json j;
     j["name"] = name;
+    if (prefabUUID.IsValid()) j["prefab"] = prefabUUID.ToString();
     if (meshUUID.IsValid()) j["mesh"] = meshUUID.ToString();
     if (albedoTextureUUID.IsValid()) j["albedoTexture"] = albedoTextureUUID.ToString();
     if (materialUUID.IsValid()) j["material"] = materialUUID.ToString();
@@ -154,12 +155,19 @@ json TerrainGrassPrototype::Serialize() const
     j["maxSlopeDeg"] = maxSlopeDeg;
     j["alignToNormal"] = alignToNormal;
     j["castShadows"] = castShadows;
+    j["yOffset"] = yOffset;
+    j["groundBlend"] = groundBlend;
+    j["groundBlendHeight"] = groundBlendHeight;
+    j["clumpStrength"] = clumpStrength;
+    j["clumpScale"] = clumpScale;
+    j["hiZOcclusion"] = hiZOcclusion;
     return j;
 }
 
 void TerrainGrassPrototype::Deserialize(const json& j)
 {
     name = j.value("name", name);
+    prefabUUID = j.contains("prefab") ? AssetUUID::FromString(j["prefab"].get<std::string>()) : AssetUUID::Invalid();
     meshUUID = j.contains("mesh") ? AssetUUID::FromString(j["mesh"].get<std::string>()) : AssetUUID::Invalid();
     albedoTextureUUID = j.contains("albedoTexture") ? AssetUUID::FromString(j["albedoTexture"].get<std::string>()) : AssetUUID::Invalid();
     materialUUID = j.contains("material") ? AssetUUID::FromString(j["material"].get<std::string>()) : AssetUUID::Invalid();
@@ -200,6 +208,12 @@ void TerrainGrassPrototype::Deserialize(const json& j)
     maxSlopeDeg = j.value("maxSlopeDeg", maxSlopeDeg);
     alignToNormal = j.value("alignToNormal", alignToNormal);
     castShadows = j.value("castShadows", castShadows);
+    yOffset = std::clamp(j.value("yOffset", yOffset), -10.0f, 10.0f);
+    groundBlend = std::clamp(j.value("groundBlend", groundBlend), 0.0f, 1.0f);
+    groundBlendHeight = std::clamp(j.value("groundBlendHeight", groundBlendHeight), 0.05f, 1.0f);
+    clumpStrength = std::clamp(j.value("clumpStrength", clumpStrength), 0.0f, 1.0f);
+    clumpScale = std::clamp(j.value("clumpScale", clumpScale), 1.0f, 100.0f);
+    hiZOcclusion = j.value("hiZOcclusion", hiZOcclusion);
 }
 
 json TerrainTreePrototype::Serialize() const
@@ -1094,6 +1108,7 @@ void TerrainAsset::RebuildDependencies()
 
     for (const auto& g : m_GrassPrototypes)
     {
+        tryAdd(g.prefabUUID);
         tryAdd(g.meshUUID);
         tryAdd(g.albedoTextureUUID);
         tryAdd(g.materialUUID);
