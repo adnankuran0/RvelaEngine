@@ -1,15 +1,18 @@
 #pragma once
-#include "Core/Window.h"
-#include "Renderer/Renderer.h"
-#include "Scene/SceneManager.h"
-#include "Core/ProjectManager.h"
+#include <memory>
+#include <string>
 #include "Physics/PhysicsEngine.h"
 #include "LayerStack.h"
-#include "Asset/AssetRegistry.h"
-
 
 namespace rv {
 
+struct WindowData;
+class Window;
+class Renderer;
+class ProjectManager;
+class SceneManager;
+class Scene;
+class AssetRegistry;
 class Camera;
 class ICamera;
 class RenderLayer;
@@ -40,10 +43,10 @@ public:
 	void PopLayer(Layer* layer);
 
 	inline static Engine* Get() noexcept { return s_Instance; }
-	Window& GetWindow() noexcept { return m_Window; }
-	Scene& GetActiveScene() noexcept { return m_SceneManager.GetActiveScene(); }
-	ProjectManager& GetProjectManager() noexcept { return m_ProjectManager; }
-	SceneManager& GetSceneManager() noexcept { return m_SceneManager; }
+	Window& GetWindow() noexcept { return *m_Window; }
+	Scene& GetActiveScene() noexcept;
+	ProjectManager& GetProjectManager() noexcept { return *m_ProjectManager; }
+	SceneManager& GetSceneManager() noexcept { return *m_SceneManager; }
 
 	bool LoadProject(const std::string& projectFilePath);
 	bool LoadStartScene();
@@ -74,11 +77,11 @@ private:
 	static Engine* s_Instance;
 	Camera* m_CameraOverride = nullptr;
 	EngineMode m_Mode = EngineMode::RUNTIME;
-	Window m_Window;
-	Renderer m_Renderer;
-	ProjectManager m_ProjectManager;
-	SceneManager m_SceneManager;
-	AssetRegistry m_AssetRegistry;
+	std::unique_ptr<Window> m_Window;
+	std::unique_ptr<Renderer> m_Renderer;
+	std::unique_ptr<ProjectManager> m_ProjectManager;
+	std::unique_ptr<SceneManager> m_SceneManager;
+	std::unique_ptr<AssetRegistry> m_AssetRegistry;
 	PhysicsEngine m_PhysicsEngine;
 
 };

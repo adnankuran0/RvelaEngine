@@ -1,4 +1,7 @@
 #include "rvelapch.h"
+#include "Asset/AssetRegistry.h"
+#include "Scene/Environment.h"
+#include "Core/Path.h"
 #include "SceneManager.h"
 #include "Entity.h"
 #include "Systems/TransformSystem.h"

@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/Path.h"
 #include "Asset/AssetUUID.h"
 #include "Scene/Entity.h"
 #include <vector>

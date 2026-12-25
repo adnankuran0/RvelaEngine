@@ -1,6 +1,5 @@
 #include "rvelapch.h"
 #include "BloomPass.h"
-#include "Scene/Components.h"
 #include "Renderer/Camera.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/RenderContext.h"

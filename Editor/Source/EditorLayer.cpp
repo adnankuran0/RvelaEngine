@@ -1,4 +1,7 @@
 #include "editorpch.h"
+#include "Renderer/ShaderManager.h"
+#include "Core/Window.h"
+#include "Core/ProjectManager.h"
 #include "EditorLayer.h"
 #include "Asset/AssetManager.h"
 #include "Scene/Entity.h"

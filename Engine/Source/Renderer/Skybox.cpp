@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Renderer/GPUResourceManager.h"
 #include "Skybox.h"
 #include <stb_image.h>
 #include "Core/Log.h"

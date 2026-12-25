@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Scene.h"
 #include "ToolBar.h"
 #include "EditorActions.h"
 #include "Style.h"

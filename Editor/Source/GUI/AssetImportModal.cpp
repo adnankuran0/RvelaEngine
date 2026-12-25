@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Core/Path.h"
 #include "AssetImportModal.h"
 #include "Asset/AssetImportPipeline.h"
 #include "Asset/AssetManager.h"

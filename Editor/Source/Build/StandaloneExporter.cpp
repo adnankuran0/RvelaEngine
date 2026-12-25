@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Core/Path.h"
 #include "StandaloneExporter.h"
 #include "Core/PakWriter.h"
 #include "EditorUtils.h"

@@ -1,4 +1,7 @@
 #include "editorpch.h"
+#include "Asset/AssetRegistry.h"
+#include "Asset/AssetMeta.h"
+#include "Core/Path.h"
 #include "GUI/Panels/AnimationTreePanel.h"
 #include "EditorSelection.h"
 #include "EditorUtils.h"

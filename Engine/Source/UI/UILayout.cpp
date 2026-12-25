@@ -1,7 +1,8 @@
 #include "rvelapch.h"
 #include "UILayout.h"
 #include "Scene/Scene.h"
-#include "Scene/Components.h"
+#include "Scene/Components/TransformComponent.h"
+#include "Scene/Components/SceneTreeComponent.h"
 #include "Scene/Components/UIComponents.h"
 #include "Renderer/Camera.h"
 #include <algorithm>

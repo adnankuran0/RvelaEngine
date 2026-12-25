@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Asset/AssetRegistry.h"
+#include "Asset/AssetMeta.h"
 #include "rvelapch.h"
 #include "AnimationLibrarySerializer.h"
 #include "Asset/Types/AnimationLibraryAsset.h"

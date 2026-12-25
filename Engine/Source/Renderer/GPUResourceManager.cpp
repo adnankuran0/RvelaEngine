@@ -1,5 +1,13 @@
 #include "rvelapch.h"
 #include "GPUResourceManager.h"
+#include "Asset/Types/TextureAsset.h"
+#include "Asset/Types/MeshAsset.h"
+#include "Asset/Types/SkeletalMeshAsset.h"
+#include "Asset/Types/ShaderAsset.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUShaderSet.h"
+#include "Renderer/GPUMaterial.h"
+#include "Renderer/MaterialInstance.h"
 #include "Asset/AssetManager.h"
 #include "Renderer/TerrainCache.h"
 #include "Core/Log.h"
@@ -30,6 +38,8 @@ void GPUMesh::ReleaseMorphBuffers()
 }
 
 static_assert(sizeof(SkeletalVertex) == 76, "SkeletalVertex must be 76 bytes (19 uints) to match blendshapeMorph.glsl");
+
+GPUResourceManager::GPUResourceManager() = default;
 
 GPUResourceManager::~GPUResourceManager()
 {

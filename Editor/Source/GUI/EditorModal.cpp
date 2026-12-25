@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Scene/Scene.h"
 #include "EditorModal.h"
 #include "Core/Engine.h"
 #include "Core/ProjectManager.h"

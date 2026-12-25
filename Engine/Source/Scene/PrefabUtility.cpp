@@ -1,4 +1,7 @@
 #include "rvelapch.h"
+#include "Asset/AssetRegistry.h"
+#include "Asset/AssetMeta.h"
+#include "Core/Path.h"
 #include "PrefabUtility.h"
 #include "Scene.h"
 #include "SceneSerializer.h"

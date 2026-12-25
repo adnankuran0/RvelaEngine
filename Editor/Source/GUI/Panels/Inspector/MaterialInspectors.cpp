@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Renderer/GPUResourceManager.h"
 #include "Scene/Components/MaterialComponent.h"
 #include "MaterialInspectors.h"
 #include "InspectorUIUtils.h"

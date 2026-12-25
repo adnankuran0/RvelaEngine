@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Scene/Environment.h"
+#include "Core/Path.h"
 #include "Scene/Components/TransformComponent.h"
 #include "EnvironmentPanel.h"
 #include "Core/Engine.h"

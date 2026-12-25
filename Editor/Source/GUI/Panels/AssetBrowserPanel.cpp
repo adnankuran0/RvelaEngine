@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Core/Path.h"
 #include "AssetBrowserPanel.h"
 #include "AssetBrowserState.h"
 #include "Asset/AssetManager.h"

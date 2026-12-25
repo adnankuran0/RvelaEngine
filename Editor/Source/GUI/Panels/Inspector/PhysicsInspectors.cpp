@@ -1,5 +1,6 @@
 #include "editorpch.h"
-#include "Scene/Components.h"
+#include "Scene/Components/RigidbodyComponent.h"
+#include "Scene/Components/ColliderComponents.h"
 #include "PhysicsInspectors.h"
 #include "InspectorUIUtils.h"
 #include "ImGui/imgui.h"

@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUMaterial.h"
 #include "TransparentPass.h"
 #include "Core/Log.h"
 #include "Renderer/RenderContext.h"

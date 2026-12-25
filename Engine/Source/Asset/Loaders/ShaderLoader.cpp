@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Asset/AssetRegistry.h"
 #include "ShaderLoader.h"
 #include "Asset/Types/ShaderAsset.h"
 #include "Asset/AssetManager.h"

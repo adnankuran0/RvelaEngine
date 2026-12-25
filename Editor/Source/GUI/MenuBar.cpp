@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "GLFW/glfw3.h"
+#include "Core/Window.h"
 #include "MenuBar.h"
 #include "Build/StandaloneExporter.h"
 #include "EditorActions.h"

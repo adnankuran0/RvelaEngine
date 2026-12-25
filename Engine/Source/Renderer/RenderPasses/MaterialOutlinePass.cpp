@@ -1,4 +1,7 @@
 #include "rvelapch.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUMaterial.h"
+#include "Asset/Types/MaterialData.h"
 #include "MaterialOutlinePass.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/ShaderManager.h"

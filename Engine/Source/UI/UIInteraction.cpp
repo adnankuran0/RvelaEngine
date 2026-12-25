@@ -3,7 +3,7 @@
 #include "UILayout.h"
 #include "Scene/Scene.h"
 #include "Scene/Entity.h"
-#include "Scene/Components.h"
+#include "Scene/Components/SceneTreeComponent.h"
 #include "Scene/Components/UIComponents.h"
 #include "Script/ScriptSystem.h"
 #include "Input/Input.h"

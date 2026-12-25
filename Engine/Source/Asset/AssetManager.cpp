@@ -1,5 +1,7 @@
 #include "rvelapch.h"
 #include "AssetManager.h"
+#include "Asset/AssetRegistry.h"
+#include "Asset/IAssetLoader.h"
 #include "Core/Log.h"
 #include "Core/VFS.h"
 #include "Core/ProjectManager.h"
@@ -26,6 +28,14 @@
 #include <algorithm>
 
 using namespace rv;
+
+AssetManager& AssetManager::Get()
+{
+    static AssetManager instance;
+    return instance;
+}
+
+AssetManager::AssetManager() = default;
 
 AssetManager::~AssetManager()
 {

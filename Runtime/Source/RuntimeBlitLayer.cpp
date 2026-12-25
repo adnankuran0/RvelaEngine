@@ -1,4 +1,6 @@
 #include "RuntimeBlitLayer.h"
+#include "GLFW/glfw3.h"
+#include "Core/Window.h"
 #include "Core/Engine.h"
 #include "Renderer/RenderLayer.h"
 #include "Core/ProjectManager.h"

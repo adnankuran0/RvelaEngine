@@ -1,15 +1,7 @@
 #pragma once
 #include "Core/Ref.h"
 #include "Asset/AssetUUID.h"
-#include "Asset/Types/TextureAsset.h"
-#include "Asset/Types/MeshAsset.h"
-#include "Asset/Types/SkeletalMeshAsset.h"
-#include "Asset/Types/ShaderAsset.h"
 #include "Renderer/Texture.h"
-#include "Renderer/GPUMesh.h"
-#include "Renderer/GPUShaderSet.h"
-#include "Renderer/GPUMaterial.h"
-#include "Renderer/MaterialInstance.h"
 #include "tsl/robin_map.h"
 #include <deque>
 #include <functional>
@@ -20,10 +12,19 @@
 
 namespace rv {
 
+class TextureAsset;
+class MeshAsset;
+class SkeletalMeshAsset;
+class ShaderAsset;
+struct GPUMesh;
+struct GPUShaderSet;
+struct GPUMaterial;
+class MaterialInstance;
+
 class GPUResourceManager
 {
 public:
-    GPUResourceManager() = default;
+    GPUResourceManager();
     ~GPUResourceManager();
 
     GPUResourceManager(const GPUResourceManager&) = delete;

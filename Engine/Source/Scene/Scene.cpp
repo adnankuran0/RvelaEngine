@@ -1,5 +1,7 @@
 #include "rvelapch.h"
+#include "Asset/AssetRegistry.h"
 #include "Scene.h"
+#include "Scene/Environment.h"
 #include "SceneHierarchy.h"
 #include "SceneBaker.h"
 #include "SceneManager.h"
@@ -41,6 +43,7 @@ Scene::Scene(const std::string& sceneName)
     , m_AnimationSystem(std::make_unique<AnimationSystem>(*this))
     , m_UISystem(std::make_unique<UISystem>())
     , m_NavigationSystem(std::make_unique<NavigationSystem>(*this))
+    , m_Environment(std::make_unique<Environment>())
 {
     m_RootEntity = m_Registry.create();
     Entity entity(m_RootEntity, this);
@@ -234,7 +237,7 @@ void Scene::Update()
         OnUpdate(dt);
 
     if (m_State != SceneState::PAUSE)
-        m_Environment.UpdateDynamicSky(*this, dt);
+        m_Environment->UpdateDynamicSky(*this, dt);
 
     m_TransformSystem->Update();
     m_PhysicsSystem->Update();
@@ -285,7 +288,7 @@ void Scene::Step()
     m_isUpdating = true;
 
     OnUpdate(dt);
-    m_Environment.UpdateDynamicSky(*this, dt);
+    m_Environment->UpdateDynamicSky(*this, dt);
     m_TransformSystem->Update();
     m_PhysicsSystem->Update();
     m_CameraSystem->Update();

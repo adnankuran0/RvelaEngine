@@ -1,10 +1,14 @@
-﻿#include "editorpch.h"
+#include "editorpch.h"
+#include "Scene/Environment.h"
 #include "Viewport.h"
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"
 #include "ImGui/ImGuizmo.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
+#ifndef GLM_ENABLE_EXPERIMENTAL
+#define GLM_ENABLE_EXPERIMENTAL
+#endif
 #include <glm/gtx/matrix_decompose.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include "Renderer/RenderLayer.h"

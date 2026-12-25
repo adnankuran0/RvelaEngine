@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Asset/AssetRegistry.h"
 #include "SceneBindings.h"
 #include "sol/sol.hpp"
 #include "Scene/Entity.h"

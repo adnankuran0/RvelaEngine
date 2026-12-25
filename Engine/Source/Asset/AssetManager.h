@@ -1,6 +1,10 @@
 #pragma once
-#include "AssetRegistry.h"
-#include "IAssetLoader.h"
+#include "Core/Ref.h"
+#include "Asset/Asset.h"
+#include "Asset/AssetUUID.h"
+#include "tsl/robin_map.h"
+#include <cassert>
+#include <string>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -12,6 +16,9 @@
 #include <vector>
 
 namespace rv {
+
+class AssetRegistry;
+class IAssetLoader;
 
 enum class AssetEventType : uint8_t
 {
@@ -25,7 +32,7 @@ using AssetEventCallback = std::function<void(const AssetUUID&, AssetEventType)>
 class AssetManager
 {
 public:
-    static AssetManager& Get() { static AssetManager instance; return instance; }
+    static AssetManager& Get();
 
     void Init(AssetRegistry& db);
     void Shutdown();
@@ -81,7 +88,7 @@ public:
     void UnloadUnusedAssets();
 
 private:
-    AssetManager() = default;
+    AssetManager();
     ~AssetManager();
     AssetManager(const AssetManager&) = delete;
     AssetManager& operator=(const AssetManager&) = delete;

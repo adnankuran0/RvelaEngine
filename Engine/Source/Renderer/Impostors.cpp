@@ -1,4 +1,7 @@
 #include "rvelapch.h"
+#include "Renderer/GPUMaterial.h"
+#include "Renderer/ShaderManager.h"
+#include "Renderer/GPUResourceManager.h"
 #include "Impostors.h"
 #include "Renderer/RenderContext.h"
 #include "Renderer/RenderFrame.h"

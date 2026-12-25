@@ -183,9 +183,13 @@ project "Jolt"
 
     files
     {
+        "JoltPCH.cpp",
         "Jolt/Jolt/**.h",
         "Jolt/Jolt/**.cpp"
     }
+
+    pchheader "Jolt/Jolt.h"
+    pchsource "JoltPCH.cpp"
 
     includedirs
     {

@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Renderer/GPUResourceManager.h"
 #include "ReflectionProbeManager.h"
 #include "Scene/Scene.h"
 #include "Scene/Components.h"

@@ -13,6 +13,7 @@
 #include "GUI/EditorFileDialog.h"
 #include "Scene/Components/TagComponent.h"
 #include "Scene/Components/TerrainComponent.h"
+#include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/UUIDComponent.h"
 #include "Scene/Scene.h"
 #include <algorithm>

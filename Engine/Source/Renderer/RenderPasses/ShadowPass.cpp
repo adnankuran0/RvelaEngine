@@ -1,4 +1,7 @@
 #include "rvelapch.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUMaterial.h"
+#include "Renderer/GPUResourceManager.h"
 #include "Core/Profiler.h"
 #include "ShadowPass.h"
 #include <utility>

@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Asset/AssetRegistry.h"
+#include "Asset/AssetMeta.h"
 #include "MaterialSerializer.h"
 #include <Core/Log.h>
 

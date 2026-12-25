@@ -2,9 +2,6 @@
 #include "Core/Ref.h"
 #include "Core/GraphicsTypes.h"
 #include "Math/AABB.h"
-#include "Asset/Types/TerrainAsset.h"
-#include "Renderer/GPUMesh.h"
-#include "Renderer/GPUMaterial.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <memory>
@@ -13,6 +10,9 @@ namespace rv {
 
 struct TransformComponent;
 struct TerrainComponent;
+class TerrainAsset;
+struct GPUMesh;
+struct GPUMaterial;
 
 inline uint64_t BuildRenderSortKey(uint32_t shaderId, uint32_t materialId, uint32_t meshId, uint16_t depthQuantized) noexcept
 {

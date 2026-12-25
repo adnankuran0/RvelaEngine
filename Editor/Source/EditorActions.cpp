@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Asset/AssetRegistry.h"
+#include "Scene/SceneManager.h"
 #include "EditorActions.h"
 #include "Core/Engine.h"
 #include "Core/ProjectManager.h"

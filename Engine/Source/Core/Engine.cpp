@@ -1,5 +1,14 @@
 #include "rvelapch.h"
 #include "Engine.h"
+#include "Core/Window.h"
+#include "Renderer/Renderer.h"
+#include "Scene/SceneManager.h"
+#include "Scene/Scene.h"
+#include "Scene/Environment.h"
+#include "Core/ProjectManager.h"
+#include "Asset/AssetRegistry.h"
+#include "Core/Path.h"
+#include "GLFW/glfw3.h"
 #include "Core/VFS.h"
 #include "Core/Log.h"
 #include "Renderer/RenderLayer.h"
@@ -25,7 +34,11 @@ Engine::Engine()
 }
 
 Engine::Engine(const WindowData& windowData)
-	: m_Window(windowData)
+	: m_Window(std::make_unique<Window>(windowData))
+	, m_Renderer(std::make_unique<Renderer>())
+	, m_ProjectManager(std::make_unique<ProjectManager>())
+	, m_SceneManager(std::make_unique<SceneManager>())
+	, m_AssetRegistry(std::make_unique<AssetRegistry>())
 {
 	if (s_Instance == nullptr)
 		s_Instance = this;
@@ -36,22 +49,27 @@ Engine::Engine(const WindowData& windowData)
 
 	InitResourcePaths();
 
-	m_Window.Init();
+	m_Window->Init();
 	AssetManager& assetManager = AssetManager::Get();
-	assetManager.Init(m_AssetRegistry);
+	assetManager.Init(*m_AssetRegistry);
 
 	AudioManager::Init();
 
-	m_Renderer.Init(m_Window.GetGLFWWindow());
+	m_Renderer->Init(m_Window->GetGLFWWindow());
 
-	m_SceneManager.Init();
+	m_SceneManager->Init();
 	m_RenderLayer = new RenderLayer(this);
 	PushLayer(m_RenderLayer);
 }
 
+Scene& Engine::GetActiveScene() noexcept
+{
+	return m_SceneManager->GetActiveScene();
+}
+
 bool Engine::LoadProject(const std::string& projectFilePath)
 {
-	if (!m_ProjectManager.LoadProject(projectFilePath))
+	if (!m_ProjectManager->LoadProject(projectFilePath))
 	{
 		LOG_ERROR("Failed to load project: {}", projectFilePath);
 		return false;
@@ -62,11 +80,11 @@ bool Engine::LoadProject(const std::string& projectFilePath)
 	AssetManager::Get().UnloadAll();
 	if (VFS::Get().IsMounted())
 	{
-		m_AssetRegistry.ScanFromVFS();
+		m_AssetRegistry->ScanFromVFS();
 	}
 	else
 	{
-		m_AssetRegistry.Scan(ProjectManager::GetAssetDirectory());
+		m_AssetRegistry->Scan(ProjectManager::GetAssetDirectory());
 	}
 
 	return true;
@@ -74,7 +92,7 @@ bool Engine::LoadProject(const std::string& projectFilePath)
 
 bool Engine::LoadStartScene()
 {
-	auto activeProj = m_ProjectManager.GetActiveProject();
+	auto activeProj = m_ProjectManager->GetActiveProject();
 	if (!activeProj)
 		return false;
 
@@ -107,8 +125,8 @@ bool Engine::LoadStartScene()
 
 		if (sceneFound)
 		{
-			m_SceneManager.LoadScene(scenePath.string());
-			m_SceneManager.Update();
+			m_SceneManager->LoadScene(scenePath.string());
+			m_SceneManager->Update();
 			activeSceneName = scenePath.stem().string();
 			sceneLoaded = true;
 		}
@@ -116,17 +134,17 @@ bool Engine::LoadStartScene()
 
 	if (!sceneLoaded)
 	{
-		auto emptyScene = m_SceneManager.CreateScene("EmptyScene");
+		auto emptyScene = m_SceneManager->CreateScene("EmptyScene");
 		Path defaultHdr = ENGINE_PATH("Textures/skybox/environment.hdr");
 		if (defaultHdr.Exists())
 			emptyScene->GetEnvironment().GetSkybox().InitHDR(defaultHdr);
-		m_SceneManager.SetActiveScene(std::move(emptyScene));
+		m_SceneManager->SetActiveScene(std::move(emptyScene));
 	}
 
 	std::string title = "Rvela Engine - [" + activeProj->name + "] - " + activeSceneName;
-	m_Window.SetTitle(title);
+	m_Window->SetTitle(title);
 
-	m_Window.SetVSync(settings.vsync);
+	m_Window->SetVSync(settings.vsync);
 	Time::SetMaxFPS(settings.maxFPS);
 	Time::SetFixedDeltaTime(1.0f / static_cast<float>(std::max(1, settings.physicsTicksPerSecond)));
 
@@ -165,7 +183,7 @@ void Engine::Update()
 		layer->OnUpdate();
 	}
 
-	m_SceneManager.Update();
+	m_SceneManager->Update();
 	if (Camera* cam = GetCamera())
 	{
 		AudioManager::Get().UpdateListener({ cam->Position, cam->Front, cam->Up, cam->Velocity });
@@ -174,7 +192,7 @@ void Engine::Update()
 
 void Engine::FixedUpdate()
 {
-	m_SceneManager.FixedUpdate();
+	m_SceneManager->FixedUpdate();
 
 	for (Layer* layer : m_LayerStack)
 		layer->OnFixedUpdate();
@@ -182,7 +200,7 @@ void Engine::FixedUpdate()
 
 void Engine::LateUpdate()
 {
-	m_SceneManager.LateUpdate();
+	m_SceneManager->LateUpdate();
 
 	for (Layer* layer : m_LayerStack)
 		layer->OnLateUpdate();
@@ -258,7 +276,7 @@ void Engine::HandleEvents() noexcept
 
 Camera* Engine::GetCamera() noexcept
 {
-	Scene& scene = m_SceneManager.GetActiveScene();
+	Scene& scene = m_SceneManager->GetActiveScene();
 	Camera* sceneCamera = scene.GetCameraSystem().GetActiveCamera();
 
 	bool useOverride = (m_CameraOverride != nullptr) && (scene.GetState() == SceneState::EDIT || scene.GetState() == SceneState::PAUSE || !sceneCamera);
@@ -268,14 +286,14 @@ Camera* Engine::GetCamera() noexcept
 
 void Engine::Render()
 {
-	m_Renderer.StartFrame();
+	m_Renderer->StartFrame();
 
 	for (Layer* layer : m_LayerStack)
 		layer->OnRender();
 
 	{
 		RV_PROFILE_CPU("Swap Buffers");
-		m_Window.SwapBuffers();
+		m_Window->SwapBuffers();
 	}
 	
 	GLenum err;
@@ -293,8 +311,8 @@ void Engine::Shutdown()
 	m_IsShutdown = true;
 	m_LayerStack.Clear();
 	m_RenderLayer = nullptr;
-	m_Window.Shutdown();
-	m_Renderer.Shutdown();
+	m_Window->Shutdown();
+	m_Renderer->Shutdown();
 
 	glfwTerminate();
 }
@@ -302,7 +320,7 @@ void Engine::Shutdown()
 void Engine::Quit() noexcept
 {
 	m_IsRunning = false;
-	m_Window.Close();
+	m_Window->Close();
 }
 
 static std::filesystem::path ResolveResourceDirectory(

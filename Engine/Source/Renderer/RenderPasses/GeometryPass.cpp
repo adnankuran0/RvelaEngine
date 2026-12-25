@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUMaterial.h"
 #include "Core/Profiler.h"
 #include "GeometryPass.h"
 #include "Renderer/Impostors.h"

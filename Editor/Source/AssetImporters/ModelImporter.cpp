@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Renderer/Texture.h"
 #include "rvelapch.h"
 #include "ModelImporter.h"
 #include "PrefabImporter.h"

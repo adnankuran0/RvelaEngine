@@ -1,4 +1,7 @@
 #pragma once
+#include "Asset/AssetRegistry.h"
+#include "Asset/AssetMeta.h"
+#include "Core/Path.h"
 #include "Command.h"
 #include "Scene/Scene.h"
 #include "Scene/EntityUUID.h"

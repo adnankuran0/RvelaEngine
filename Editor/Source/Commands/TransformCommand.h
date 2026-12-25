@@ -3,7 +3,8 @@
 #include "Core/Engine.h"
 #include "Scene/Scene.h"
 #include "Scene/Systems/TransformSystem.h"
-#include "Scene/Components.h"
+#include "Scene/Components/TransformComponent.h"
+#include "Scene/Components/UUIDComponent.h"
 #include "Scene/EntityUUID.h"
 #include <glm/glm.hpp>
 #include <vector>

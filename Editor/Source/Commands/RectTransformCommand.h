@@ -2,7 +2,7 @@
 #include "Command.h"
 #include "Core/Engine.h"
 #include "Scene/Scene.h"
-#include "Scene/Components.h"
+#include "Scene/Components/UUIDComponent.h"
 #include "Scene/Components/UIComponents.h"
 #include "Scene/EntityUUID.h"
 #include "UI/UILayout.h"

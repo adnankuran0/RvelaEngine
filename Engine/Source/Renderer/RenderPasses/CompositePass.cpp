@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Renderer/GPUResourceManager.h"
+#include "Renderer/Texture.h"
 #include "CompositePass.h"
 #include "Core/Time.h"
 #include "Renderer/GPUDebug.h"

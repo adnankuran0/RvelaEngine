@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Core/Window.h"
+#include "GLFW/glfw3.h"
 #include "Core/Engine.h"
 #include "Input.h"
 #include "Event/EventManager.h"

@@ -1,4 +1,7 @@
 #include "Core/Engine.h"
+#include "Core/Window.h"
+#include "Scene/Scene.h"
+#include "Core/ProjectManager.h"
 #include "RuntimeBlitLayer.h"
 #include "Core/Log.h"
 #include "Core/VFS.h"

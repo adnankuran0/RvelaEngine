@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Asset/Types/MeshAsset.h"
+#include "Renderer/GPUResourceManager.h"
 #include "SkeletalMeshRendererComponent.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/ShaderManager.h"

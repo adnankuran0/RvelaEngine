@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUMaterial.h"
 #include "Scene/Components.h"
 #include "rvelapch.h"
 #include "SelectedEntityMaskPass.h"

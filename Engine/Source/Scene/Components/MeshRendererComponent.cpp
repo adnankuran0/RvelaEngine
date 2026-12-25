@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Renderer/GPUResourceManager.h"
 #include "MeshRendererComponent.h"
 #include "Renderer/Renderer.h"
 

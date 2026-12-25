@@ -1,4 +1,6 @@
 #pragma once
+#include "Renderer/GPUResourceManager.h"
+#include "Renderer/Texture.h"
 #include "Renderer/Shader.h"
 #include "Renderer/GPUMaterial.h"
 #include "Renderer/Renderer.h"

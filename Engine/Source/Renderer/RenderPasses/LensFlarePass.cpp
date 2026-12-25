@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Renderer/GPUResourceManager.h"
 #include "LensFlarePass.h"
 #include "Core/Time.h"
 #include "Renderer/RenderContext.h"

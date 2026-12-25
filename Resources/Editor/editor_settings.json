@@ -14,9 +14,9 @@
         "orthoSize": 3.5,
         "pitch": -3.0250415802001953,
         "position": [
-            13.489644050598145,
-            7.783443450927734,
-            -40.380638122558594
+            13.489603042602539,
+            7.783522605895996,
+            -40.37931442260742
         ],
         "positionSmoothness": 25.0,
         "projection": 0,
@@ -29,19 +29,19 @@
         "yaw": 1711.767333984375
     },
     "panels": {
-        "Animation Tree": false,
-        "Animator": false,
-        "Asset Browser": false,
-        "Audio Mixer": false,
-        "Console": false,
-        "Environment": false,
-        "Import Settings": false,
-        "Inspector": false,
-        "Material Editor": false,
-        "Profiler": false,
+        "Animation Tree": true,
+        "Animator": true,
+        "Asset Browser": true,
+        "Audio Mixer": true,
+        "Console": true,
+        "Environment": true,
+        "Import Settings": true,
+        "Inspector": true,
+        "Material Editor": true,
+        "Profiler": true,
         "Project Settings": false,
-        "Scene Hierarchy": false,
-        "Terrain": true,
+        "Scene Hierarchy": true,
+        "Terrain": false,
         "Viewport": true
     },
     "sceneCameras": {
@@ -154,9 +154,9 @@
             ],
             "pitch": -3.0250415802001953,
             "position": [
-                13.489644050598145,
-                7.783443450927734,
-                -40.380638122558594
+                13.489603042602539,
+                7.783522605895996,
+                -40.37931442260742
             ],
             "targetPosition": [
                 13.489603042602539,

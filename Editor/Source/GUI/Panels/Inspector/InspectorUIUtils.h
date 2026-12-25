@@ -8,6 +8,7 @@
 #include "Commands/CommandHistory.h"
 #include "Commands/ComponentCommands.h"
 #include "Scene/Entity.h"
+#include "Scene/Components/TransformComponent.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <algorithm>
@@ -233,56 +234,6 @@ void DrawComponent(const std::string& name, entt::registry& registry, entt::enti
 	}
 
 	ImGui::PopID();
-}
-
-template<typename T, typename... Args>
-void DrawAddComponentEntry(const char* label, const char* searchFilter, entt::registry& registry, entt::entity entity, Args&&... args)
-{
-	if (registry.any_of<T>(entity))
-		return;
-
-	if (searchFilter && searchFilter[0] != '\0')
-	{
-		std::string filterStr = searchFilter;
-		std::string labelStr = label;
-		auto toLower = [](std::string& s) {
-			std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
-		};
-		toLower(filterStr);
-		toLower(labelStr);
-		if (labelStr.find(filterStr) == std::string::npos)
-			return;
-	}
-
-	if (ImGui::MenuItem(label))
-	{
-		registry.emplace<T>(entity, std::forward<Args>(args)...);
-		if constexpr (std::is_same_v<T, UICanvasComponent> ||
-					  std::is_same_v<T, UIImageComponent> ||
-					  std::is_same_v<T, UITextComponent> ||
-					  std::is_same_v<T, UIButtonComponent> ||
-					  std::is_same_v<T, UISliderComponent> ||
-					  std::is_same_v<T, UIProgressBarComponent> ||
-					  std::is_same_v<T, UICheckboxComponent> ||
-					  std::is_same_v<T, UIPanelComponent> ||
-					  std::is_same_v<T, UILayoutGroupComponent> ||
-					  std::is_same_v<T, UITextInputComponent> ||
-					  std::is_same_v<T, UIScrollRectComponent> ||
-					  std::is_same_v<T, UITabContainerComponent>)
-		{
-			if (!registry.any_of<RectTransformComponent>(entity))
-			{
-				registry.emplace<RectTransformComponent>(entity);
-			}
-		}
-		Scene* scene = InspectorContext::GetScene();
-		if (scene)
-		{
-			auto cmd = std::make_unique<ComponentCommand<T>>(scene, entity, ComponentCommand<T>::Action::Add, label);
-			CommandHistory::Get().Execute(std::move(cmd));
-		}
-		ImGui::CloseCurrentPopup();
-	}
 }
 
 } // namespace rv::UI

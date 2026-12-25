@@ -24,6 +24,9 @@
 #include "GLAD/gl.h"
 
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
 #include <glm/gtx/euler_angles.hpp>
@@ -34,4 +37,6 @@
 
 #include <entt/entt.h>
 #include <nlohmann/json.hpp>
+#include <tsl/robin_map.h>
+#include "uuid_v4/uuid_v4.h"
 

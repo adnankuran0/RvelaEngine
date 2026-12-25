@@ -1,4 +1,7 @@
 #include "rvelapch.h"
+#include "Renderer/GPUShaderSet.h"
+#include "Renderer/GPUResourceManager.h"
+#include "Renderer/Texture.h"
 #include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "TerrainCache.h"

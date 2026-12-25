@@ -11,7 +11,6 @@
 #include <nlohmann/json.hpp>
 #include "Asset/AssetUUID.h"
 #include "Scene/EntityUUID.h"
-#include "Scene/Environment.h"
 
 namespace rv {
 
@@ -29,6 +28,7 @@ class ParticleSystem;
 class AnimationSystem;
 class UISystem;
 class NavigationSystem;
+class Environment;
 
 enum class SceneState
 {
@@ -191,7 +191,7 @@ public:
     AnimationSystem& GetAnimationSystem() noexcept { return *m_AnimationSystem; }
     UISystem& GetUISystem() noexcept { return *m_UISystem; }
     NavigationSystem& GetNavigationSystem() noexcept { return *m_NavigationSystem; }
-    Environment& GetEnvironment() noexcept { return m_Environment; }
+    Environment& GetEnvironment() noexcept { return *m_Environment; }
 
 private:
     void FlushDestroyQueue();
@@ -225,7 +225,7 @@ private:
     std::unique_ptr<UISystem> m_UISystem;
     std::unique_ptr<NavigationSystem> m_NavigationSystem;
 
-    Environment m_Environment;
+    std::unique_ptr<Environment> m_Environment;
 
     static inline std::atomic<uint64_t> s_NextSceneInstanceId{ 1 };
     uint64_t m_SceneInstanceId = s_NextSceneInstanceId++;

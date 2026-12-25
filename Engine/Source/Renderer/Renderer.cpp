@@ -1,5 +1,11 @@
 #include "rvelapch.h"
 #include "Renderer.h"
+#include "VertexArray.h"
+#include "VertexBuffer.h"
+#include "BufferLayout.h"
+#include "ScreenQuad.h"
+#include "GPUResourceManager.h"
+#include "Shader.h"
 #include "Core/Log.h"
 #include "Core/Time.h"
 #include "Input/Input.h"
@@ -10,11 +16,14 @@
 
 using namespace rv;
 
+namespace {
 
-ScreenQuad Renderer::m_ScreenQuad;
-VertexArray Renderer::s_UnitCubeVAO;
-VertexBuffer Renderer::s_UnitCubeVBO;
-std::unique_ptr<GPUResourceManager> Renderer::s_ResourceManager;
+ScreenQuad m_ScreenQuad;
+VertexArray s_UnitCubeVAO;
+VertexBuffer s_UnitCubeVBO;
+std::unique_ptr<GPUResourceManager> s_ResourceManager;
+
+}
 
 GPUResourceManager& Renderer::GetResourceManager()
 {

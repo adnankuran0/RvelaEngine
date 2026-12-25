@@ -1,4 +1,5 @@
-﻿#include "editorpch.h"
+#include "editorpch.h"
+#include "Core/ProjectManager.h"
 #include "Viewport.h"
 #include <unordered_set>
 #include <iostream>
@@ -7,6 +8,9 @@
 #include "ImGui/ImGuizmo.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
+#ifndef GLM_ENABLE_EXPERIMENTAL
+#define GLM_ENABLE_EXPERIMENTAL
+#endif
 #include <glm/gtx/matrix_decompose.hpp>
 #include "Renderer/RenderLayer.h"
 #include "Scene/Systems/TransformSystem.h"
@@ -43,6 +47,7 @@
 #include "Scene/Components/ScriptComponent.h"
 #include "Scene/Components/SkeletalMeshComponent.h"
 #include "Scene/Components/TagComponent.h"
+#include "Scene/Components/TransformComponent.h"
 #include "Scene/Components/TerrainComponent.h"
 #include "Scene/Components/TerrainColliderComponent.h"
 #include "GUI/Panels/Terrain/TerrainBrushController.h"

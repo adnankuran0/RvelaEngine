@@ -1,4 +1,6 @@
 #include "rvelapch.h"
+#include "Renderer/GPUMesh.h"
+#include "Renderer/GPUMaterial.h"
 #include "OverdrawPass.h"
 #include "Renderer/Impostors.h"
 #include "Renderer/RenderContext.h"

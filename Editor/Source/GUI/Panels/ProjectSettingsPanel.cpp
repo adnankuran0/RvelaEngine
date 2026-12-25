@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Core/Window.h"
+#include "Core/Path.h"
 #include "ProjectSettingsPanel.h"
 #include "Core/Engine.h"
 #include "Core/ProjectManager.h"

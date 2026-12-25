@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Asset/AssetRegistry.h"
+#include "Core/Path.h"
 #include "AnimatorPanel.h"
 #include "Core/Engine.h"
 #include "Scene/Components/AnimatorComponent.h"

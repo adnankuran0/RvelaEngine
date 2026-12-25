@@ -1,4 +1,5 @@
 #include "rvelapch.h"
+#include "Asset/AssetRegistry.h"
 #include "ScriptPropertyRegistry.h"
 #include "Bindings/ScriptBindings.h"
 #include "Asset/AssetManager.h"

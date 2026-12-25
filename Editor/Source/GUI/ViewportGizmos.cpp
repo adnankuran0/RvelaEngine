@@ -5,6 +5,9 @@
 #include "ImGui/ImGuizmo.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
+#ifndef GLM_ENABLE_EXPERIMENTAL
+#define GLM_ENABLE_EXPERIMENTAL
+#endif
 #include <glm/gtx/matrix_decompose.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include "Renderer/RenderLayer.h"
@@ -27,6 +30,11 @@
 #include "UI/UILayout.h"
 #include "Scene/Components/UIComponents.h"
 #include "Scene/Components/TagComponent.h"
+#include "Scene/Components/BoneAttachmentComponent.h"
+#include "Scene/Components/SkeletonComponent.h"
+#include "Scene/Components/TransformComponent.h"
+#include "Scene/Components/UUIDComponent.h"
+#include "Scene/Components/SceneTreeComponent.h"
 #include "Math/RvelaMath.h"
 #include "Style.h"
 #include <algorithm>

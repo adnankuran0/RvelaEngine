@@ -1,4 +1,6 @@
 #include "editorpch.h"
+#include "Scene/Environment.h"
+#include "Scene/SceneManager.h"
 #include "EditorUtils.h"
 #include "GUI/Dialogs.h"
 #include "GUI/EditorFileDialog.h"

@@ -1,7 +1,7 @@
 #pragma once
 #include "Core/Ref.h"
 #include "Scene/Components/ParticleEmitterComponent.h"
-#include "Scene/Components.h"
+#include "Scene/Components/TransformComponent.h"
 #include "entt/entt.h"
 #include <glm/glm.hpp>
 #include <vector>
