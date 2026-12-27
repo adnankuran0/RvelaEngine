@@ -14,6 +14,7 @@
 #include "Renderer/Camera.h"
 #include "Renderer/Shader.h"
 #include "Renderer/GPUMesh.h"
+#include "Renderer/UniformBuffer.h"
 #include "entt/entt.h"
 #include "tsl/robin_map.h"
 #include <glm/glm.hpp>
@@ -157,6 +158,7 @@ struct TerrainBrushPreview
 };
 
 struct RenderStats;
+class Scene;
 
 class TerrainCache
 {
@@ -165,6 +167,7 @@ public:
     static constexpr uint32_t LAYER_ARRAY_RESOLUTION = 1024;
     static constexpr uint32_t LAYER_ARRAY_MIPS = 11;
     static constexpr uint32_t MAX_GRASS_INSTANCES_PER_PROTO = 131072;
+    static constexpr int MAX_FOLIAGE_BENDERS = 32;
 
     static TerrainCache& Get()
     {
@@ -207,6 +210,8 @@ public:
     void DrawInstancedPatches(const std::vector<TerrainCDLODInstance>& instances);
 
     void ClearGrassDispatch(TerrainGPUData& gpu);
+
+    void UpdateFoliageInteractors(Scene* scene, const glm::vec3& cameraPos, bool enabled, float recoveryRate);
 
     void DispatchGrassForCamera(
         TerrainGPUData& gpu,
@@ -389,6 +394,43 @@ private:
     uint64_t m_SurfaceFrame = 0;
     TerrainBrushPreview m_BrushPreview;
     float m_FrameWindTime = 0.0f;
+
+    struct alignas(16) GPUFoliageBender
+    {
+        glm::vec4 posRadius{ 0.0f };
+        glm::vec4 dirHeightStr{ 0.0f };
+    };
+
+    struct alignas(16) GPUFoliageBendUBO
+    {
+        int count = 0;
+        int pad0 = 0;
+        int pad1 = 0;
+        int pad2 = 0;
+        GPUFoliageBender benders[MAX_FOLIAGE_BENDERS];
+    };
+
+    struct FoliageTrailNode
+    {
+        glm::vec3 feetPos{ 0.0f };
+        float radius = 0.8f;
+        glm::vec2 dirBias{ 0.0f };
+        float height = 1.8f;
+        float strength = 0.0f;
+    };
+
+    struct FoliageInteractorTrack
+    {
+        glm::vec3 lastTrailPos{ 0.0f };
+        glm::vec3 prevFeetPos{ 0.0f };
+        uint64_t seenFrame = 0;
+    };
+
+    std::unique_ptr<UniformBuffer> m_FoliageBendUBO;
+    const Scene* m_LastFoliageScene = nullptr;
+    int m_LastFoliageSceneState = -1;
+    tsl::robin_map<uint32_t, FoliageInteractorTrack> m_FoliageTracks;
+    std::vector<FoliageTrailNode> m_FoliageTrailNodes;
 
     mutable std::vector<TreeInstanceGPU> m_ScratchTreeInstances;
     mutable std::vector<TreeDrawBatch> m_ScratchTreeBatches;

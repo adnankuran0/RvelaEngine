@@ -150,6 +150,7 @@ json TerrainGrassPrototype::Serialize() const
     j["fadeRange"] = fadeRange;
     j["windStrength"] = windStrength;
     j["windSpeed"] = windSpeed;
+    j["enableBending"] = enableBending;
     j["alphaCutoff"] = alphaCutoff;
     j["minSlopeDeg"] = minSlopeDeg;
     j["maxSlopeDeg"] = maxSlopeDeg;
@@ -203,6 +204,7 @@ void TerrainGrassPrototype::Deserialize(const json& j)
     fadeRange = j.value("fadeRange", fadeRange);
     windStrength = j.value("windStrength", windStrength);
     windSpeed = j.value("windSpeed", windSpeed);
+    enableBending = j.value("enableBending", enableBending);
     alphaCutoff = j.value("alphaCutoff", alphaCutoff);
     minSlopeDeg = j.value("minSlopeDeg", minSlopeDeg);
     maxSlopeDeg = j.value("maxSlopeDeg", maxSlopeDeg);

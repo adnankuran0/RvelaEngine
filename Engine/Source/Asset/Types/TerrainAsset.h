@@ -125,6 +125,7 @@ struct TerrainGrassPrototype
     float fadeRange = 15.0f;
     float windStrength = 0.35f;
     float windSpeed = 1.5f;
+    bool enableBending = true;
     float alphaCutoff = 0.35f;
 
     float minSlopeDeg = 0.0f;

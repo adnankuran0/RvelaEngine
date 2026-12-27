@@ -2,6 +2,8 @@
 #define CUSTOM_GRASS_INSTANCING_GLSL
 
 #ifdef GRASS_INSTANCED
+#include "Common/FoliageBend.glsl"
+
 struct GrassInstanceGPU
 {
     vec4 posScaleY;
@@ -19,6 +21,7 @@ uniform mat3 u_GrassPartNormal;
 uniform bool u_AlignToNormal;
 uniform float u_MeshHeight;
 uniform float u_TiltRandomness;
+uniform float u_BendStrength;
 
 void BuildCustomGrassMatrices(
     GrassInstanceGPU grassInst,
@@ -67,7 +70,28 @@ void BuildCustomGrassMatrices(
         vec3( 0.0, 0.0, 1.0)
     );
 
-    mat3 gRot = gAlignMat * gRotY * gTiltZMat * gTiltXMat;
+    vec2 gBendVec = EvaluateFoliageBend(gBasePos, max(0.05, u_MeshHeight) * gScaleY, u_BendStrength);
+    float gBendMag = length(gBendVec);
+    mat3 gBendMat = mat3(1.0);
+    if (gBendMag > 0.0001)
+    {
+        vec2 gBendDir = gBendVec / gBendMag;
+        float gBendAngle = gBendMag * 1.15;
+        float gCb = cos(gBendAngle);
+        float gSb = sin(gBendAngle);
+        vec3 u = vec3(gBendDir.x, 0.0, gBendDir.y);
+        vec3 w = vec3(-gBendDir.y, 0.0, gBendDir.x);
+        vec3 up = vec3(0.0, 1.0, 0.0);
+        vec3 rotU = u * gCb - up * gSb;
+        vec3 rotUp = u * gSb + up * gCb;
+        gBendMat = mat3(
+            rotU * u.x + w * w.x,
+            rotUp,
+            rotU * u.z + w * w.z
+        );
+    }
+
+    mat3 gRot = gBendMat * gAlignMat * gRotY * gTiltZMat * gTiltXMat;
     mat3 gRS = mat3(
         gRot[0] * gScaleXZ,
         gRot[1] * gScaleY,

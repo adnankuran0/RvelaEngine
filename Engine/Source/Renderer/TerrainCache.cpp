@@ -14,6 +14,10 @@
 #include "Asset/Types/MeshAsset.h"
 #include "Asset/Types/MaterialAsset.h"
 #include "Asset/Types/PrefabAsset.h"
+#include "Scene/Scene.h"
+#include "Scene/Components/CharacterBodyComponent.h"
+#include "Scene/Components/ColliderComponents.h"
+#include "Scene/Components/NavMeshAgentComponent.h"
 #include "Scene/Components/MaterialComponent.h"
 #include "Scene/Components/MeshRendererComponent.h"
 #include "Core/Time.h"
@@ -318,6 +322,9 @@ void TerrainCache::Init()
     InitSharedGrid();
     InitLayerPackFBO();
     InitDefaultGrassMesh();
+    GPUFoliageBendUBO emptyBendUBO{};
+    m_FoliageBendUBO = std::make_unique<UniformBuffer>(sizeof(GPUFoliageBendUBO), 5);
+    m_FoliageBendUBO->SetData(0, sizeof(GPUFoliageBendUBO), &emptyBendUBO);
     m_Initialized = true;
 }
 
@@ -331,6 +338,12 @@ void TerrainCache::BeginFrame()
 void TerrainCache::Shutdown()
 {
     Clear();
+
+    m_FoliageBendUBO.reset();
+    m_FoliageTracks.clear();
+    m_FoliageTrailNodes.clear();
+    m_LastFoliageScene = nullptr;
+    m_LastFoliageSceneState = -1;
 
     m_DefaultGrassMesh.reset();
     if (m_TreeInstanceSSBO != 0) { glDeleteBuffers(1, &m_TreeInstanceSSBO); m_TreeInstanceSSBO = 0; }
@@ -398,6 +411,10 @@ void TerrainCache::Clear()
 {
     Impostors::Clear();
     m_Cache.clear();
+    m_FoliageTracks.clear();
+    m_FoliageTrailNodes.clear();
+    m_LastFoliageScene = nullptr;
+    m_LastFoliageSceneState = -1;
     m_CachedTreeCamTerrainUUID = AssetUUID::Invalid();
     m_CachedTreeCamInstances.clear();
     m_CachedTreeCamBatches.clear();
@@ -1571,6 +1588,294 @@ void TerrainCache::ClearGrassDispatch(TerrainGPUData& gpu)
         slot.validDispatch = false;
 }
 
+void TerrainCache::UpdateFoliageInteractors(Scene* scene, const glm::vec3& cameraPos, bool enabled, float recoveryRate)
+{
+    if (!m_FoliageBendUBO)
+        return;
+
+    GPUFoliageBendUBO ubo{};
+    if (!enabled || !scene)
+    {
+        if (scene != m_LastFoliageScene)
+        {
+            m_FoliageTracks.clear();
+            m_FoliageTrailNodes.clear();
+            m_LastFoliageScene = scene;
+            m_LastFoliageSceneState = -1;
+        }
+        m_FoliageBendUBO->SetData(0, sizeof(GPUFoliageBendUBO), &ubo);
+        m_FoliageBendUBO->Bind();
+        return;
+    }
+
+    const SceneState state = scene->GetState();
+    const int stateInt = static_cast<int>(state);
+    if (scene != m_LastFoliageScene ||
+        (m_LastFoliageSceneState != -1 && m_LastFoliageSceneState != stateInt &&
+         (state == SceneState::EDIT || m_LastFoliageSceneState == static_cast<int>(SceneState::EDIT))))
+    {
+        m_FoliageTracks.clear();
+        m_FoliageTrailNodes.clear();
+    }
+    m_LastFoliageScene = scene;
+    m_LastFoliageSceneState = stateInt;
+
+    const float dt = (state == SceneState::PAUSE) ? 0.0f : std::clamp(Time::GetDeltaTime(), 0.0f, 0.1f);
+    if (dt > 0.0f && !m_FoliageTrailNodes.empty())
+    {
+        const float decay = std::exp(-dt * std::clamp(recoveryRate, 0.1f, 20.0f));
+        size_t writeIdx = 0;
+        for (size_t i = 0; i < m_FoliageTrailNodes.size(); ++i)
+        {
+            m_FoliageTrailNodes[i].strength *= decay;
+            if (m_FoliageTrailNodes[i].strength >= 0.03f)
+            {
+                if (writeIdx != i)
+                    m_FoliageTrailNodes[writeIdx] = m_FoliageTrailNodes[i];
+                ++writeIdx;
+            }
+        }
+        m_FoliageTrailNodes.resize(writeIdx);
+    }
+
+    struct LiveBender
+    {
+        uint32_t entityKey = 0;
+        glm::vec3 feetPos{ 0.0f };
+        float radius = 0.8f;
+        float height = 1.8f;
+        float strength = 1.0f;
+        glm::vec2 velXZ{ 0.0f };
+        bool hasExplicitVel = false;
+        float distSqToCam = 0.0f;
+    };
+
+    auto& reg = scene->GetRegistry();
+    std::vector<LiveBender> liveBenders;
+
+    auto deriveColliderBounds = [&](entt::entity e, const glm::vec3& worldScale, float& outRadius, float& outHalfTotalY, glm::vec3& outOffset) -> bool
+    {
+        const float scaleXZ = std::max(0.01f, std::max(std::abs(worldScale.x), std::abs(worldScale.z)));
+        const float scaleY = std::max(0.01f, std::abs(worldScale.y));
+
+        if (auto* cap = reg.try_get<CapsuleColliderComponent>(e))
+        {
+            const float r = std::max(0.01f, cap->GetRadius()) * scaleXZ;
+            const float hh = std::max(0.0f, cap->GetHalfHeight()) * scaleY;
+            outRadius = r;
+            outHalfTotalY = hh + r;
+            outOffset = cap->GetOffset() * worldScale;
+            return true;
+        }
+        if (auto* cyl = reg.try_get<CylinderColliderComponent>(e))
+        {
+            outRadius = std::max(0.01f, cyl->GetRadius()) * scaleXZ;
+            outHalfTotalY = std::max(0.05f, cyl->GetHalfHeight()) * scaleY;
+            outOffset = cyl->GetOffset() * worldScale;
+            return true;
+        }
+        if (auto* sph = reg.try_get<SphereColliderComponent>(e))
+        {
+            const float r = std::max(0.01f, sph->GetRadius()) * std::max(scaleXZ, scaleY);
+            outRadius = r;
+            outHalfTotalY = r;
+            outOffset = sph->GetOffset() * worldScale;
+            return true;
+        }
+        if (auto* box = reg.try_get<BoxColliderComponent>(e))
+        {
+            const glm::vec3 halfExt = glm::abs(box->GetSize() * worldScale);
+            outRadius = std::max(0.05f, std::max(halfExt.x, halfExt.z));
+            outHalfTotalY = std::max(0.05f, halfExt.y);
+            outOffset = box->GetOffset() * worldScale;
+            return true;
+        }
+        return false;
+    };
+
+    auto cbView = reg.view<TransformComponent, CharacterBodyComponent>();
+    for (auto e : cbView)
+    {
+        if (!scene->IsEntityActive(e))
+            continue;
+
+        const auto& transform = cbView.get<TransformComponent>(e);
+        const auto& cb = cbView.get<CharacterBodyComponent>(e);
+
+        const glm::vec3 worldPos = transform.GetWorldPosition();
+        const glm::quat worldRot = transform.GetWorldRotation();
+        const glm::vec3 worldScale = transform.GetWorldScale();
+        const float scaleXZ = std::max(0.01f, std::max(std::abs(worldScale.x), std::abs(worldScale.z)));
+        const float scaleY = std::max(0.01f, std::abs(worldScale.y));
+
+        float colRadius = 0.45f * scaleXZ;
+        float colHalfTotalY = 0.9f * scaleY;
+        glm::vec3 colOffset(0.0f);
+        deriveColliderBounds(e, worldScale, colRadius, colHalfTotalY, colOffset);
+
+        const glm::vec3 center = worldPos + worldRot * (cb.shapeOffset + colOffset);
+        const glm::vec3 feetPos(center.x, center.y - colHalfTotalY, center.z);
+        const float radius = std::max(0.55f, colRadius * 1.6f + 0.35f);
+
+        LiveBender b;
+        b.entityKey = static_cast<uint32_t>(e);
+        b.feetPos = feetPos;
+        b.radius = radius;
+        b.height = std::max(0.3f, colHalfTotalY * 2.0f);
+        b.strength = 1.0f;
+        if (cb.character)
+        {
+            const JPH::Vec3 v = cb.character->GetLinearVelocity();
+            b.velXZ = glm::vec2(v.GetX(), v.GetZ());
+            b.hasExplicitVel = true;
+        }
+        const glm::vec3 diff = feetPos - cameraPos;
+        b.distSqToCam = glm::dot(diff, diff);
+        liveBenders.push_back(b);
+    }
+
+    auto navView = reg.view<TransformComponent, NavMeshAgentComponent>(entt::exclude<CharacterBodyComponent>);
+    for (auto e : navView)
+    {
+        if (!scene->IsEntityActive(e))
+            continue;
+
+        const auto& transform = navView.get<TransformComponent>(e);
+        const auto& agent = navView.get<NavMeshAgentComponent>(e);
+
+        const glm::vec3 worldPos = transform.GetWorldPosition();
+        const glm::quat worldRot = transform.GetWorldRotation();
+        const glm::vec3 worldScale = transform.GetWorldScale();
+        const float scaleXZ = std::max(0.01f, std::max(std::abs(worldScale.x), std::abs(worldScale.z)));
+        const float scaleY = std::max(0.01f, std::abs(worldScale.y));
+
+        float colRadius = std::max(0.1f, agent.radius) * scaleXZ;
+        float colHalfTotalY = std::max(0.15f, agent.height * 0.5f) * scaleY;
+        glm::vec3 colOffset(0.0f);
+        glm::vec3 feetPos = worldPos;
+        if (deriveColliderBounds(e, worldScale, colRadius, colHalfTotalY, colOffset))
+        {
+            const glm::vec3 center = worldPos + worldRot * colOffset;
+            feetPos = glm::vec3(center.x, center.y - colHalfTotalY, center.z);
+        }
+
+        LiveBender b;
+        b.entityKey = static_cast<uint32_t>(e);
+        b.feetPos = feetPos;
+        b.radius = std::max(0.55f, colRadius * 1.6f + 0.35f);
+        b.height = std::max(0.3f, colHalfTotalY * 2.0f);
+        b.strength = 1.0f;
+        b.velXZ = glm::vec2(agent.velocity.x, agent.velocity.z);
+        b.hasExplicitVel = true;
+        const glm::vec3 diff = feetPos - cameraPos;
+        b.distSqToCam = glm::dot(diff, diff);
+        liveBenders.push_back(b);
+    }
+
+    for (auto& b : liveBenders)
+    {
+        auto it = m_FoliageTracks.find(b.entityKey);
+        if (it != m_FoliageTracks.end())
+        {
+            auto& track = it.value();
+            if (!b.hasExplicitVel && dt > 1e-4f)
+                b.velXZ = (glm::vec2(b.feetPos.x, b.feetPos.z) - glm::vec2(track.prevFeetPos.x, track.prevFeetPos.z)) / dt;
+
+            const glm::vec2 deltaXZ(b.feetPos.x - track.lastTrailPos.x, b.feetPos.z - track.lastTrailPos.z);
+            const float dist = glm::length(deltaXZ);
+            if (state == SceneState::PLAY && dist >= 0.32f && dist <= 5.0f)
+            {
+                FoliageTrailNode node;
+                node.feetPos = glm::mix(track.lastTrailPos, b.feetPos, 0.35f);
+                node.radius = b.radius * 0.92f;
+                node.dirBias = (deltaXZ / dist) * 0.85f;
+                node.height = b.height;
+                node.strength = b.strength * 0.85f;
+                m_FoliageTrailNodes.push_back(node);
+                track.lastTrailPos = b.feetPos;
+            }
+            else if (dist > 5.0f || state == SceneState::EDIT)
+            {
+                track.lastTrailPos = b.feetPos;
+            }
+            track.prevFeetPos = b.feetPos;
+            track.seenFrame = m_SurfaceFrame;
+        }
+        else
+        {
+            FoliageInteractorTrack track;
+            track.lastTrailPos = b.feetPos;
+            track.prevFeetPos = b.feetPos;
+            track.seenFrame = m_SurfaceFrame;
+            m_FoliageTracks.emplace(b.entityKey, track);
+        }
+    }
+
+    for (auto it = m_FoliageTracks.begin(); it != m_FoliageTracks.end(); )
+    {
+        if (it->second.seenFrame != m_SurfaceFrame)
+            it = m_FoliageTracks.erase(it);
+        else
+            ++it;
+    }
+
+    if (m_FoliageTrailNodes.size() > 64)
+    {
+        std::sort(m_FoliageTrailNodes.begin(), m_FoliageTrailNodes.end(),
+            [](const FoliageTrailNode& a, const FoliageTrailNode& b) { return a.strength > b.strength; });
+        m_FoliageTrailNodes.resize(64);
+    }
+
+    std::sort(liveBenders.begin(), liveBenders.end(),
+        [](const LiveBender& a, const LiveBender& b) { return a.distSqToCam < b.distSqToCam; });
+
+    int outCount = 0;
+    for (const auto& b : liveBenders)
+    {
+        if (outCount >= MAX_FOLIAGE_BENDERS)
+            break;
+
+        const float speed = glm::length(b.velXZ);
+        const float speedBias = std::min(1.0f, speed / 4.0f);
+        const glm::vec2 dirBias = (speed > 0.05f) ? (b.velXZ / speed) * speedBias : glm::vec2(0.0f);
+
+        ubo.benders[outCount].posRadius = glm::vec4(b.feetPos, b.radius);
+        ubo.benders[outCount].dirHeightStr = glm::vec4(dirBias.x, dirBias.y, b.height, b.strength);
+        ++outCount;
+    }
+
+    if (outCount < MAX_FOLIAGE_BENDERS && !m_FoliageTrailNodes.empty())
+    {
+        std::vector<size_t> trailOrder(m_FoliageTrailNodes.size());
+        for (size_t i = 0; i < trailOrder.size(); ++i)
+            trailOrder[i] = i;
+
+        auto scoreNode = [&](size_t idx) -> float {
+            const auto& n = m_FoliageTrailNodes[idx];
+            const glm::vec3 d = n.feetPos - cameraPos;
+            const float distSq = glm::dot(d, d);
+            return n.strength / (1.0f + distSq * 0.002f);
+        };
+
+        std::sort(trailOrder.begin(), trailOrder.end(),
+            [&](size_t a, size_t b) { return scoreNode(a) > scoreNode(b); });
+
+        for (size_t idx : trailOrder)
+        {
+            if (outCount >= MAX_FOLIAGE_BENDERS)
+                break;
+            const auto& n = m_FoliageTrailNodes[idx];
+            ubo.benders[outCount].posRadius = glm::vec4(n.feetPos, n.radius);
+            ubo.benders[outCount].dirHeightStr = glm::vec4(n.dirBias.x, n.dirBias.y, n.height, n.strength);
+            ++outCount;
+        }
+    }
+
+    ubo.count = outCount;
+    m_FoliageBendUBO->SetData(0, sizeof(GPUFoliageBendUBO), &ubo);
+    m_FoliageBendUBO->Bind();
+}
+
 void TerrainCache::DispatchGrassForCamera(
     TerrainGPUData& gpu,
     const TerrainAsset& asset,
@@ -1751,7 +2056,7 @@ void TerrainCache::DispatchGrassForCamera(
         cullShaderPtr->setVec3("u_MeshBounds", meshBounds);
         cullShaderPtr->setVec2("u_SwayMargin", glm::vec2(
             std::abs(proto.windStrength * terrain.globalWindMultiplier) * 1.45f,
-            proto.tiltRandomness * 0.6f));
+            proto.tiltRandomness * 0.6f + (proto.enableBending ? 0.85f : 0.0f)));
 
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, slot.indirectBO);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, slot.instanceSSBO);
@@ -1960,6 +2265,7 @@ static void BindGrassCommonUniforms(
     shader.setBool("u_AlignToNormal", proto.alignToNormal);
     shader.setFloat("u_MeshHeight", slot.meshHeight);
     shader.setFloat("u_TiltRandomness", proto.tiltRandomness);
+    shader.setFloat("u_BendStrength", proto.enableBending ? 1.0f : 0.0f);
 
     Ref<TextureAsset> albAsset = (slot.albedoTextureAsset && slot.albedoTextureAsset->IsValid())
         ? slot.albedoTextureAsset
@@ -2012,6 +2318,9 @@ void TerrainCache::RenderGrassGeometry(
     if (!terrain.drawGrass || protos.empty() || gpu.grassSlots.empty())
         return;
 
+    if (m_FoliageBendUBO)
+        m_FoliageBendUBO->Bind();
+
     Shader& defaultShader = ShaderManager::Get(overdraw ? "GrassGeometry_Overdraw" : "GrassGeometry");
     Shader* activeShader = nullptr;
 
@@ -2050,6 +2359,7 @@ void TerrainCache::RenderGrassGeometry(
                 customShader->setBool("u_AlignToNormal", proto.alignToNormal);
                 customShader->setFloat("u_MeshHeight", slot.meshHeight);
                 customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
+                customShader->setFloat("u_BendStrength", proto.enableBending ? 1.0f : 0.0f);
                 BindGrassCustomShaderUniforms(*customShader, *material, *customShaderAsset, *customShaderSet, false);
             }
             else
@@ -2087,6 +2397,9 @@ void TerrainCache::RenderGrassPBR(
     const auto& protos = asset.GetGrassPrototypes();
     if (!terrain.drawGrass || protos.empty() || gpu.grassSlots.empty())
         return;
+
+    if (m_FoliageBendUBO)
+        m_FoliageBendUBO->Bind();
 
     const glm::mat4 worldToTerrain = glm::inverse(transform.GetWorldMatrix());
     const glm::vec3 terrainDims(asset.GetWorldWidth(), asset.GetMaxHeight(), asset.GetWorldLength());
@@ -2137,6 +2450,7 @@ void TerrainCache::RenderGrassPBR(
                 customShader->setBool("u_AlignToNormal", proto.alignToNormal);
                 customShader->setFloat("u_MeshHeight", slot.meshHeight);
                 customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
+                customShader->setFloat("u_BendStrength", proto.enableBending ? 1.0f : 0.0f);
                 BindGrassCustomShaderUniforms(*customShader, *material, *customShaderAsset, *customShaderSet, true);
             }
             else
@@ -2212,6 +2526,9 @@ void TerrainCache::RenderGrassDirectionalShadow(
     if (!anyShadow)
         return;
 
+    if (m_FoliageBendUBO)
+        m_FoliageBendUBO->Bind();
+
     Shader& defaultShader = ShaderManager::Get("GrassShadow");
     Shader* activeShader = nullptr;
 
@@ -2251,6 +2568,7 @@ void TerrainCache::RenderGrassDirectionalShadow(
                 customShader->setBool("u_AlignToNormal", proto.alignToNormal);
                 customShader->setFloat("u_MeshHeight", slot.meshHeight);
                 customShader->setFloat("u_TiltRandomness", proto.tiltRandomness);
+                customShader->setFloat("u_BendStrength", proto.enableBending ? 1.0f : 0.0f);
                 customShader->setInt("transparencyMode", static_cast<int>(material->GetTransparencyMode()));
                 customShader->setFloat("alphaCutoff", material->GetAlphaCutoff());
                 customShader->setVec4("albedoColor", material->GetAlbedoColor());

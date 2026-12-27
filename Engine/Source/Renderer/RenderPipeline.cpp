@@ -4,6 +4,8 @@
 #include <algorithm>
 #include "GPUDebug.h"
 #include "ReflectionProbeManager.h"
+#include "TerrainCache.h"
+#include "Scene/Components/TerrainComponent.h"
 #include "Core/Profiler.h"
 #include "Core/Engine.h"
 #include "Core/ProjectManager.h"
@@ -297,6 +299,25 @@ void RenderPipeline::UpdateUBOs(const RenderContext& ctx)
 		ReflectionProbeManager::Get().PrepareProbes(*ctx.scene, probeUbo);
 	}
 	m_ReflectionProbeUBO->SetData(0, sizeof(GPUReflectionProbeUBO), &probeUbo);
+
+	bool anyBendEnabled = false;
+	for (const auto& cmd : m_RenderFrame.terrainCommands)
+	{
+		if (cmd.terrain && cmd.terrain->drawGrass && cmd.asset)
+		{
+			for (const auto& proto : cmd.asset->GetGrassPrototypes())
+			{
+				if (proto.enableBending)
+				{
+					anyBendEnabled = true;
+					break;
+				}
+			}
+			if (anyBendEnabled)
+				break;
+		}
+	}
+	TerrainCache::Get().UpdateFoliageInteractors(ctx.scene, ctx.camera->Position, anyBendEnabled, 1.8f);
 
 	// TODO: environment UBO
 

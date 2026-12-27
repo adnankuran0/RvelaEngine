@@ -209,6 +209,9 @@ void TerrainFoliageUI::DrawFolliagePrototypes(Scene& scene, TerrainAsset& asset)
                 UI::PropertyLabel("Wind Speed");
                 changed |= ImGui::SliderFloat("##FolliageWindSpd", &proto.windSpeed, 0.0f, 8.0f, "%.2f");
 
+                UI::PropertyLabel("Character Bending");
+                changed |= ImGui::Checkbox("##FolliageBend", &proto.enableBending);
+
                 UI::PropertyLabel("Alpha Cutoff");
                 changed |= ImGui::SliderFloat("##FolliageCutoff", &proto.alphaCutoff, 0.01f, 0.95f, "%.2f");
 

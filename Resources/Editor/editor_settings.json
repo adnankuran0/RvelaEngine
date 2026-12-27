@@ -3,30 +3,30 @@
         "farClip": 1000.0,
         "fov": 75.0,
         "mouseSensitivity": 0.07500000298023224,
-        "movementSpeed": 23.0,
+        "movementSpeed": 9.0,
         "nearClip": 0.10000000149011612,
-        "orbitDistance": 3.4180679321289063,
+        "orbitDistance": 3.16506290435791,
         "orbitTarget": [
-            13.61004638671875,
-            7.346364974975586,
-            -43.76713180541992
+            3.393927574157715,
+            1.8220986127853394,
+            4.686606407165527
         ],
         "orthoSize": 3.5,
-        "pitch": -3.0250415802001953,
+        "pitch": -0.699917733669281,
         "position": [
-            13.489603042602539,
-            7.783522605895996,
-            -40.37931442260742
+            1.767916202545166,
+            1.947738766670227,
+            7.399137020111084
         ],
         "positionSmoothness": 25.0,
         "projection": 0,
         "sprintSpeed": 5.0,
         "targetPosition": [
-            13.489603042602539,
-            7.783522605895996,
-            -40.37931442260742
+            1.767916202545166,
+            1.947738766670227,
+            7.399137020111084
         ],
-        "yaw": 1711.767333984375
+        "yaw": 1690.458740234375
     },
     "panels": {
         "Animation Tree": true,
@@ -41,10 +41,30 @@
         "Profiler": true,
         "Project Settings": false,
         "Scene Hierarchy": true,
-        "Terrain": false,
+        "Terrain": true,
         "Viewport": true
     },
     "sceneCameras": {
+        "C:\\RvelaEngine\\Resources\\Editor\\TestProject\\Assets\\Scenes\\PhysicsTest.rscene": {
+            "orbitDistance": 3.16506290435791,
+            "orbitTarget": [
+                3.393927574157715,
+                1.8220986127853394,
+                4.686606407165527
+            ],
+            "pitch": -0.699917733669281,
+            "position": [
+                1.767916202545166,
+                1.947738766670227,
+                7.399137020111084
+            ],
+            "targetPosition": [
+                1.767916202545166,
+                1.947738766670227,
+                7.399137020111084
+            ],
+            "yaw": 1690.458740234375
+        },
         "C:\\Users\\adnan\\Desktop\\AnimTests\\AnimTests\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 3.0,
             "orbitTarget": [
@@ -146,24 +166,24 @@
             "yaw": 1606.2540283203125
         },
         "C:\\Users\\adnan\\Desktop\\RvelaProjects\\AnimTests\\AnimTests\\Assets\\Scenes\\main.rscene": {
-            "orbitDistance": 3.4180679321289063,
+            "orbitDistance": 3.16506290435791,
             "orbitTarget": [
-                13.61004638671875,
-                7.346364974975586,
-                -43.76713180541992
+                -14.332836151123047,
+                9.280803680419922,
+                11.35008430480957
             ],
-            "pitch": -3.0250415802001953,
+            "pitch": -13.599946022033691,
             "position": [
-                13.489603042602539,
-                7.783522605895996,
-                -40.37931442260742
+                -15.958850860595703,
+                9.406444549560547,
+                14.062631607055664
             ],
             "targetPosition": [
-                13.489603042602539,
-                7.783522605895996,
-                -40.37931442260742
+                -15.958850860595703,
+                9.406444549560547,
+                14.062631607055664
             ],
-            "yaw": 1711.767333984375
+            "yaw": 1737.709228515625
         },
         "C:\\Users\\adnan\\Desktop\\RvelaProjects\\BuildSystem\\BuildSystem\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 3.1650633811950684,
