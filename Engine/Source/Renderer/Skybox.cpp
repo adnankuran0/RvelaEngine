@@ -84,7 +84,8 @@ void Skybox::Init(const std::vector<Path>& faces)
 
 void Skybox::InitHDR(const AssetUUID& uuid)
 {
-    if (!uuid.IsValid())
+    const AssetUUID targetUUID = uuid;
+    if (!targetUUID.IsValid())
     {
         ClearHDR();
         return;
@@ -92,8 +93,8 @@ void Skybox::InitHDR(const AssetUUID& uuid)
 
     ClearHDR();
 
-    Ref<TextureAsset> textureAsset = AssetManager::Get().GetAsset<TextureAsset>(uuid);
-    auto fsPath = AssetManager::Get().GetRegistry().GetPath(uuid);
+    Ref<TextureAsset> textureAsset = AssetManager::Get().GetAsset<TextureAsset>(targetUUID);
+    auto fsPath = AssetManager::Get().GetRegistry().GetPath(targetUUID);
 
     GLuint hdrTexture = 0;
     bool shouldDeleteHDRTexture = false;
@@ -102,7 +103,7 @@ void Skybox::InitHDR(const AssetUUID& uuid)
     {
         Texture& tex = Renderer::GetResourceManager().GetOrUploadTexture(textureAsset);
         hdrTexture = tex.GetID();
-        m_HDRUUID = uuid;
+        m_HDRUUID = targetUUID;
         if (!fsPath.empty())
         {
             m_Path = Path::FromAbsolute(fsPath.string());
@@ -116,19 +117,19 @@ void Skybox::InitHDR(const AssetUUID& uuid)
             Path p = Path::FromAbsolute(fsPath.string());
             hdrTexture = LoadHDRTexture(p);
             shouldDeleteHDRTexture = true;
-            m_HDRUUID = uuid;
+            m_HDRUUID = targetUUID;
             m_Path = p;
         }
         else
         {
-            LOG_ERROR("Skybox::InitHDR: Failed to find asset with UUID: {}", uuid.ToString());
+            LOG_ERROR("Skybox::InitHDR: Failed to find asset with UUID: {}", targetUUID.ToString());
             return;
         }
     }
 
     if (hdrTexture == 0)
     {
-        LOG_ERROR("Skybox::InitHDR: Failed to get HDR texture for UUID: {}", uuid.ToString());
+        LOG_ERROR("Skybox::InitHDR: Failed to get HDR texture for UUID: {}", targetUUID.ToString());
         return;
     }
 
@@ -145,20 +146,21 @@ void Skybox::InitHDR(const AssetUUID& uuid)
 
 void Skybox::InitHDR(const Path& hdrFilePath)
 {
-    if (!hdrFilePath.IsValid())
+    const Path targetPath = hdrFilePath;
+    if (!targetPath.IsValid())
     {
         ClearHDR();
         return;
     }
 
-    AssetUUID uuid = AssetManager::Get().GetRegistry().GetUUID(hdrFilePath.GetAbsolute());
+    AssetUUID uuid = AssetManager::Get().GetRegistry().GetUUID(targetPath.GetAbsolute());
     if (!uuid.IsValid())
     {
-        uuid = AssetManager::Get().GetRegistry().GetUUID(hdrFilePath.GetVirtual());
+        uuid = AssetManager::Get().GetRegistry().GetUUID(targetPath.GetVirtual());
     }
     if (!uuid.IsValid())
     {
-        auto metaPath = AssetMeta::GetMetaPath(hdrFilePath.GetAbsolute());
+        auto metaPath = AssetMeta::GetMetaPath(targetPath.GetAbsolute());
         if (std::filesystem::exists(metaPath))
         {
             AssetMeta meta;
@@ -177,11 +179,11 @@ void Skybox::InitHDR(const Path& hdrFilePath)
 
     ClearHDR();
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
-    GLuint hdrTexture = LoadHDRTexture(hdrFilePath);
+    GLuint hdrTexture = LoadHDRTexture(targetPath);
     if (hdrTexture == 0)
         return;
 
-    m_Path = hdrFilePath;
+    m_Path = targetPath;
     m_HDRUUID = AssetUUID::Invalid();
 
     skyboxTexture = ConvertEquirectangularToCubemap(hdrTexture);

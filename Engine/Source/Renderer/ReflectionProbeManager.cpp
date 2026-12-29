@@ -146,7 +146,16 @@ void ReflectionProbeManager::BakeProbe(Scene& scene, entt::entity entity, Reflec
         ambientColor = glm::vec3(0.1f);
 
     auto& skybox = env.GetSkybox();
-    if (skybox.GetEnvironmentMap() == 0)
+    skybox.SetSkyMode(env.Sky_Mode);
+    if (env.Sky_Mode == SkyMode::DynamicSky)
+    {
+        if (skybox.GetEnvironmentMap() == 0)
+        {
+            env.DynamicSky_State = DynamicSky::ComputeState(env.DynamicSky, env.DynamicSky_State.elapsedTime);
+            skybox.UpdateDynamicSkyIBL(env.DynamicSky, env.DynamicSky_State, 0.0f, true);
+        }
+    }
+    else if (skybox.GetEnvironmentMap() == 0)
     {
         if (skybox.GetHDRUUID().IsValid()) skybox.InitHDR(skybox.GetHDRUUID());
         else if (skybox.GetPath().IsValid()) skybox.InitHDR(skybox.GetPath());
