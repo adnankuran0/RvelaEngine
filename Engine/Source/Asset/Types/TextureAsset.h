@@ -36,7 +36,17 @@ public:
 
     bool IsValid() const
     {
-        return m_Width > 0 && m_Height > 0 && !m_Pixels.empty();
+        return m_Width > 0 && m_Height > 0 && m_Format != TextureFormat::Unknown;
+    }
+
+    bool HasCPUData() const
+    {
+        return !m_Pixels.empty();
+    }
+
+    void ReleaseCPUData()
+    {
+        std::vector<uint8_t>().swap(m_Pixels);
     }
 
 private:

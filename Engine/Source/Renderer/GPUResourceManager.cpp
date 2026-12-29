@@ -166,11 +166,18 @@ Texture& GPUResourceManager::GetOrUploadTexture(const Ref<TextureAsset>& asset)
         return it.value();
     }
 
+    if (!asset->HasCPUData())
+    {
+        if (!AssetManager::Get().ReloadTextureCPUData(asset) || !asset->HasCPUData())
+            return GetFallbackTexture();
+    }
+
     if (m_Textures.size() >= m_TextureCapacity)
         EvictTextureLRU();
 
     Texture tex;
     tex.GenerateFromAsset(asset);
+    asset->ReleaseCPUData();
 
     m_TextureLRU.push_front(uuid);
     m_TextureLRUPos[uuid] = m_TextureLRU.begin();

@@ -145,7 +145,7 @@ void Texture::GenerateFromMemory(const uint8_t* data, int width, int height, Tex
 
 void Texture::GenerateFromAsset(Ref<TextureAsset> asset)
 {
-    if (!asset || !asset->IsValid())
+    if (!asset || !asset->IsValid() || !asset->HasCPUData())
     {
         LOG_ERROR("Texture::GenerateFromAsset called with invalid or empty TextureAsset");
         return;

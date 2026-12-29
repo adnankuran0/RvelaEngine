@@ -513,6 +513,25 @@ void AssetManager::Reload(const AssetUUID& uuid)
     NotifySubscribers(uuid, AssetEventType::Reloaded);
 }
 
+bool AssetManager::ReloadTextureCPUData(const Ref<TextureAsset>& asset)
+{
+    if (!asset || !asset->GetUUID().IsValid())
+        return false;
+
+    Ref<Asset> reloaded = LoadFromDiskInternal(asset->GetUUID());
+    auto newTex = DynamicCast<TextureAsset>(reloaded);
+    if (!newTex || !newTex->HasCPUData())
+        return false;
+
+    asset->m_Width = newTex->m_Width;
+    asset->m_Height = newTex->m_Height;
+    asset->m_MipCount = newTex->m_MipCount;
+    asset->m_Format = newTex->m_Format;
+    asset->m_SRGB = newTex->m_SRGB;
+    asset->m_Pixels = std::move(newTex->m_Pixels);
+    return true;
+}
+
 void AssetManager::UnloadAll()
 {
     std::vector<AssetUUID> allIds;

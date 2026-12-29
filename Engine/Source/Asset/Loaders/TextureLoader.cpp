@@ -44,7 +44,17 @@ Ref<Asset> TextureLoader::LoadFromMemory(const uint8_t* data, size_t size, const
         return nullptr;
     }
 
-    std::vector<uint8_t> pixels(header.dataSize);
+    std::vector<uint8_t> pixels;
+    try
+    {
+        pixels.resize(header.dataSize);
+    }
+    catch (const std::bad_alloc&)
+    {
+        LOG_ERROR("TextureLoader::LoadFromMemory: Out of memory allocating {} bytes for texture {}",
+            header.dataSize, meta.uuid.ToString());
+        return nullptr;
+    }
     std::memcpy(pixels.data(), data + sizeof(header), header.dataSize);
 
     auto asset = CreateRef<TextureAsset>(meta.uuid);
@@ -68,22 +78,74 @@ Ref<Asset> TextureLoader::Load(const std::filesystem::path& assetPath, const Ass
     }
 
     std::streamsize fileSize = file.tellg();
-    file.seekg(0, std::ios::beg);
-
     if (fileSize < static_cast<std::streamsize>(sizeof(TextureCacheHeader)))
     {
         LOG_ERROR("File too small: {}", assetPath.string());
         return nullptr;
     }
 
-    std::vector<uint8_t> buffer(static_cast<size_t>(fileSize));
-    if (!file.read(reinterpret_cast<char*>(buffer.data()), fileSize))
+    file.seekg(0, std::ios::beg);
+
+    TextureCacheHeader header{};
+    if (!file.read(reinterpret_cast<char*>(&header), sizeof(header)))
     {
-        LOG_ERROR("Failed to read file: {}", assetPath.string());
+        LOG_ERROR("Failed to read header: {}", assetPath.string());
         return nullptr;
     }
 
-    return LoadFromMemory(buffer.data(), buffer.size(), meta);
+    if (header.magic != MAGIC_TEXTURE)
+    {
+        LOG_ERROR("TextureLoader::Load: Invalid magic (got 0x{:X}) in {}", header.magic, assetPath.string());
+        return nullptr;
+    }
+
+    if (header.version != TEXTURE_CACHE_VERSION)
+    {
+        LOG_ERROR("TextureLoader::Load: Version mismatch (got {}, expected {}) in {}",
+            header.version, TEXTURE_CACHE_VERSION, assetPath.string());
+        return nullptr;
+    }
+
+    if (header.width == 0 || header.height == 0)
+    {
+        LOG_ERROR("TextureLoader::Load: Invalid dimensions in {}", assetPath.string());
+        return nullptr;
+    }
+
+    const size_t totalSize = static_cast<size_t>(fileSize);
+    if (header.dataSize == 0 || sizeof(header) + header.dataSize > totalSize)
+    {
+        LOG_ERROR("TextureLoader::Load: Invalid or incomplete data in {}", assetPath.string());
+        return nullptr;
+    }
+
+    std::vector<uint8_t> pixels;
+    try
+    {
+        pixels.resize(header.dataSize);
+    }
+    catch (const std::bad_alloc&)
+    {
+        LOG_ERROR("TextureLoader::Load: Out of memory allocating {} bytes for {}",
+            header.dataSize, assetPath.string());
+        return nullptr;
+    }
+
+    if (!file.read(reinterpret_cast<char*>(pixels.data()), static_cast<std::streamsize>(header.dataSize)))
+    {
+        LOG_ERROR("Failed to read pixel data: {}", assetPath.string());
+        return nullptr;
+    }
+
+    auto asset = CreateRef<TextureAsset>(meta.uuid);
+    asset->m_Width = header.width;
+    asset->m_Height = header.height;
+    asset->m_MipCount = header.mipCount;
+    asset->m_Format = header.format;
+    asset->m_SRGB = header.isSRGB != 0;
+    asset->m_Pixels = std::move(pixels);
+
+    return asset;
 }
 
 }

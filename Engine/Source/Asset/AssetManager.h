@@ -19,6 +19,7 @@ namespace rv {
 
 class AssetRegistry;
 class IAssetLoader;
+class TextureAsset;
 
 enum class AssetEventType : uint8_t
 {
@@ -84,6 +85,7 @@ public:
 
     void Unload(const AssetUUID& uuid);
     void Reload(const AssetUUID& uuid);
+    bool ReloadTextureCPUData(const Ref<TextureAsset>& asset);
     void UnloadAll();
     void UnloadUnusedAssets();
 
