@@ -31,7 +31,8 @@ uniform float u_FogFar;
 void main()
 {
     float depth = texture(gDepth, TexCoords).r;
-    float linearDepth = (depth < 0.999999) ? -ReconstructViewZ(depth, invProjection) : u_FogFar;
+    bool isSky = (depth >= 0.999999);
+    float linearDepth = isSky ? u_FogFar : -ReconstructViewZ(depth, invProjection);
 
     if (linearDepth <= u_FogNear)
     {
@@ -39,6 +40,23 @@ void main()
         return;
     }
 
+    float gridZ = float(textureSize(u_IntegratedFog, 0).z);
+    float halfTexel = 0.5 / gridZ;
+    float maxCoord = (gridZ - 0.5) / gridZ;
+
+    if (isSky)
+    {
+        FragColor = texture(u_IntegratedFog, vec3(TexCoords, maxCoord));
+        return;
+    }
+
+    // Offset back so opaque walls don't sample froxels whose jittered depth pokes outside into sunlight
     float sliceNorm = clamp(log(min(linearDepth, u_FogFar) / u_FogNear) / log(u_FogFar / u_FogNear), 0.0, 1.0);
-    FragColor = texture(u_IntegratedFog, vec3(TexCoords, sliceNorm));
+    float sliceF = sliceNorm * gridZ;
+    float pulledSlice = max(sliceF - 1.5, 0.0);
+    float sampleCoord = clamp((pulledSlice + 0.5) / gridZ, halfTexel, maxCoord);
+
+    vec4 fog = texture(u_IntegratedFog, vec3(TexCoords, sampleCoord));
+    float nearFade = smoothstep(0.0, 1.5, sliceF);
+    FragColor = mix(vec4(0.0, 0.0, 0.0, 1.0), fog, nearFade);
 }

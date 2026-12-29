@@ -41,10 +41,23 @@ float DepthToSlice(float depth)
     return log(max(depth, u_FogNear) / u_FogNear) / log(u_FogFar / u_FogNear);
 }
 
-float InterleavedGradientNoise3D(ivec3 id, uint frameIdx)
+uint Hash3D(uvec3 v)
 {
-    vec3 p = vec3(id) + float(frameIdx % 64u) * vec3(5.588238, 7.123456, 3.841592);
-    return fract(52.9829189 * fract(dot(p, vec3(0.06711056, 0.00583715, 0.03141592))));
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return v.x ^ v.y ^ v.z;
+}
+
+float FroxelNoise3D(ivec3 id, uint frameIdx)
+{
+    float spatial = float(Hash3D(uvec3(id)) & 0x00FFFFFFu) / 16777216.0;
+    return fract(spatial + float(frameIdx % 64u) * 0.61803398875);
 }
 
 float HenyeyGreenstein(float cosTheta, float g)
@@ -68,7 +81,7 @@ float GetFogDensity(vec3 pos)
     return u_FogDensity * exp(-max(height, 0.0) * u_HeightFalloff);
 }
 
-float SampleDirectionalShadowFast(vec3 worldPos, float viewDepth)
+float SampleDirectionalShadowFast(vec3 worldPos, float viewDepth, float rotAngle)
 {
     int numCascades = clamp(directionalLight.cascadeCount, 1, NUM_CASCADES);
     int cascadeIndex = numCascades - 1;
@@ -87,8 +100,23 @@ float SampleDirectionalShadowFast(vec3 worldPos, float viewDepth)
         return 0.0;
 
     float bias = max(directionalLight.shadowBias, 0.001) * (1.0 + float(cascadeIndex) * 0.5);
-    float closestDepth = texture(u_DirectionalShadowMap, vec3(projCoords.xy, float(cascadeIndex))).r;
-    float shadow = (projCoords.z - bias > closestDepth) ? 1.0 : 0.0;
+    vec2 texelSize = 1.0 / vec2(textureSize(u_DirectionalShadowMap, 0).xy);
+    float c = cos(rotAngle);
+    float s = sin(rotAngle);
+    mat2 rot = mat2(c, -s, s, c);
+    const vec2 offsets[4] = vec2[4](
+        vec2(-0.75, -0.25),
+        vec2( 0.25, -0.75),
+        vec2( 0.75,  0.25),
+        vec2(-0.25,  0.75)
+    );
+    float shadow = 0.0;
+    for (int tap = 0; tap < 4; ++tap)
+    {
+        vec2 uvTap = projCoords.xy + (rot * offsets[tap]) * texelSize * 1.35;
+        float closestDepth = texture(u_DirectionalShadowMap, vec3(uvTap, float(cascadeIndex))).r;
+        shadow += (projCoords.z - bias > closestDepth) ? 0.25 : 0.0;
+    }
 
     float maxDist = cascadeSplits[numCascades - 1];
     float fadeStart = maxDist * 0.85;
@@ -136,7 +164,7 @@ void main()
         return;
 
     vec2 uv = (vec2(id.xy) + 0.5) / vec2(u_GridSize.xy);
-    float jitterZ = InterleavedGradientNoise3D(id, u_FrameIndex);
+    float jitterZ = FroxelNoise3D(id, u_FrameIndex);
 
     float sliceJittered = (float(id.z) + jitterZ) / float(u_GridSize.z);
     float sliceCenter = (float(id.z) + 0.5) / float(u_GridSize.z);
@@ -164,7 +192,7 @@ void main()
             vec3 L = normalize(-directionalLight.direction.xyz);
             float phase = HenyeyGreenstein(dot(rayDir, L), u_Anisotropy);
             float shadow = (directionalLight.direction.w > 0.5)
-                ? SampleDirectionalShadowFast(worldPos, depthJittered)
+                ? SampleDirectionalShadowFast(worldPos, depthJittered, jitterZ * 6.2831853)
                 : 0.0;
             vec3 sunColor = directionalLight.colorIntensity.rgb * directionalLight.colorIntensity.w;
             totalLight += sunColor * ((1.0 - shadow) * phase);

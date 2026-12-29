@@ -3,33 +3,33 @@
         "farClip": 1000.0,
         "fov": 75.0,
         "mouseSensitivity": 0.07500000298023224,
-        "movementSpeed": 9.0,
+        "movementSpeed": 1.0,
         "nearClip": 0.10000000149011612,
-        "orbitDistance": 3.16506290435791,
+        "orbitDistance": 3.1650633811950684,
         "orbitTarget": [
-            3.393927574157715,
-            1.8220986127853394,
-            4.686606407165527
+            -0.2753213942050934,
+            2.7438862323760986,
+            2.132089853286743
         ],
         "orthoSize": 3.5,
-        "pitch": -0.699917733669281,
+        "pitch": -15.025046348571777,
         "position": [
-            1.767916202545166,
-            1.947738766670227,
-            7.399137020111084
+            -3.4190125465393066,
+            3.1049280166625977,
+            2.1985511779785156
         ],
         "positionSmoothness": 25.0,
         "projection": 0,
         "sprintSpeed": 5.0,
         "targetPosition": [
-            1.767916202545166,
-            1.947738766670227,
-            7.399137020111084
+            -3.419013023376465,
+            3.1049282550811768,
+            2.1985511779785156
         ],
-        "yaw": 1690.458740234375
+        "yaw": 2483.0751953125
     },
     "panels": {
-        "Animation Tree": true,
+        "Animation Tree": false,
         "Animator": true,
         "Asset Browser": true,
         "Audio Mixer": true,
@@ -41,7 +41,7 @@
         "Profiler": true,
         "Project Settings": false,
         "Scene Hierarchy": true,
-        "Terrain": true,
+        "Terrain": false,
         "Viewport": true
     },
     "sceneCameras": {
@@ -245,6 +245,26 @@
             ],
             "yaw": 1691.5914306640625
         },
+        "C:\\Users\\adnan\\Desktop\\Showcase\\Assets\\Scenes\\main.rscene": {
+            "orbitDistance": 3.1650633811950684,
+            "orbitTarget": [
+                -0.2753213942050934,
+                2.7438862323760986,
+                2.132089853286743
+            ],
+            "pitch": -15.025046348571777,
+            "position": [
+                -3.4190125465393066,
+                3.1049280166625977,
+                2.1985511779785156
+            ],
+            "targetPosition": [
+                -3.419013023376465,
+                3.1049282550811768,
+                2.1985511779785156
+            ],
+            "yaw": 2483.0751953125
+        },
         "C:\\Users\\adnan\\Desktop\\Survival\\Assets\\Scenes\\main.rscene": {
             "orbitDistance": 2.119438409805298,
             "orbitTarget": [
@@ -438,7 +458,7 @@
         "drawTransformGizmo": true,
         "enableSnap": false,
         "gizmoMode": 0,
-        "selectRootEntity": true,
+        "selectRootEntity": false,
         "showStatistics": true,
         "snapRotate": 15.0,
         "snapScale": 0.5,
