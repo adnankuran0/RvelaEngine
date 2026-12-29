@@ -6,6 +6,7 @@
 #include "ScreenQuad.h"
 #include "GPUResourceManager.h"
 #include "Shader.h"
+#include "ShaderCache.h"
 #include "Core/Log.h"
 #include "Core/Time.h"
 #include "Input/Input.h"
@@ -35,6 +36,8 @@ GPUResourceManager& Renderer::GetResourceManager()
 void Renderer::Init(GLFWwindow* window)
 {
     Renderer::activeWindow = window;
+
+    ShaderCache::Get().Init();
 
     ShaderManager::Add(Shader("Geometry", ENGINE_PATH("Shaders\\geometry.glsl")));
     ShaderManager::Add(Shader("Geometry_Skeletal", ENGINE_PATH("Shaders\\geometry.glsl"), { "SKELETAL" }));
@@ -187,6 +190,7 @@ void Renderer::Shutdown()
     s_UnitCubeVBO.Destroy();
     TerrainCache::Get().Shutdown();
     ReflectionProbeManager::Get().Shutdown();
+    ShaderCache::Get().Shutdown();
     if (s_ResourceManager)
     {
         s_ResourceManager->Shutdown();

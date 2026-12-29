@@ -1,5 +1,6 @@
 #include "rvelapch.h"
 #include "Shader.h"
+#include "ShaderCache.h"
 #include "Core/Log.h"
 #include "Core/VFS.h"
 
@@ -448,19 +449,11 @@ bool Shader::CompileSourceInternal(const std::string& source, const Path& basePa
     if (!currentType.empty())
         rawShaderSources[currentType] = currentSource.str();
 
-    std::vector<GLuint> compiledShaders;
+    std::vector<std::pair<GLenum, std::string>> preprocessedStages;
+    preprocessedStages.reserve(rawShaderSources.size());
 
     for (const auto& [type, rawSrc] : rawShaderSources)
     {
-        std::string src = InjectActiveDefines(rawSrc);
-
-        std::unordered_set<std::string> includedPaths;
-        if (effectivePath.IsValid())
-            includedPaths.insert(effectivePath.GetAbsoluteStr());
-        src = ProcessIncludes(src, effectivePath, includedPaths);
-
-        ParseDefines(src);
-
         GLenum shaderType = 0;
         if (type == "vertex")        shaderType = GL_VERTEX_SHADER;
         else if (type == "fragment") shaderType = GL_FRAGMENT_SHADER;
@@ -472,12 +465,50 @@ bool Shader::CompileSourceInternal(const std::string& source, const Path& basePa
             continue;
         }
 
+        std::string src = InjectActiveDefines(rawSrc);
+
+        std::unordered_set<std::string> includedPaths;
+        if (effectivePath.IsValid())
+            includedPaths.insert(effectivePath.GetAbsoluteStr());
+        src = ProcessIncludes(src, effectivePath, includedPaths);
+
+        ParseDefines(src);
+        preprocessedStages.emplace_back(shaderType, std::move(src));
+    }
+
+    if (preprocessedStages.empty())
+        return false;
+
+    const bool cacheEnabled = ShaderCache::Get().IsEnabled();
+    uint64_t cacheHash = 0;
+    if (cacheEnabled)
+    {
+        cacheHash = ShaderCache::HashPreprocessedSources(preprocessedStages);
+        if (ShaderCache::Get().TryLoadProgram(cacheHash, outProgram))
+            return true;
+    }
+
+    std::vector<GLuint> compiledShaders;
+    compiledShaders.reserve(preprocessedStages.size());
+
+    for (const auto& [shaderType, src] : preprocessedStages)
+    {
+        const char* typeName = "unknown";
+        switch (shaderType)
+        {
+        case GL_VERTEX_SHADER:   typeName = "vertex"; break;
+        case GL_FRAGMENT_SHADER: typeName = "fragment"; break;
+        case GL_GEOMETRY_SHADER: typeName = "geometry"; break;
+        case GL_COMPUTE_SHADER:  typeName = "compute"; break;
+        default: break;
+        }
+
         GLuint shader = glCreateShader(shaderType);
         const char* code = src.c_str();
         glShaderSource(shader, 1, &code, nullptr);
         glCompileShader(shader);
 
-        if (!checkCompileErrors(shader, type))
+        if (!checkCompileErrors(shader, typeName))
         {
             glDeleteShader(shader);
             for (auto s : compiledShaders)
@@ -493,6 +524,9 @@ bool Shader::CompileSourceInternal(const std::string& source, const Path& basePa
     for (auto shader : compiledShaders)
         glAttachShader(program, shader);
 
+    if (cacheEnabled)
+        glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+
     glLinkProgram(program);
 
     if (!checkCompileErrors(program, "PROGRAM"))
@@ -505,6 +539,9 @@ bool Shader::CompileSourceInternal(const std::string& source, const Path& basePa
 
     for (auto s : compiledShaders)
         glDeleteShader(s);
+
+    if (cacheEnabled)
+        ShaderCache::Get().SaveProgram(cacheHash, program);
 
     outProgram = program;
     return true;
