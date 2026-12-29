@@ -633,6 +633,9 @@ bool EditorLayer::OpenProject(const std::string& projectFilePath)
         return false;
     }
 
+    EditorUtils::ClearAssetFileNameCache();
+    ThumbnailCache::Get().Reset();
+
     auto modified = m_AssetImportPipeline.FindModifiedAssets(AssetManager::Get().GetRegistry(), true);
     if (!modified.empty())
     {
@@ -700,6 +703,8 @@ void EditorLayer::Render()
 
     if (ProjectManager::IsProjectLoaded())
     {
+        ThumbnailCache::Get().BeginFrame();
+
         EditorPanels panels;
         panels.viewPanels = m_DockPanels;
         panels.projectSettings = &m_ProjectSettingsPanel;
@@ -742,6 +747,8 @@ void EditorLayer::Render()
 
         const auto terrainBrushTarget = m_TerrainPanel.Draw(m_Engine);
         m_Viewport.Draw(m_Engine, m_EditorCameraNavigation == EditorCamera::NavigationMode::Orbit, terrainBrushTarget);
+
+        ThumbnailCache::Get().EndFrame();
     }
 
     EditorFileDialog::Draw();

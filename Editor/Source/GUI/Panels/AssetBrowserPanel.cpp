@@ -453,11 +453,9 @@ void AssetBrowserPanel::Draw(Engine* engine, const std::filesystem::path& rootDi
     const bool isSearchMode = (state.searchBuffer[0] != '\0');
     const auto& itemsToShow = isSearchMode ? state.searchItemResults : state.cachedItems;
 
-    ThumbnailCache::Get().BeginFrame();
     ImGui::BeginChild("FilesGridArea", ImVec2(0.0f, -24.0f), false);
     RenderGridContent(state, engine, rootDirectory, importPipeline, itemsToShow, isSearchMode);
     ImGui::EndChild();
-    ThumbnailCache::Get().EndFrame();
 
     ImGui::Separator();
     {

@@ -205,7 +205,9 @@ void MaterialInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				}
 				else
 				{
-					clearTexFn();
+					InspectorContext::ApplyEntityChange(selectedEntity, "Clear Texture", [&]() {
+						setTexFn(AssetUUID::Invalid());
+					});
 				}
 			}
 			if (overridden) {
