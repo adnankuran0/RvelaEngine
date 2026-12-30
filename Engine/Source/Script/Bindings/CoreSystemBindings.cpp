@@ -365,7 +365,7 @@ void LuaBindings::RegisterCoreSystemBindings(sol::state& lua)
     };
     projSettingsTable["IsFXAAEnabled"] = []() -> bool {
         auto activeProj = ProjectManager::GetActiveProject();
-        return activeProj ? (activeProj->GetSettings().aaMode == AntiAliasingMode::FXAA) : true;
+        return (activeProj ? activeProj->GetSettings().aaMode : ProjectSettings::DefaultAAMode) == AntiAliasingMode::FXAA;
     };
     projSettingsTable["SetFXAAEnabled"] = [](bool enabled) {
         auto activeProj = ProjectManager::GetActiveProject();
@@ -377,7 +377,7 @@ void LuaBindings::RegisterCoreSystemBindings(sol::state& lua)
     };
     projSettingsTable["GetAntiAliasingMode"] = []() -> int {
         auto activeProj = ProjectManager::GetActiveProject();
-        return activeProj ? static_cast<int>(activeProj->GetSettings().aaMode) : static_cast<int>(AntiAliasingMode::FXAA);
+        return static_cast<int>(activeProj ? activeProj->GetSettings().aaMode : ProjectSettings::DefaultAAMode);
     };
     projSettingsTable["SetAntiAliasingMode"] = [](int mode) {
         auto activeProj = ProjectManager::GetActiveProject();

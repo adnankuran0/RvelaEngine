@@ -95,11 +95,12 @@ struct ProjectSettings
 	ScalingFilter scalingFilter = ScalingFilter::Linear;
 
 	uint32_t msaaSamples = 1;
-	AntiAliasingMode aaMode = AntiAliasingMode::FXAA;
+	static constexpr AntiAliasingMode DefaultAAMode = AntiAliasingMode::TAA;
+	AntiAliasingMode aaMode = DefaultAAMode;
 	SMAAQuality smaaQuality = SMAAQuality::High;
 	float taaSharpness = 0.25f;
 	bool temporalDenoising = true;
-	bool fxaaEnabled = true;
+	bool fxaaEnabled = (aaMode == AntiAliasingMode::FXAA);
 
 	// Shadows Quality
 	uint32_t shadowResolution = 2048; // Directional shadow map resolution
