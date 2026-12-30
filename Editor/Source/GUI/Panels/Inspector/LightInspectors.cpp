@@ -1,4 +1,5 @@
 #include "editorpch.h"
+#include "Core/ProjectManager.h"
 #include "Scene/Components/CameraComponent.h"
 #include "Scene/Components/PointLightComponent.h"
 #include "Scene/Components/DirectionalLightComponent.h"
@@ -152,8 +153,10 @@ void LightInspectors::Draw(Scene& scene, entt::entity selectedEntity)
 				if (ImGui::SliderFloat("##DirNormalBias", &dirLight.normalBias, 0.0f, 0.05f, "%.4f"))
 					dirLight.shadowDirty = true;
 
-				UI::PropertyLabel("Blur Radius");
-				ImGui::SliderFloat("##DirBlurRadius", &dirLight.blurRadius, 0.0f, 3.0f, "%.3f");
+				const auto project = ProjectManager::GetActiveProject();
+				const bool pcss = project && project->GetSettings().shadowFilterMode == ShadowFilterMode::PCSS;
+				UI::PropertyLabel(pcss ? "Angular Radius" : "Blur Radius");
+				ImGui::SliderFloat("##DirBlurRadius", &dirLight.blurRadius, 0.0f, 3.0f, pcss ? "%.2f deg" : "%.3f");
 
 				if (!dirLight.staticShadow)
 				{
