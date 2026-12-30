@@ -67,9 +67,14 @@ void main()
     );
 
     float ign = fract(GetDitherThreshold(gl_FragCoord.xy) + u_TemporalNoiseOffset);
-    // Rotate the noise lookup and advance it at a different rate so the
-    // radial samples don't trace arcs as the slice direction changes.
-    float radialSeed = GetDitherThreshold(vec2(-gl_FragCoord.y, gl_FragCoord.x));
+    // Stratify distances separately from angles. Scramble each pixel's radial
+    // sequence over time instead of sliding two periodic patterns together.
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    uint seed = pixel.x * 1597334677u ^ pixel.y * 3812015801u;
+    seed ^= seed >> 16u;
+    seed *= 2246822519u;
+    seed ^= seed >> 13u;
+    float radialSeed = fract(float(seed & 65535u) / 65536.0 + u_TemporalNoiseOffset * 7.0);
 
     const int NUM_SLICES = 2;
     int stepsPerDir = clamp(u_Steps / 4, 3, 8);
@@ -85,8 +90,7 @@ void main()
         {
             vec2 dir = (d == 0) ? sliceDir : -sliceDir;
             float maxHorizon = -1.0;
-            float jitter = fract(radialSeed + float(slice) * 0.25 + float(d) * 0.5
-                                 + u_TemporalNoiseOffset * 2.0);
+            float jitter = fract(radialSeed + float(slice) * 0.25 + float(d) * 0.5);
 
             for (int s = 0; s < stepsPerDir; ++s)
             {
@@ -94,10 +98,12 @@ void main()
                 float stepPx = max(1.5, pow(t, 1.5) * screenRadiusPx);
 
                 vec2 sampleUV = uv + dir * (stepPx / u_ScreenSize);
-                if (any(lessThan(sampleUV, vec2(0.0))) || any(greaterThan(sampleUV, vec2(1.0))))
+                if (any(lessThan(sampleUV, vec2(0.0))) || any(greaterThanEqual(sampleUV, vec2(1.0))))
                     break;
 
-                float sampleDepth = texture(gDepth, sampleUV).r;
+                // Match depth, normal and reconstructed position at pixel centers.
+                sampleUV = (floor(sampleUV * u_ScreenSize) + 0.5) / u_ScreenSize;
+                float sampleDepth = textureLod(gDepth, sampleUV, 0.0).r;
                 if (sampleDepth >= 0.999999)
                     continue;
 
@@ -114,26 +120,39 @@ void main()
                 if (horizon > maxHorizon)
                 {
                     float horizonDelta = clamp(horizon - max(maxHorizon, -0.5), 0.0, 1.0);
-                    float thicknessAtten = clamp(1.0 - dist * invRadius, 0.0, 1.0);
-                    maxHorizon = mix(maxHorizon, horizon, max(0.35, thicknessAtten));
+                    maxHorizon = horizon;
 
                     float nDotL = max(0.0, dot(viewNormal, sampleDir));
                     if (nDotL <= 0.0)
                         continue;
 
-                    vec3 rawSampleN = texture(gNormal, sampleUV).xyz;
+                    vec3 rawSampleN = textureLod(gNormal, sampleUV, 0.0).xyz;
                     if (dot(rawSampleN, rawSampleN) < 1e-6)
                         continue;
 
-                    float emitterFacing = smoothstep(-0.2, 0.25, dot(normalize(rawSampleN), -sampleDir));
+                    float emitterFacing = dot(normalize(rawSampleN), -sampleDir);
                     if (emitterFacing <= 0.0)
                         continue;
 
+                    // Test the segment in view space. A distant foreground
+                    // silhouette alone is not proof that the segment is blocked.
+                    if (stepPx > 4.0)
+                    {
+                        vec3 mid = originPos + 0.5 * delta;
+                        vec4 clip = projection * vec4(mid, 1.0);
+                        vec2 midUV = clip.xy / clip.w * 0.5 + 0.5;
+                        float z = ReconstructViewZ(textureLod(gDepth, midUV, 0.0).r, invProjection);
+                        if (z - mid.z > 0.025 && z - mid.z < u_Thickness)
+                            continue;
+                    }
+
                     float normDist = dist * invRadius;
-                    float distAtten = clamp(1.0 - normDist * normDist, 0.0, 1.0);
+                    float r2 = normDist * normDist;
+                    float distAtten = (1.0 - r2) * (1.0 - r2) / (1.0 + 4.0 * r2);
                     float edgeFade = ScreenEdgeFade(sampleUV, 0.06);
 
-                    float mip = clamp(log2(max(1.0, stepPx * 0.5)) - 1.0, 0.0, u_MaxMip);
+                    // Large radiance mips mix unrelated colors across silhouettes.
+                    float mip = clamp(log2(max(1.0, stepPx * 0.125)), 0.0, min(2.0, u_MaxMip));
                     vec3 radiance = SanitizeHDR(textureLod(uScreenTexture, sampleUV, mip).rgb);
                     float lum = Luminance(radiance);
                     if (lum > 16.0)
@@ -145,7 +164,9 @@ void main()
         }
     }
 
-    accumulatedIndirect *= (PI / 2.2) / (float(NUM_SLICES) * 2.0) * u_Intensity;
+    // Compensate for the softer emitter response without lifting back faces.
+    const float emitterGain = 1.5;
+    accumulatedIndirect *= (PI / 2.2) * emitterGain / (float(NUM_SLICES) * 2.0) * u_Intensity;
 
     FragColor = vec4(accumulatedIndirect, 1.0);
 }
