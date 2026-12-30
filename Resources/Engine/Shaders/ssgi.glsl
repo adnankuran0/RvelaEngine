@@ -131,7 +131,7 @@ void main()
                         continue;
 
                     float emitterFacing = dot(normalize(rawSampleN), -sampleDir);
-                    if (emitterFacing <= 0.0)
+                    if (!(emitterFacing > 0.0))
                         continue;
 
                     // Test the segment in view space. A distant foreground
@@ -168,5 +168,7 @@ void main()
     const float emitterGain = 1.5;
     accumulatedIndirect *= (PI / 2.2) * emitterGain / (float(NUM_SLICES) * 2.0) * u_Intensity;
 
-    FragColor = vec4(accumulatedIndirect, 1.0);
+    // Without temporal accumulation the bilateral filter reads this RGB16F
+    // target directly. Keep invalid values out of its interpolation footprint.
+    FragColor = vec4(min(SanitizeHDR(accumulatedIndirect), vec3(65504.0)), 1.0);
 }

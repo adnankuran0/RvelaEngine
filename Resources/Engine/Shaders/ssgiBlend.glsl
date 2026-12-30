@@ -83,7 +83,8 @@ void main()
 
     result /= totalWeight;
     result *= (1.0 - clamp(texture(gMetallic, TexCoords).r, 0.0, 1.0));
-    if (dot(result, vec3(0.3333)) <= 0.0001)
+    // Never add a non-finite contribution to the lit scene.
+    if (!(dot(result, vec3(0.3333)) > 0.0001) || any(isinf(result)))
         discard;
 
     FragColor = vec4(result, 1.0);
