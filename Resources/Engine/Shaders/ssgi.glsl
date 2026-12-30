@@ -67,6 +67,9 @@ void main()
     );
 
     float ign = fract(GetDitherThreshold(gl_FragCoord.xy) + u_TemporalNoiseOffset);
+    // Rotate the noise lookup and advance it at a different rate so the
+    // radial samples don't trace arcs as the slice direction changes.
+    float radialSeed = GetDitherThreshold(vec2(-gl_FragCoord.y, gl_FragCoord.x));
 
     const int NUM_SLICES = 2;
     int stepsPerDir = clamp(u_Steps / 4, 3, 8);
@@ -82,7 +85,8 @@ void main()
         {
             vec2 dir = (d == 0) ? sliceDir : -sliceDir;
             float maxHorizon = -1.0;
-            float jitter = fract(ign + float(slice) * 0.25 + float(d) * 0.5);
+            float jitter = fract(radialSeed + float(slice) * 0.25 + float(d) * 0.5
+                                 + u_TemporalNoiseOffset * 2.0);
 
             for (int s = 0; s < stepsPerDir; ++s)
             {
