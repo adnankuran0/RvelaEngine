@@ -57,7 +57,8 @@ TOOLS: List[Dict[str, Any]] = [
                 },
                 "headless": {
                     "type": "boolean",
-                    "description": "Launch with a hidden window (OpenGL context stays active for screenshots; default true).",
+                    "description": "Hide the editor window for automated tests. By default the full editor is visible.",
+                    "default": False,
                 },
             }
         ),
@@ -293,7 +294,7 @@ def handle_launch_editor(args: Dict[str, Any]) -> Tuple[bool, Any]:
         )
 
     cmd = [str(exe_path), "--agent-bridge", "--agent-port", str(port)]
-    if args.get("headless", True):
+    if args.get("headless", False):
         cmd.append("--headless")
     project_path = args.get("project_path")
     if project_path:

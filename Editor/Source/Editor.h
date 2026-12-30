@@ -5,7 +5,7 @@
 
 struct EditorLaunchOptions
 {
-	bool enableAgentBridge = false;
+	bool enableAgentBridge = true;
 	bool headless = false;
 	uint16_t agentBridgePort = 47777;
 	std::string projectPath;
