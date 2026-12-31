@@ -1962,8 +1962,7 @@ void TerrainCache::DispatchGrassForCamera(
             camera.UpdateFrustum();
             cullShaderPtr->setVec3("u_CameraPos", camera.Position);
             glm::mat4 proj = camera.GetProjectionMatrix();
-            proj[2][0] += camera.jitterOffset.x;
-            proj[2][1] += camera.jitterOffset.y;
+            Camera::ApplyProjectionJitter(proj, camera.jitterOffset);
             cullShaderPtr->setMat4("u_ViewProj", proj * camera.GetViewMatrix());
 
             GLint locPlanes = cullShaderPtr->GetUniformLocation("u_FrustumPlanes[0]");

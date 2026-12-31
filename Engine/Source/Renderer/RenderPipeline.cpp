@@ -196,8 +196,7 @@ void RenderPipeline::UploadCameraUBO(const RenderContext& ctx, bool applyJitter)
 		float jitterX = (rv::math::HaltonSequence(sampleIdx, 2) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportWidth);
 		float jitterY = (rv::math::HaltonSequence(sampleIdx, 3) - 0.5f) * 2.0f / static_cast<float>(ctx.viewportHeight);
 		ctx.camera->jitterOffset = glm::vec2(jitterX, jitterY);
-		camData.projection[2][0] += jitterX;
-		camData.projection[2][1] += jitterY;
+		Camera::ApplyProjectionJitter(camData.projection, ctx.camera->jitterOffset);
 	}
 	else if (applyJitter)
 	{

@@ -18,6 +18,16 @@ public:
     virtual ~Camera() = default;
 
     glm::mat4 GetProjectionMatrix();
+    template<typename T>
+    static void ApplyProjectionJitter(glm::mat<4, 4, T>& projection, glm::vec2 jitter)
+    {
+        for (int column = 0; column < 4; ++column)
+        {
+            projection[column][0] -= T(jitter.x) * projection[column][3];
+            projection[column][1] -= T(jitter.y) * projection[column][3];
+        }
+    }
+
     glm::mat4 GetViewMatrix();
     float GetAspectRatio();
     bool Intersects(const AABB& AABB);

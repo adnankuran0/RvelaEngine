@@ -44,7 +44,10 @@ void main()
         return;
     }
 
-    vec2 velocity = texture(u_VelocityTex, TexCoords).rg;
+    ivec2 size = textureSize(u_VelocityTex, 0);
+    ivec2 pixel = clamp(ivec2(TexCoords * size), ivec2(0), size - 1);
+    vec4 surface = texelFetch(u_VelocityTex, pixel, 0);
+    vec2 velocity = surface.xy;
     vec2 prevUV = TexCoords - velocity;
 
     if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
@@ -54,9 +57,10 @@ void main()
     }
 
     float pixelSpeed = length(velocity / u_TexelSize);
-    float motionFactor = clamp(pixelSpeed * 0.12, 0.0, 1.0);
+    float objectMotion = smoothstep(0.02, 1.0, surface.z);
+    float motionFactor = max(objectMotion, clamp(pixelSpeed * 0.12, 0.0, 1.0));
 
-    float currDepth = texture(u_CurrDepthTex, TexCoords).r;
+    float currDepth = texelFetch(u_CurrDepthTex, pixel, 0).r;
     vec4 prevDepths = textureGather(u_PrevDepthTex, prevUV, 0);
     vec4 relDiffs = abs(vec4(currDepth) - prevDepths) / max(max(vec4(currDepth), prevDepths), vec4(0.25));
     float minRelDiff = min(min(relDiffs.x, relDiffs.y), min(relDiffs.z, relDiffs.w));
@@ -64,6 +68,7 @@ void main()
     // Relax depth rejection when stationary so TAA jitter on close/thin geometry (grass, foliage) does not reset history
     float effDepthThreshold = u_DepthThreshold * mix(3.5, 1.0, motionFactor);
     float disocclusion = 1.0 - smoothstep(effDepthThreshold * 0.6, effDepthThreshold * 2.0, minRelDiff);
+    disocclusion = surface.w * mix(disocclusion, 1.0, objectMotion);
     if (disocclusion <= 0.001)
     {
         FragColor = current;

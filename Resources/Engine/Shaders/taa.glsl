@@ -100,7 +100,10 @@ void main()
         }
     }
 
-    vec2 velocity = texture(u_VelocityTex, TexCoords + closestOffset).rg;
+    vec4 surface = texelFetch(u_VelocityTex, ivec2(gl_FragCoord.xy), 0);
+    vec4 foreground = texture(u_VelocityTex, TexCoords + closestOffset);
+    float objectMotion = smoothstep(0.02, 0.5, max(surface.z, foreground.z));
+    vec2 velocity = mix(foreground.xy, surface.xy, objectMotion);
     vec2 prevUV = TexCoords - velocity;
 
     if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
@@ -152,6 +155,9 @@ void main()
     float clipDist = length(historyYCoCg - clippedHistoryYCoCg);
     float clipFactor = clamp(clipDist * 4.0, 0.0, 1.0);
 
+    float rejection = max(objectMotion, max(smoothstep(0.02, 0.5, pixelSpeed), smoothstep(0.08, 0.3, clipDist)));
+    clippedHistoryYCoCg = mix(historyYCoCg, clippedHistoryYCoCg, mix(0.04, 1.0, rejection));
+
     // Suppress extreme single-pixel HDR fireflies on foliage edges
     float spikeDist = max(abs(currentYCoCg.x - m1.x) - (1.8 * sigma.x + 0.03), 0.0);
     float spikeWeight = clamp(spikeDist * 3.5, 0.0, 0.65) * mix(0.2, 0.85, distantFactor);
@@ -163,22 +169,26 @@ void main()
     float blendFactor = mix(0.92, 0.58, motionFactor);
     blendFactor = mix(blendFactor, 0.45, clipFactor * motionFactor * 0.6);
     blendFactor = mix(blendFactor, 0.965, flickerDamp * 0.75);
+    blendFactor = mix(0.97, blendFactor, rejection);
+    float mismatch = smoothstep(0.05, 0.35, clipDist / max(0.01, m1.x));
+    blendFactor *= surface.w * (1.0 - objectMotion * mismatch);
+    filteredCurrentYCoCg = mix(filteredCurrentYCoCg, m1, 0.25 * (1.0 - surface.w));
 
-    vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, blendFactor);
-    vec3 resolvedTonemapped = max(YCoCgToRGB(resolvedYCoCg), vec3(0.0));
-
-    // Safe contrast-adaptive sharpening in tone-mapped RGB, attenuated on bright HDR and noisy edges
     if (u_Sharpness > 0.001)
     {
-        float maxComp = max(resolvedTonemapped.r, max(resolvedTonemapped.g, resolvedTonemapped.b));
+        vec3 filteredRGB = max(YCoCgToRGB(filteredCurrentYCoCg), vec3(0.0));
+        float maxComp = max(filteredRGB.r, max(filteredRGB.g, filteredRGB.b));
         float hdrAtten = 1.0 - smoothstep(0.65, 0.88, maxComp);
         float sharpAtten = hdrAtten * (1.0 - distantFactor * 0.65) * (1.0 - smoothstep(0.08, 0.25, sigma.x) * 0.6);
         float sharpAmount = u_Sharpness * 0.5 * sharpAtten;
         vec3 crossRGB = max(YCoCgToRGB(crossAvg), vec3(0.0));
-        vec3 detail = resolvedTonemapped - crossRGB;
-        resolvedTonemapped = clamp(resolvedTonemapped + detail * sharpAmount, vec3(0.0), vec3(0.95));
+        vec3 detail = filteredRGB - crossRGB;
+        vec3 sharpened = clamp(filteredRGB + detail * sharpAmount, vec3(0.0), max(filteredRGB, vec3(0.95)));
+        filteredCurrentYCoCg = RGBToYCoCg(sharpened);
     }
 
+    vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, blendFactor);
+    vec3 resolvedTonemapped = max(YCoCgToRGB(resolvedYCoCg), vec3(0.0));
     vec3 resolvedRGB = InvReinhardWeight(resolvedTonemapped);
     FragColor = vec4(resolvedRGB, currentSample.a);
 }
