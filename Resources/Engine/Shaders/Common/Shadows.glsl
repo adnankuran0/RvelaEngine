@@ -67,6 +67,32 @@ float pcssPenumbra2DArray(sampler2DArray shadowMap, vec2 uv, float layer, float 
     return clamp((currentDepth - avgBlocker) / max(avgBlocker, 0.001) * 12.0, 0.35, 3.0);
 }
 
+const vec2 PCF_DISK[16] = vec2[](
+    vec2(0.48, 0.0), vec2(0.0, 0.82), vec2(0.63, 0.63), vec2(-0.44, 0.44),
+    vec2(0.88, 0.36), vec2(-0.12, 0.29), vec2(0.27, 0.65), vec2(-0.71, 0.29),
+    vec2(0.18, 0.13), vec2(-0.92, 0.08), vec2(0.49, 0.32), vec2(-0.31, 0.85),
+    vec2(0.73, 0.10), vec2(-0.70, 0.64), vec2(-0.44, 0.10), vec2(0.32, 0.93)
+);
+
+float filterPairedPCF(sampler2DArray shadowMap, vec2 uv, float layer, float currentDepth,
+    vec2 size, vec2 texel, vec2 radius, vec2 depthGradient, int pairs)
+{
+    float extraWeight = smoothstep(2.0, 5.0, max(radius.x * size.x, radius.y * size.y));
+    int count = extraWeight > 0.0 ? 2 * pairs : pairs;
+    float shadow = 0.0;
+    for (int i = 0; i < count; ++i)
+    {
+        float weight = i < pairs ? 1.0 : extraWeight;
+        vec2 offset = PCF_DISK[i] * radius;
+        float slope = dot(depthGradient, offset);
+        shadow += weight * sampleShadowBilinear2DArray(shadowMap, uv + offset, layer,
+            currentDepth + slope, size, texel);
+        shadow += weight * sampleShadowBilinear2DArray(shadowMap, uv - offset, layer,
+            currentDepth - slope, size, texel);
+    }
+    return shadow / (float(2 * pairs) * (1.0 + extraWeight));
+}
+
 float filterShadow2DArray(
     sampler2DArray shadowMap,
     vec2 uv,
@@ -75,20 +101,19 @@ float filterShadow2DArray(
     vec2 shadowMapSize,
     vec2 invShadowMapSize,
     vec2 filterRadiusUV,
-    mat2 rot,
     int sampleCount)
 {
-    int filterMode = getShadowFilterMode();
-    int quality = getShadowFilterQuality();
+    if (getShadowFilterMode() == 0)
+        return filterPairedPCF(shadowMap, uv, layer, currentDepth, shadowMapSize,
+            invShadowMapSize, filterRadiusUV, vec2(0.0), max(2, sampleCount / 2));
 
-    if (filterMode == 1)
-    {
-        int blockerSamples = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
-        float penumbra = pcssPenumbra2DArray(shadowMap, uv, layer, currentDepth, filterRadiusUV * 2.5, rot, blockerSamples);
-        if (penumbra < 0.0)
-            return 0.0;
-        filterRadiusUV *= penumbra;
-    }
+    mat2 rot = getShadowRotation(gl_FragCoord.xy);
+    int quality = getShadowFilterQuality();
+    int blockerSamples = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
+    float penumbra = pcssPenumbra2DArray(shadowMap, uv, layer, currentDepth, filterRadiusUV * 2.5, rot, blockerSamples);
+    if (penumbra < 0.0)
+        return 0.0;
+    filterRadiusUV *= penumbra;
 
     float shadow = 0.0;
     for (int i = 0; i < sampleCount; ++i)
@@ -100,10 +125,8 @@ float filterShadow2DArray(
     return shadow / float(sampleCount);
 }
 
-// Directional cascades are orthographic. Their matrix rows give normalized
-// shadow coordinates per world unit, independent of the light camera origin.
 float directionalPCSS(sampler2DArray shadowMap, int cascadeIndex, vec3 coords,
-    float currentDepth, vec3 normal, float angularRadius, vec2 size, mat2 rot, int quality)
+    float currentDepth, vec3 normal, float angularRadius, vec2 size, int quality)
 {
     mat3 axes = transpose(mat3(cascadeMatrices[cascadeIndex])) * 0.5;
     vec2 uvPerUnit = vec2(length(axes[0]), length(axes[1]));
@@ -112,18 +135,11 @@ float directionalPCSS(sampler2DArray shadowMap, int cascadeIndex, vec3 coords,
     vec2 texel = 1.0 / size;
     float layer = float(cascadeIndex);
 
-    // Bound the search footprint and correct sample depth on sloped receivers
-    // so the receiving plane does not become its own blocker.
-    const float searchDistance = 3.0; // world units
+    const float searchDistance = 3.0;
     vec2 searchUV = clamp(searchDistance * coneSlope * uvPerUnit, 2.0 * texel, 16.0 * texel);
     vec3 n = vec3(dot(normal, axes[0]), dot(normal, axes[1]), dot(normal, axes[2]));
     vec2 depthGradient = -n.xy * depthPerUnit * depthPerUnit /
         (uvPerUnit * uvPerUnit * min(n.z, -0.1 * depthPerUnit));
-    // Opposite pairs keep the filter centered at every quality setting.
-    const vec2 disk[8] = vec2[](
-        vec2(0.48, 0.0), vec2(0.0, 0.82), vec2(0.63, 0.63), vec2(-0.44, 0.44),
-        vec2(0.88, 0.36), vec2(-0.12, 0.29), vec2(0.27, 0.65), vec2(-0.71, 0.29)
-    );
     const vec2 searchDisk[8] = vec2[](
         vec2(0.0), vec2(0.42, 0.0), vec2(-0.32, 0.55), vec2(-0.40, -0.69),
         vec2(0.45, 0.78), vec2(0.36, -0.62), vec2(-0.92, 0.0), vec2(0.0, -0.34)
@@ -133,14 +149,16 @@ float directionalPCSS(sampler2DArray shadowMap, int cascadeIndex, vec3 coords,
     float hits = 0.0;
     for (int i = 0; i < blockers; ++i)
     {
-        vec2 offset = rot * searchDisk[i] * searchUV;
-        float depth = textureLod(shadowMap, vec3(coords.xy + offset, layer), 0.0).r;
+        vec2 offset = searchDisk[i] * searchUV;
+        vec2 p = (coords.xy + offset) * size - 0.5;
+        vec2 f = fract(p);
+        vec4 depths = textureGather(shadowMap, vec3((floor(p) + 1.0) * texel, layer), 0);
+        vec4 weights = vec4(1.0 - f.x, f.x, f.x, 1.0 - f.x)
+                     * vec4(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
         float slope = dot(depthGradient, offset);
-        if (depth < currentDepth + slope)
-        {
-            gapSum += coords.z + slope - depth;
-            hits += 1.0;
-        }
+        weights *= vec4(lessThan(depths, vec4(currentDepth + slope)));
+        gapSum += dot(weights, vec4(coords.z + slope) - depths);
+        hits += dot(weights, vec4(1.0));
     }
     if (hits == 0.0)
         return 0.0;
@@ -148,17 +166,8 @@ float directionalPCSS(sampler2DArray shadowMap, int cascadeIndex, vec3 coords,
     float separation = gapSum / (hits * depthPerUnit);
     vec2 radius = min(separation * coneSlope * uvPerUnit, searchUV);
     int pairs = (quality == 0) ? 2 : ((quality == 1) ? 4 : 8);
-    float shadow = 0.0;
-    for (int i = 0; i < pairs; ++i)
-    {
-        vec2 offset = rot * disk[i] * radius;
-        float slope = dot(depthGradient, offset);
-        shadow += sampleShadowBilinear2DArray(shadowMap, coords.xy + offset, layer,
-            currentDepth + slope, size, texel);
-        shadow += sampleShadowBilinear2DArray(shadowMap, coords.xy - offset, layer,
-            currentDepth - slope, size, texel);
-    }
-    return shadow / float(2 * pairs);
+    return filterPairedPCF(shadowMap, coords.xy, layer, currentDepth, size, texel,
+        radius, depthGradient, pairs);
 }
 
 float sampleCascadeShadow(
@@ -194,12 +203,11 @@ float sampleCascadeShadow(
         ? ((quality == 0) ? 4 : ((quality == 1) ? 8 : 16))
         : ((quality == 0) ? 2 : ((quality == 1) ? 4 : 8));
 
-    mat2 rot = getShadowRotation(gl_FragCoord.xy);
     if (getShadowFilterMode() == 1)
         return directionalPCSS(shadowMap, cascadeIndex, projCoords, currentDepth,
-            normal, blurRadius, shadowMapSize, rot, quality);
+            normal, blurRadius, shadowMapSize, quality);
     vec2 filterRadiusUV = (blurRadius * (1.0 + float(cascadeIndex) * 0.25)) * invShadowMapSize;
-    return filterShadow2DArray(shadowMap, projCoords.xy, float(cascadeIndex), currentDepth, shadowMapSize, invShadowMapSize, filterRadiusUV, rot, sampleCount);
+    return filterShadow2DArray(shadowMap, projCoords.xy, float(cascadeIndex), currentDepth, shadowMapSize, invShadowMapSize, filterRadiusUV, sampleCount);
 }
 
 float calculateDirectionalShadow(sampler2DArray shadowMap, vec3 worldPos, vec3 normal, vec3 lightDir, float viewDepth, float shadowBias, float normalBias, float blurRadius)
@@ -282,11 +290,12 @@ float calculatePointLightShadow(samplerCubeArray pointShadowMap, int index, vec3
 
     int filterMode = getShadowFilterMode();
     int quality = getShadowFilterQuality();
-    mat2 rot = getShadowRotation(gl_FragCoord.xy);
 
+    mat2 rot = mat2(1.0);
     if (filterMode == 1)
     {
         int blockerSamples = (quality == 0) ? 4 : ((quality == 1) ? 6 : 8);
+        rot = getShadowRotation(gl_FragCoord.xy);
         float blockerSum = 0.0;
         int blockerCount = 0;
         float searchRadius = filterRadius * 2.0;
@@ -314,6 +323,24 @@ float calculatePointLightShadow(samplerCubeArray pointShadowMap, int index, vec3
     int sampleCount = (currentDepth < farPlane * 0.45)
         ? ((quality == 0) ? 4 : ((quality == 1) ? 8 : 16))
         : ((quality == 0) ? 4 : ((quality == 1) ? 6 : 8));
+
+    if (filterMode == 0)
+    {
+        int pairs = sampleCount / 2;
+        float extraWeight = smoothstep(2.0, 5.0, filterRadius / texelWorldSize);
+        int count = extraWeight > 0.0 ? 2 * pairs : pairs;
+        float sum = 0.0;
+        for (int i = 0; i < count; ++i)
+        {
+            float weight = i < pairs ? 1.0 : extraWeight;
+            vec2 tap = PCF_DISK[i] * filterRadius;
+            vec3 offset = tangent * tap.x + bitangent * tap.y;
+            float a = textureLod(pointShadowMap, vec4(fragToLight + offset, float(index)), 0.0).r;
+            float b = textureLod(pointShadowMap, vec4(fragToLight - offset, float(index)), 0.0).r;
+            sum += weight * (float(shadowDepth > a) + float(shadowDepth > b));
+        }
+        return sum / (float(sampleCount) * (1.0 + extraWeight));
+    }
 
     float shadow = 0.0;
     for (int i = 0; i < sampleCount; ++i)
@@ -350,9 +377,8 @@ float calculateSpotLightShadow(sampler2DArray spotShadowMap, int shadowIndex, ve
         ? ((quality == 0) ? 4 : ((quality == 1) ? 8 : 16))
         : ((quality == 0) ? 2 : ((quality == 1) ? 4 : 8));
 
-    mat2 rot = getShadowRotation(gl_FragCoord.xy);
     vec2 filterRadiusUV = blurRadius * invShadowMapSize;
-    return filterShadow2DArray(spotShadowMap, projCoords.xy, float(shadowIndex), currentDepth, shadowMapSize, invShadowMapSize, filterRadiusUV, rot, sampleCount);
+    return filterShadow2DArray(spotShadowMap, projCoords.xy, float(shadowIndex), currentDepth, shadowMapSize, invShadowMapSize, filterRadiusUV, sampleCount);
 }
 
 #endif
