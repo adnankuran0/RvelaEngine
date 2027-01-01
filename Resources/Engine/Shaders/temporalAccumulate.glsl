@@ -45,27 +45,26 @@ void main()
     }
 
     ivec2 size = textureSize(u_VelocityTex, 0);
-    ivec2 pixel = clamp(ivec2(TexCoords * size), ivec2(0), size - 1);
+    ivec2 pixel = ivec2(gl_FragCoord.xy * vec2(size) / vec2(textureSize(u_CurrentTex, 0)));
     vec4 surface = texelFetch(u_VelocityTex, pixel, 0);
     vec2 velocity = surface.xy;
     vec2 prevUV = TexCoords - velocity;
 
-    if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
+    if (surface.w <= 0.001 || prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
     {
         FragColor = current;
         return;
     }
 
-    float pixelSpeed = length(velocity / u_TexelSize);
+    float pixelSpeed = TemporalSpeed(surface, size);
     float objectMotion = smoothstep(0.02, 1.0, surface.z);
-    float motionFactor = max(objectMotion, clamp(pixelSpeed * 0.12, 0.0, 1.0));
+    float motionFactor = smoothstep(0.02, 0.65, pixelSpeed);
 
     float currDepth = texelFetch(u_CurrDepthTex, pixel, 0).r;
     vec4 prevDepths = textureGather(u_PrevDepthTex, prevUV, 0);
     vec4 relDiffs = abs(vec4(currDepth) - prevDepths) / max(max(vec4(currDepth), prevDepths), vec4(0.25));
     float minRelDiff = min(min(relDiffs.x, relDiffs.y), min(relDiffs.z, relDiffs.w));
 
-    // Relax depth rejection when stationary so TAA jitter on close/thin geometry (grass, foliage) does not reset history
     float effDepthThreshold = u_DepthThreshold * mix(3.5, 1.0, motionFactor);
     float disocclusion = 1.0 - smoothstep(effDepthThreshold * 0.6, effDepthThreshold * 2.0, minRelDiff);
     disocclusion = surface.w * mix(disocclusion, 1.0, objectMotion);
@@ -100,27 +99,29 @@ void main()
     vec3 sigmaRGB = sqrt(max(m2RGB - m1RGB * m1RGB, vec3(0.0)));
     float sigmaA = sqrt(max(m2A - m1A * m1A, 0.0));
 
-    float gamma = u_ClampGamma * mix(2.5, 0.95, motionFactor);
+    vec4 rawHist = texture(u_HistoryTex, prevUV);
+    vec4 history = vec4(SanitizeHDR(rawHist.rgb), max(SanitizeFloat(rawHist.a), 0.0));
+    vec3 historyYCoCg = RGBToYCoCg(ReinhardWeight(history.rgb));
+    vec3 currentYCoCg = RGBToYCoCg(ReinhardWeight(current.rgb));
+    float alphaChange = smoothstep(0.08, 0.5, abs(current.a - history.a));
+    float mismatch = max(TemporalMismatch(currentYCoCg, historyYCoCg), alphaChange);
+    float response = TemporalResponse(pixelSpeed, mismatch);
+    float gamma = u_ClampGamma * mix(1.65, 0.85, response);
 
     vec3 aabbMin = m1RGB - gamma * sigmaRGB;
     vec3 aabbMax = m1RGB + gamma * sigmaRGB;
     float clampMinA = m1A - gamma * sigmaA;
     float clampMaxA = m1A + gamma * sigmaA;
 
-    vec4 rawHist = texture(u_HistoryTex, prevUV);
-    vec4 history = vec4(SanitizeHDR(rawHist.rgb), max(SanitizeFloat(rawHist.a), 0.0));
-    vec3 historyYCoCg = RGBToYCoCg(ReinhardWeight(history.rgb));
     vec3 clippedHistoryYCoCg = ClipAABB(aabbMin, aabbMax, historyYCoCg);
     float clampedHistoryA = clamp(history.a, clampMinA, clampMaxA);
 
-    vec3 currentYCoCg = RGBToYCoCg(ReinhardWeight(current.rgb));
-    float spikeDist = max(abs(currentYCoCg.x - m1RGB.x) - (1.8 * sigmaRGB.x + 0.02), 0.0);
-    vec3 filteredCurrentYCoCg = mix(currentYCoCg, m1RGB, clamp(spikeDist * 3.0, 0.0, 0.65));
+    float isolated = IsolatedSample(currentYCoCg.x, m1RGB.x, m2RGB.x);
+    float stationaryWeight = mix(u_BlendFactor, 0.97, isolated);
+    float movingWeight = u_BlendFactor * mix(0.70, 0.15, mismatch);
+    float alpha = clamp(mix(stationaryWeight, movingWeight, max(response, alphaChange)) * disocclusion, 0.0, 0.97);
 
-    float baseAlpha = mix(max(u_BlendFactor, 0.94), u_BlendFactor * 0.58, motionFactor);
-    float alpha = clamp(baseAlpha * disocclusion, 0.0, 0.97);
-
-    vec3 resolvedYCoCg = mix(filteredCurrentYCoCg, clippedHistoryYCoCg, alpha);
+    vec3 resolvedYCoCg = mix(currentYCoCg, clippedHistoryYCoCg, alpha);
     vec3 resolvedRGB = InvReinhardWeight(YCoCgToRGB(resolvedYCoCg));
     float resolvedA = mix(current.a, clampedHistoryA, alpha);
 

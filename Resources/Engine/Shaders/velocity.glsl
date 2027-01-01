@@ -53,6 +53,15 @@ int FindMotion(uint id)
     return -1;
 }
 
+bool HasNeighbor(usampler2D ids, vec2 uv, uint id)
+{
+    vec2 delta = 0.5 / vec2(textureSize(ids, 0));
+    return any(equal(textureGather(ids, uv - delta), uvec4(id))) ||
+           any(equal(textureGather(ids, uv + delta), uvec4(id))) ||
+           any(equal(textureGather(ids, uv + vec2(delta.x, -delta.y)), uvec4(id))) ||
+           any(equal(textureGather(ids, uv + vec2(-delta.x, delta.y)), uvec4(id)));
+}
+
 void main()
 {
     float depth = texture(u_DepthTexture, TexCoords).r;
@@ -102,6 +111,9 @@ void main()
     float speed = length(outVelocity.xy * size);
     if (index < 0 && speed <= 0.02)
     {
+        if (previous != outEntity && !HasNeighbor(u_PreviousEntity, uv, outEntity) &&
+            !HasNeighbor(u_Entity, TexCoords, previous))
+            return;
         outVelocity.w = 1.0;
         return;
     }
@@ -110,9 +122,12 @@ void main()
     vec4 depths = textureGather(u_PreviousDepth, uv);
     uvec4 ids = textureGather(u_PreviousEntity, uv);
     vec4 error = abs(depths - expected) / max(max(depths, vec4(expected)), vec4(0.25));
-    error = mix(vec4(1.0), error, equal(ids, uvec4(outEntity)));
-    float best = min(min(error.x, error.y), min(error.z, error.w));
-    outVelocity.w = 1.0 - smoothstep(0.01, 0.06, best);
-    if (index < 0)
-        outVelocity.w = mix(1.0, outVelocity.w, smoothstep(0.02, 1.0, speed));
+    vec4 valid = (1.0 - smoothstep(0.01, 0.06, error)) * vec4(equal(ids, uvec4(outEntity)));
+    vec2 f = fract(uv * size - 0.5);
+    vec4 weights = vec4(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
+    float coverage = dot(valid, weights);
+    float confidence = smoothstep(0.05, 0.85, coverage);
+    if (index < 0 && previous == outEntity)
+        confidence = mix(1.0, confidence, smoothstep(0.02, 0.5, speed));
+    outVelocity.w = confidence;
 }

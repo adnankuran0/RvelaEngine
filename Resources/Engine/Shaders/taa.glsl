@@ -80,31 +80,13 @@ void main()
         return;
     }
 
-    // 5-tap X-pattern closest depth dilation
-    float closestDepth = texture(u_DepthTex, TexCoords).r;
-    vec2 closestOffset = vec2(0.0);
-    const vec2 diagOffsets[4] = vec2[4](
-        vec2(-1.0, -1.0),
-        vec2( 1.0, -1.0),
-        vec2(-1.0,  1.0),
-        vec2( 1.0,  1.0)
-    );
-    for (int i = 0; i < 4; ++i)
-    {
-        vec2 off = diagOffsets[i] * u_TexelSize;
-        float d = texture(u_DepthTex, TexCoords + off).r;
-        if (d < closestDepth)
-        {
-            closestDepth = d;
-            closestOffset = off;
-        }
-    }
-
     vec4 surface = texelFetch(u_VelocityTex, ivec2(gl_FragCoord.xy), 0);
-    vec4 foreground = texture(u_VelocityTex, TexCoords + closestOffset);
-    float objectMotion = smoothstep(0.02, 0.5, max(surface.z, foreground.z));
-    vec2 velocity = mix(foreground.xy, surface.xy, objectMotion);
-    vec2 prevUV = TexCoords - velocity;
+    if (surface.w <= 0.001)
+    {
+        FragColor = vec4(currentColor, currentSample.a);
+        return;
+    }
+    vec2 prevUV = TexCoords - surface.xy;
 
     if (prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0)
     {
@@ -123,7 +105,7 @@ void main()
         {
             vec3 c = (x == 0 && y == 0)
                 ? currentColor
-                : max(texture(u_CurrentTex, TexCoords + vec2(float(x), float(y)) * u_TexelSize).rgb, vec3(0.0));
+                : SanitizeHDR(texture(u_CurrentTex, TexCoords + vec2(x, y) * u_TexelSize).rgb);
             vec3 ycocg = RGBToYCoCg(ReinhardWeight(c));
 
             float w = (x == 0 && y == 0) ? 0.25 : ((x == 0 || y == 0) ? 0.125 : 0.0625);
@@ -139,48 +121,32 @@ void main()
 
     vec3 sigma = sqrt(max(m2 - m1 * m1, vec3(0.0)));
 
-    float pixelSpeed = length(velocity / u_TexelSize);
-    float motionFactor = smoothstep(0.15, 3.0, pixelSpeed);
-    float distantFactor = smoothstep(0.92, 0.998, closestDepth);
+    float speed = TemporalSpeed(surface, textureSize(u_VelocityTex, 0));
+    vec3 history = RGBToYCoCg(SampleHistoryCatmullRom(u_HistoryTex, prevUV, u_TexelSize));
+    float mismatch = TemporalMismatch(currentYCoCg, history);
+    float moving = TemporalResponse(speed, mismatch);
+    float fast = smoothstep(0.5, 3.0, speed);
+    float gamma = mix(1.8, 1.15, moving) - 0.25 * fast;
+    vec3 clippedHistoryYCoCg = ClipAABB(m1 - gamma * sigma, m1 + gamma * sigma, history);
 
-    float baseGamma = mix(1.35, 0.9, motionFactor);
-    float gamma = mix(baseGamma, 2.0, distantFactor * (1.0 - motionFactor));
-    vec3 aabbMin = m1 - gamma * sigma;
-    vec3 aabbMax = m1 + gamma * sigma;
+    float outside = TemporalMismatch(clippedHistoryYCoCg, history);
+    float clipWeight = max(moving, smoothstep(0.04, 0.20, length(history - clippedHistoryYCoCg)));
+    clippedHistoryYCoCg = mix(history, clippedHistoryYCoCg, mix(0.08, 1.0, clipWeight));
 
-    vec3 historyTonemapped = SampleHistoryCatmullRom(u_HistoryTex, prevUV, u_TexelSize);
-    vec3 historyYCoCg = RGBToYCoCg(historyTonemapped);
-    vec3 clippedHistoryYCoCg = ClipAABB(aabbMin, aabbMax, historyYCoCg);
-
-    float clipDist = length(historyYCoCg - clippedHistoryYCoCg);
-    float clipFactor = clamp(clipDist * 4.0, 0.0, 1.0);
-
-    float rejection = max(objectMotion, max(smoothstep(0.02, 0.5, pixelSpeed), smoothstep(0.08, 0.3, clipDist)));
-    clippedHistoryYCoCg = mix(historyYCoCg, clippedHistoryYCoCg, mix(0.04, 1.0, rejection));
-
-    // Suppress extreme single-pixel HDR fireflies on foliage edges
-    float spikeDist = max(abs(currentYCoCg.x - m1.x) - (1.8 * sigma.x + 0.03), 0.0);
-    float spikeWeight = clamp(spikeDist * 3.5, 0.0, 0.65) * mix(0.2, 0.85, distantFactor);
-    vec3 filteredCurrentYCoCg = mix(currentYCoCg, m1, spikeWeight);
-
-    float lumaDiff = abs(filteredCurrentYCoCg.x - clippedHistoryYCoCg.x);
-    float flickerDamp = smoothstep(0.015, 0.18, lumaDiff) * (1.0 - motionFactor);
-
-    float blendFactor = mix(0.92, 0.58, motionFactor);
-    blendFactor = mix(blendFactor, 0.45, clipFactor * motionFactor * 0.6);
-    blendFactor = mix(blendFactor, 0.965, flickerDamp * 0.75);
-    blendFactor = mix(0.97, blendFactor, rejection);
-    float mismatch = smoothstep(0.05, 0.35, clipDist / max(0.01, m1.x));
-    blendFactor *= surface.w * (1.0 - objectMotion * mismatch);
-    filteredCurrentYCoCg = mix(filteredCurrentYCoCg, m1, 0.25 * (1.0 - surface.w));
+    float isolated = IsolatedSample(currentYCoCg.x, m1.x, m2.x);
+    float stationaryWeight = mix(0.97, 0.99, isolated);
+    float movingWeight = mix(0.72, 0.48, fast) * (1.0 - 0.85 * max(mismatch, outside));
+    float blendFactor = surface.w * mix(stationaryWeight, movingWeight, moving);
+    vec3 filteredCurrentYCoCg = currentYCoCg;
 
     if (u_Sharpness > 0.001)
     {
         vec3 filteredRGB = max(YCoCgToRGB(filteredCurrentYCoCg), vec3(0.0));
         float maxComp = max(filteredRGB.r, max(filteredRGB.g, filteredRGB.b));
         float hdrAtten = 1.0 - smoothstep(0.65, 0.88, maxComp);
+        float distantFactor = smoothstep(0.92, 0.998, texture(u_DepthTex, TexCoords).r);
         float sharpAtten = hdrAtten * (1.0 - distantFactor * 0.65) * (1.0 - smoothstep(0.08, 0.25, sigma.x) * 0.6);
-        float sharpAmount = u_Sharpness * 0.5 * sharpAtten;
+        float sharpAmount = u_Sharpness * 0.5 * sharpAtten * (1.0 - isolated);
         vec3 crossRGB = max(YCoCgToRGB(crossAvg), vec3(0.0));
         vec3 detail = filteredRGB - crossRGB;
         vec3 sharpened = clamp(filteredRGB + detail * sharpAmount, vec3(0.0), max(filteredRGB, vec3(0.95)));

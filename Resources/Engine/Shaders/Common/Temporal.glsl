@@ -42,4 +42,28 @@ vec3 ClipAABB(vec3 aabbMin, vec3 aabbMax, vec3 history)
     return (maxUnit > 1.0) ? (pClip + vClip / maxUnit) : history;
 }
 
+float TemporalSpeed(vec4 surface, ivec2 resolution)
+{
+    return max(length(surface.xy * vec2(resolution)), surface.z);
+}
+
+float IsolatedSample(float center, float mean, float secondMoment)
+{
+    float neighborMean = (4.0 * mean - center) / 3.0;
+    float neighborMoment = (4.0 * secondMoment - center * center) / 3.0;
+    float deviation = sqrt(max(neighborMoment - neighborMean * neighborMean, 0.0));
+    return smoothstep(0.035, 0.16, abs(center - neighborMean) - 2.0 * deviation);
+}
+
+float TemporalMismatch(vec3 current, vec3 history)
+{
+    float scale = 0.05 + max(current.x, history.x);
+    return smoothstep(0.12, 0.65, length(current - history) / scale);
+}
+
+float TemporalResponse(float speed, float mismatch)
+{
+    return mix(smoothstep(0.02, 0.65, speed), smoothstep(0.02, 0.22, speed), mismatch);
+}
+
 #endif
